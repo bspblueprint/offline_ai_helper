@@ -10,6 +10,7 @@ set(LLAMA_TAG b13663)
 FetchContent_Declare(llama
     URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/${LLAMA_TAG}.tar.gz
     URL_HASH SHA256=d803dd3f06e2f7c2ce198ea9c358040322d2d9e10e9c1eeb5db765f65e00058b
+    PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/patch-llama.cmake
     DOWNLOAD_EXTRACT_TIMESTAMP ON)
 
 set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
