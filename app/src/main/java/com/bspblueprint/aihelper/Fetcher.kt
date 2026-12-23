@@ -3,10 +3,7 @@ package com.bspblueprint.aihelper
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.File
-import java.io.IOException
 
 /** Where a download stands. [failed] holds why it stopped, if it did. */
 data class Fetching(val done: Long, val total: Long, val finished: Boolean, val failed: String?, val paused: Boolean) {
@@ -63,26 +60,6 @@ class Fetcher(private val context: Context) {
     }
 
     companion object {
-        /** Unpacks a .tar.bz2 into [into], keeping only the files [keep] accepts. Returns the files written. */
-        fun untarBz2(archive: File, into: File, keep: (String) -> Boolean, progress: (String) -> Unit = {}): List<File> {
-            val out = mutableListOf<File>()
-            val root = into.canonicalFile
-            TarArchiveInputStream(BZip2CompressorInputStream(archive.inputStream().buffered(1 shl 16))).use { tar ->
-                while (true) {
-                    val e = tar.nextEntry ?: break
-                    if (e.isDirectory) continue
-                    val name = e.name.substringAfterLast('/')
-                    if (!keep(e.name)) continue
-                    val f = File(root, name).canonicalFile
-                    if (f.parentFile != root) throw IOException("unexpected path ${e.name}")
-                    progress(name)
-                    f.outputStream().buffered(1 shl 16).use { tar.copyTo(it) }
-                    out += f
-                }
-            }
-            return out
-        }
-
         /** True if the file starts like a GGUF model. */
         fun looksLikeGguf(f: File): Boolean = f.isFile && f.length() > 1_000_000 && f.inputStream().use { s ->
             val b = ByteArray(4); s.read(b) == 4 && String(b, Charsets.US_ASCII) == "GGUF"
