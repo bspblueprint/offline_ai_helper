@@ -254,6 +254,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
             }
         }
         VoiceLine(hub)
+        GpuNote(hub)
         InputBar(hub, onMic, onCall, openSettings)
     }
 }
@@ -577,6 +578,7 @@ private fun SettingsPage(hub: Hub) {
             }
         }
         Text("4 is usually fastest. Try 2 if the phone gets hot.", style = MaterialTheme.typography.labelSmall)
+        GpuSettings(hub)
 
         Section("Voice")
         Text("Speak your question and hear the answer, all offline. Whisper base.en turns speech into text, and Kokoro reads answers aloud. English only for now.", style = MaterialTheme.typography.bodyMedium)
@@ -616,7 +618,7 @@ private fun SettingsPage(hub: Hub) {
 
         Section("About")
         Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models and check for updates.", style = MaterialTheme.typography.bodySmall)
-        Text("Made with: llama.cpp (MIT), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
+        Text("Made with: llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
         var info by remember { mutableStateOf<String?>(null) }
         TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
         info?.let { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }

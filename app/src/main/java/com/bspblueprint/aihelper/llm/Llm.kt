@@ -22,7 +22,7 @@ data class ChatResult(val code: Int, val promptTokens: Int, val reused: Int, val
     }
 }
 
-/** The small language model, run by llama.cpp on the phone's processor. Everything stays on the phone. */
+/** The small language model, run by llama.cpp on the phone's processor, or on its graphics chip when that is switched on. Everything stays on the phone. */
 @Keep
 object Llm {
     init {
@@ -30,7 +30,9 @@ object Llm {
     }
 
     private external fun nativeInit(libDir: String)
-    private external fun nativeLoad(path: String, nCtx: Int, nThreads: Int): Int
+    private external fun nativeGpu(): String
+    private external fun nativeLoad(path: String, nCtx: Int, nThreads: Int, gpu: Boolean): Int
+    private external fun nativeSpeed(system: ByteArray, question: ByteArray, maxNew: Int, maxMs: Long, record: Boolean): LongArray
     private external fun nativeWarm(system: ByteArray): Int
     private external fun nativeStop()
     private external fun nativeUnload()
@@ -41,15 +43,27 @@ object Llm {
 
     fun init(nativeLibDir: String) = nativeInit(nativeLibDir)
 
-    /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory. Slow: run it off the main thread. */
-    fun load(path: String, contextTokens: Int, threads: Int): Int {
-        val r = nativeLoad(path, contextTokens, threads)
+    /** Looks for a graphics chip that can run a model: "ok <name>", "old <Vulkan version>" or "none". The first call loads the graphics driver. */
+    fun gpu(): String = nativeGpu()
+
+    /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory; 3 the graphics chip couldn't take it. Slow: run it off the main thread. */
+    fun load(path: String, contextTokens: Int, threads: Int, gpu: Boolean = false): Int {
+        val r = nativeLoad(path, contextTokens, threads, gpu)
         loadedPath = if (r == 0) path else null
         return r
     }
 
     /** Reads the system text ahead of the first question. Slow: run it off the main thread. */
     fun warm(system: String): Int = nativeWarm(system.toByteArray(Charsets.UTF_8))
+
+    /**
+     * Times the loaded model on a fixed question. With [record] it keeps what it wrote; the next run without it writes the same
+     * text again and counts how often it would have picked the same words. Slow: run it off the main thread.
+     */
+    fun speed(system: String, question: String, maxNew: Int, maxMs: Long, record: Boolean): Run {
+        val r = nativeSpeed(system.toByteArray(Charsets.UTF_8), question.toByteArray(Charsets.UTF_8), maxNew, maxMs, record)
+        return Run(r[0].toInt(), r[1].toInt(), r[2], r[3].toInt(), r[4], r[5].toInt())
+    }
 
     fun unload() { nativeUnload(); loadedPath = null }
     fun stop() = nativeStop()
