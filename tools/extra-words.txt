@@ -1,0 +1,209 @@
+# How Thunai says technical words that an English dictionary doesn't have. word<TAB>sounds, in the sounds Piper's voices know.
+# An upper-case entry is used only for the upper-case word (LED is spelled, led is not). Other short unknown words are spelled out.
+filesystem	fˈaɪlsˌɪstəm
+filesystems	fˈaɪlsˌɪstəmz
+userspace	jˈuːzəspˌeɪs
+rootfs	ɹˈuːt ˌɛfˈɛs
+sysfs	sˈɪs ˌɛfˈɛs
+procfs	pɹˈɒk ˌɛfˈɛs
+debugfs	diːbˈʌɡ ˌɛfˈɛs
+configfs	kˈɒnfɪɡ ˌɛfˈɛs
+tmpfs	tˈɛmp ˌɛfˈɛs
+devtmpfs	dˈɛv tˈɛmp ˌɛfˈɛs
+initramfs	ɪnˈɪt ɹˈam ˌɛfˈɛs
+squashfs	skwˈɒʃ ˌɛfˈɛs
+overlayfs	ˈəʊvəlˌeɪ ˌɛfˈɛs
+ubifs	jˌuːbˌiːˈaɪ ˌɛfˈɛs
+btrfs	bˈʌtə ˌɛfˈɛs
+datasheet	dˈeɪtəʃˌiːt
+datasheets	dˈeɪtəʃˌiːts
+bootloader	bˈuːtlˌəʊdə
+bootloaders	bˈuːtlˌəʊdəz
+devicetree	dɪvˈaɪstɹˌiː
+modprobe	mˈɒdpɹəʊb
+insmod	ˈɪnzmɒd
+lsmod	ˈɛlˈɛsmˌɒd
+rmmod	ˈɑːɹˈɛmmˌɒd
+depmod	dˈɛpmɒd
+uboot	jˈuːbuːt
+yocto	jˈɒktəʊ
+buildroot	bˈɪldɹuːt
+bitbake	bˈɪtbeɪk
+systemd	sˈɪstəmdˌiː
+systemctl	sˈɪstəm kəntɹˈəʊl
+journalctl	dʒˈɜːnəl kəntɹˈəʊl
+sysctl	sˈɪs kəntɹˈəʊl
+toolchain	tˈuːltʃeɪn
+toolchains	tˈuːltʃeɪnz
+cmake	sˈiːmeɪk
+makefile	mˈeɪkfaɪl
+makefiles	mˈeɪkfaɪlz
+strace	ˈɛstɹeɪs
+ftrace	ˈɛftɹeɪs
+regmap	ɹˈɛɡmap
+pinctrl	pˈɪn kəntɹˈəʊl
+pinmux	pˈɪnmʌks
+ioctl	ˌaɪˌəʊ kəntɹˈəʊl
+mutex	mjˈuːtɛks
+mutexes	mjˈuːtɛksɪz
+spinlock	spˈɪnlɒk
+spinlocks	spˈɪnlɒks
+kthread	kˈeɪθɹɛd
+workqueue	wˈɜːkkjuː
+endianness	ˈɛndiənnəs
+pullup	pˈʊlʌp
+pullups	pˈʊlʌps
+pulldown	pˈʊldaʊn
+config	kˈɒnfɪɡ
+configs	kˈɒnfɪɡz
+defconfig	dˈɛfkɒnfɪɡ
+menuconfig	mˈɛnjuːkˌɒnfɪɡ
+kconfig	kˈeɪkɒnfɪɡ
+ifconfig	ˈɪfkɒnfɪɡ
+initrd	ɪnˈɪt ˌɑːdˈiː
+initcall	ɪnˈɪtkɔːl
+qemu	kjˈuːɛmjuː
+debian	dˈɛbiən
+ubuntu	ʊbˈʊntuː
+dmesg	dˈiːmɛsɪdʒ
+chmod	tʃˈeɪndʒmɒd
+chown	tʃˈeɪndʒˈəʊn
+mkdir	mˈeɪkdɜː
+rmdir	ɹɪmˈuːvdɜː
+grep	ɡɹˈɛp
+sudo	sˈuːduː
+stdin	stˈandəd ˈɪn
+stdout	stˈandəd ˈaʊt
+stderr	stˈandəd ˈɛɹə
+printk	pɹˈɪntkˌeɪ
+printf	pɹˈɪntˌɛf
+malloc	mˈalɒk
+kmalloc	kˈeɪmˌalɒk
+kfree	kˈeɪfɹiː
+memcpy	mˈɛmkɒpi
+async	ˈeɪsɪŋk
+sync	sˈɪŋk
+syslog	sˈɪslɒɡ
+klog	kˈeɪlɒɡ
+wifi	wˈaɪfaɪ
+bluetooth	blˈuːtuːθ
+ethernet	ˈiːθənˌɛt
+qualcomm	kwˈɒlkɒm
+broadcom	bɹˈɔːdkɒm
+chennai	tʃˈɛnaɪ
+karuna	kˈʌɹʊnɐ
+thunai	tˈʊnaɪ
+android	ˈandɹɔɪd
+gerrit	ɡˈɛɹɪt
+github	ɡˈɪthʌb
+gitlab	ɡˈɪtlab
+repo	ɹˈiːpəʊ
+repos	ɹˈiːpəʊz
+hostname	hˈəʊstneɪm
+localhost	lˈəʊkəlhˌəʊst
+loopback	lˈuːpbak
+netlink	nˈɛtlɪŋk
+heatsink	hˈiːtsɪŋk
+multimeter	mˈʌltimˌiːtə
+oscilloscope	ɒsˈɪləskˌəʊp
+petalinux	pˈɛtɐlˌɪnʌks
+openembedded	ˈəʊpən ɛmbˈɛdɪd
+busybox	bˈɪzibɒks
+raspberry	ɹˈɑːzbəɹi
+jetson	dʒˈɛtsən
+zynq	zˈɪŋk
+versal	vˈɜːsəl
+vivado	vɪvˈɑːdəʊ
+glibc	ɡlˈɪbsˌiː
+musl	mˈʌsəl
+vmlinux	vˌiːˌɛm lˈɪnʌks
+zimage	zˈɛdˌɪmɪdʒ
+uimage	jˈuːˌɪmɪdʒ
+mmap	ˈɛmmap
+backtrace	bˈaktɹeɪs
+stacktrace	stˈaktɹeɪs
+kdump	kˈeɪdʌmp
+kexec	kˈeɪɛksˌɛk
+cgroup	sˈiːɡɹuːp
+cgroups	sˈiːɡɹuːps
+tarball	tˈɑːbɔːl
+opcode	ˈɒpkəʊd
+bitmask	bˈɪtmɑːsk
+bitfield	bˈɪtfiːld
+bitwise	bˈɪtwaɪz
+struct	stɹˈʌkt
+structs	stɹˈʌkts
+typedef	tˈaɪpdɛf
+enum	ˈiːnəm
+enums	ˈiːnəmz
+const	kˈɒnst
+readme	ɹˈiːdmiː
+changelog	tʃˈeɪndʒlɒɡ
+rebase	ɹiːbˈeɪs
+timestamp	tˈaɪmstamp
+timestamps	tˈaɪmstamps
+timeout	tˈaɪmaʊt
+timeouts	tˈaɪmaʊts
+callback	kˈɔːlbak
+callbacks	kˈɔːlbaks
+baudrate	bˈɔːdɹeɪt
+udev	jˈuːdɛv
+brownout	bɹˈaʊnaʊt
+tristate	tɹˈaɪsteɪt
+dev	dˈɛv
+init	ɪnˈɪt
+proc	pɹˈɒk
+sys	sˈɪs
+tmp	tˈɛmp
+lib	lˈɪb
+bin	bˈɪn
+cmd	kəmˈɑːnd
+addr	ɐdɹˈɛs
+reg	ɹˈɛdʒ
+gpio	dʒˌiːpˌiːˌaɪˈəʊ
+gpios	dʒˌiːpˌiːˌaɪˈəʊz
+gpiod	dʒˌiːpˌiːˌaɪˌəʊdˈiː
+uart	jˈuːɑːt
+uarts	jˈuːɑːts
+emmc	ˌiːˌɛmˌɛmsˈiː
+jtag	dʒˈeɪtaɡ
+sram	ˈɛsɹam
+dram	dˈiːɹam
+ram	ɹˈam
+rom	ɹˈɒm
+eeprom	ˈiːpɹɒm
+phy	fˈaɪ
+mosi	mˈɒsi
+miso	mˈiːsəʊ
+sclk	ˈɛsklɒk
+gnd	ɡɹˈaʊnd
+pmic	pˈiːmɪk
+asic	ˈeɪsɪk
+bios	bˈaɪɒs
+mipi	mˈɪpi
+json	dʒˈeɪsən
+yaml	jˈaməl
+wic	wˈɪk
+LED	ˌɛliːdˈiː
+LEDs	ˌɛliːdˈiːz
+OLED	ˈəʊlɛd
+IT	ˌaɪtˈiː
+US	jˌuːˈɛs
+AM	ˌeɪˈɛm
+PM	pˌiːˈɛm
+ID	ˌaɪdˈiː
+id	ˌaɪdˈiː
+ids	ˌaɪdˈiːz
+SMART	smˈɑːt
+MAC	mˈak
+CAN	kˈan
+NOR	nˈɔː
+NAND	nˈand
+nand	nˈand
+ELF	ˈɛlf
+FAT	fˈat
+SOM	sˈɒm
+i2c	ˌaɪtuːsˈiː
+i3c	ˌaɪθɹiːsˈiː
+i2s	ˌaɪtuːˈɛs
+scsi	skˈʌzi

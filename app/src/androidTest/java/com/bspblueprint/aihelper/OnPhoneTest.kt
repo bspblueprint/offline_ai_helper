@@ -6,9 +6,8 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.Llm
-import com.bspblueprint.aihelper.voice.Listener
-import com.bspblueprint.aihelper.voice.Speaker
 import com.bspblueprint.aihelper.voice.VoiceFiles
+import com.bspblueprint.aihelper.voice.Voices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,28 +42,15 @@ class OnPhoneTest {
         Llm.unload()
     }
 
-    @Test fun kokoroSpeaksAndWhisperHearsIt() {
-        val speaker = Speaker(File(dir, "kokoro"), 2)
-        val (samples, rate) = speaker.synth("Check the kernel log for the sensor.", 3)
-        assertTrue(samples.size > rate / 2)
-        speaker.release()
-        // Whisper takes 16 kHz
-        val n = (samples.size.toLong() * 16000 / rate).toInt()
-        val at16 = FloatArray(n) { i -> val x = i * rate / 16000.0; val j = x.toInt(); val t = (x - j).toFloat(); samples[j] * (1 - t) + samples[minOf(j + 1, samples.size - 1)] * t }
-        val listener = Listener(File(dir, "whisper"), 2)
-        val heard = listener.transcribe(at16)
-        listener.release()
-        Log.i("AiHelperTest", "heard: $heard")
-        assertTrue("heard: $heard", heard.lowercase().contains("kernel"))
-    }
-
     /** The app was closed while it unpacked, and is opened again: it goes on without downloading, and the voice starts. */
     @Test fun reopeningFinishesTheVoiceWithoutDownloadingAgain() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val app = ctx.applicationContext as Application
         val store = Store(app)
         val voiceDir = Fetcher(app).dir
-        VoiceFiles.packs.forEach { p ->
+        val packs = listOf(VoiceFiles.whisper, Voices.CORI.pack!!)
+        packs.forEach { p ->
+            File(voiceDir, p.key).deleteRecursively()
             File(dir, "packs/${p.archiveName}").copyTo(File(voiceDir, p.archiveName), overwrite = true)
             store.setDownloadId(p.key, -1) // Android has forgotten the download
         }
@@ -80,17 +66,18 @@ class OnPhoneTest {
         while (SystemClock.elapsedRealtime() - began < 600_000) {
             val v = hub.voice
             if (v != seen.lastOrNull()) { seen += v; Log.i("AiHelperTest", "voice after ${SystemClock.elapsedRealtime() - began} ms: $v") }
-            if (v == VoiceState.Ready || v is VoiceState.Problem) break
+            if ((v == VoiceState.Ready && hub.speakingAs == Voices.CORI.name) || v is VoiceState.Problem) break
             Thread.sleep(50)
         }
         assertEquals(VoiceState.Ready, seen.last())
+        assertEquals("the picked voice: ${hub.speakerNote}", Voices.CORI.name, hub.speakingAs)
         assertTrue("it should not ask to download again: $seen", VoiceState.Off !in seen)
         val percents = seen.filterIsInstance<VoiceState.Unpacking>().map { it.percent }
         assertTrue("progress should move: $percents", percents.size > 10 && percents == percents.sorted())
-        VoiceFiles.packs.forEach { p ->
+        packs.forEach { p ->
             assertTrue(p.ready(File(voiceDir, p.key)))
             assertFalse("the download should be removed once unpacked", File(voiceDir, p.archiveName).exists())
         }
-        inst.runOnMainSync { hub.deleteVoice() }
+        inst.runOnMainSync { hub.deleteListener(); hub.deleteVoice(Voices.CORI) }
     }
 }

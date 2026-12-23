@@ -1,5 +1,6 @@
 package com.bspblueprint.aihelper.llm
 
+import android.util.Log
 import androidx.annotation.Keep
 
 /** Called from native code with each new piece of the answer, as UTF-8 bytes. Return false to stop. */
@@ -62,6 +63,6 @@ object Llm {
             messages.map { it.second.toByteArray(Charsets.UTF_8) }.toTypedArray(),
             maxNew, temp,
         ) { bytes -> onText(String(bytes, Charsets.UTF_8)) }
-        return ChatResult(r[0].toInt(), r[1].toInt(), r[2].toInt(), r[3].toInt(), r[4], r[5])
+        return ChatResult(r[0].toInt(), r[1].toInt(), r[2].toInt(), r[3].toInt(), r[4], r[5]).also { Log.i("AiHelper", "answer: $it") }
     }
 }

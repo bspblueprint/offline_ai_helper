@@ -13,12 +13,18 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
 
   Several can be kept; one is in memory at a time. Pick it from the message box at any time; the chat stays.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
-- **Voice, offline:** tap the microphone and speak; it stops when you pause. Whisper base.en turns speech into text and Kokoro reads the answer aloud, both run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). About 340 MB, downloaded when you switch voice on. English only.
+- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; it stops when you pause. Whisper base.en (209 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
 - **Live voice chat:** tap the round button and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. Tap the circle to cut in.
 - **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
 
 Questions, notes and voice never leave the phone. The internet is used only to download models and new versions.
+
+## Voices
+
+The six Piper voices were made from public domain recordings, as the MODEL_CARD in each download says. Many other Piper voices don't allow every use, so check that card before adding one. To add a voice, add a line to `voice/Voices.kt`; to change the voice new installs start with, change `DEFAULT` there.
+
+Piper's voices are made from sounds, not letters. `app/src/main/assets/words.txt.gz` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
 
 ## Limits
 

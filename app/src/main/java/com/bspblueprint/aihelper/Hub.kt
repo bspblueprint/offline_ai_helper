@@ -20,21 +20,27 @@ import com.bspblueprint.aihelper.notes.NoteDoc
 import com.bspblueprint.aihelper.notes.Notes
 import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.DamagedPack
+import com.bspblueprint.aihelper.voice.Engine
 import com.bspblueprint.aihelper.voice.Listener
+import com.bspblueprint.aihelper.voice.PhoneSpeaker
 import com.bspblueprint.aihelper.voice.Recorder
+import com.bspblueprint.aihelper.voice.SherpaSpeaker
 import com.bspblueprint.aihelper.voice.Speaker
 import com.bspblueprint.aihelper.voice.SpeechFeed
+import com.bspblueprint.aihelper.voice.VoiceChoice
+import com.bspblueprint.aihelper.voice.VoiceFailed
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.VoicePack
+import com.bspblueprint.aihelper.voice.Voices
+import com.bspblueprint.aihelper.voice.sentences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -70,6 +76,7 @@ class Hub(private val app: Application) {
     val updater = Updater(app, scope, store).also { Updater.current = it }
 
     var model by mutableStateOf<ModelState>(ModelState.Missing); private set
+    /** Speech to text: the part of the voice that has to be downloaded before someone can speak to the app. */
     var voice by mutableStateOf<VoiceState>(VoiceState.Off); private set
     val messages = mutableStateListOf<Msg>()
     var chatId: String = store.currentChat ?: chats.newId(); private set
@@ -90,7 +97,6 @@ class Hub(private val app: Application) {
     private var speakJob: Job? = null
     private var recorder: Recorder? = null
     private var listener: Listener? = null
-    private var speaker: Speaker? = null
 
     val choice: ModelChoice get() = Models.byId(store.model)
     private fun modelFile(c: ModelChoice = choice) = File(fetcher.dir, c.file)
@@ -111,6 +117,7 @@ class Hub(private val app: Application) {
         Models.all.forEach { c -> store.downloadId(c.id).takeIf { it >= 0 }?.let { watch(c, it) } }
         val c = choice
         model = if (isDownloaded(c)) ModelState.Loading.also { modelJob = scope.launch { load(modelFile(c)) } } else ModelState.Missing
+        readAhead()
     }
 
     fun download(c: ModelChoice) {
@@ -159,8 +166,12 @@ class Hub(private val app: Application) {
         if (busy) return
         store.model = c.id
         modelJob?.cancel()
-        if (Llm.loadedPath != null) Llm.unload()
-        model = if (isDownloaded(c)) ModelState.Loading.also { modelJob = scope.launch { load(modelFile(c)) } } else ModelState.Missing
+        aheadJob?.cancel()
+        // loading frees the old model first; that waits for the words being read, so it isn't done here on the main thread
+        Llm.stop()
+        model = if (isDownloaded(c)) ModelState.Loading.also { modelJob = scope.launch { load(modelFile(c)) } }
+        else ModelState.Missing.also { modelJob = scope.launch(Dispatchers.Default) { Llm.unload() } }
+        readAhead()
     }
 
     private suspend fun load(f: File) {
@@ -189,26 +200,56 @@ class Hub(private val app: Application) {
 
     // ---------- chatting ----------
 
+    private var aheadJob: Job? = null
+
+    /**
+     * Lets the model read the open chat before the next question. After the app starts, or another chat or model is picked, the first
+     * answer would otherwise wait until the whole chat has been read. A question that comes earlier uses what has been read so far.
+     */
+    private fun readAhead() {
+        if (aheadJob?.isActive == true) { aheadJob?.cancel(); Llm.stop() }
+        aheadJob = scope.launch {
+            while (model == ModelState.Loading) delay(100)
+            if (model != ModelState.Ready || busy) return@launch
+            val history = messages.toList()
+            withContext(Dispatchers.Default) {
+                if (history.isEmpty()) Llm.warm(Prompt.SYSTEM) else Llm.chat(Prompt.build(history, ""), 0, 0f) { false }
+            }
+        }
+    }
+
     fun send(text: String, spoken: Boolean = false) {
         val q = text.trim()
         if (q.isEmpty() || busy || model != ModelState.Ready) return
         stopSpeaking()
-        answerJob = scope.launch {
-            val (answer, ok) = answer(q, Prompt.SYSTEM, null)
-            if (ok && (spoken || store.speak) && voice == VoiceState.Ready) speak(answer)
-        }
+        answerJob = scope.launch { if (spoken || store.speak) answerAloud(q) else answer(q) }
+    }
+
+    /** Asks the model and says the answer while it is being written, starting with its first words. */
+    private suspend fun answerAloud(q: String, inCall: Boolean = false, onPiece: (String) -> Unit = {}, onFirst: () -> Unit = {}) = coroutineScope {
+        val feed = SpeechFeed(speaker::knows)
+        val said = Channel<String>(Channel.UNLIMITED)
+        speakJob = launch { sayAloud(said, onFirst) }
+        try {
+            val (_, ok) = answer(q, inCall) { piece -> onPiece(piece); feed.feed(piece).forEach { said.trySend(it) } }
+            if (ok) feed.finish().forEach { said.trySend(it) }
+        } finally { said.close() }
     }
 
     /** Asks the model, shows the answer as it is written, and keeps the chat. [onPiece] gets each new piece, off the main thread. */
-    private suspend fun answer(q: String, system: String, onPiece: ((String) -> Unit)?): Pair<String, Boolean> {
+    private suspend fun answer(q: String, inCall: Boolean = false, onPiece: ((String) -> Unit)? = null): Pair<String, Boolean> {
+        val system = Prompt.SYSTEM
         val history = messages.toList()
         val user = Msg("user", q)
         val reply = Msg("assistant", "")
         messages += user; messages += reply
         busy = true
         try {
-            val hits: List<Hit> = if (store.useNotes) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
-            val withNotes = Prompt.withNotes(q, hits)
+            val found: List<Hit> = if (store.useNotes) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
+            // someone who is waiting in a live chat gets the best part of the notes; reading three takes the model three times as long
+            val hits = if (inCall) found.take(1) else found
+            val withNotes = Prompt.withNotes(q, hits) + if (inCall) Prompt.SPOKEN else ""
+            if (inCall) user.sent = withNotes
             if (hits.isNotEmpty()) { user.sent = withNotes; reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()
             var shown = 0L
@@ -258,20 +299,19 @@ class Hub(private val app: Application) {
     /** A hands-free conversation: it listens, answers aloud while it writes, then listens again, until [endCall]. */
     fun startCall() {
         val l = listener ?: return
-        val s = speaker ?: return
         if (callOn || busy || model != ModelState.Ready) return
         stopSpeaking()
         callOn = true; callHeard = ""; callReply = ""
         callJob = scope.launch {
             try {
-                while (callOn) callTurn(l, s)
+                while (callOn) callTurn(l)
             } finally {
                 callOn = false; listening = false; micLevel = 0f
             }
         }
     }
 
-    private suspend fun callTurn(l: Listener, s: Speaker) {
+    private suspend fun callTurn(l: Listener) {
         callPhase = CallPhase.Listening
         val r = Recorder(maxSeconds = 25).also { recorder = it }
         listening = true
@@ -283,27 +323,20 @@ class Hub(private val app: Application) {
         if (!callOn || clean.isEmpty()) return
         callHeard = clean; callReply = ""
         callPhase = CallPhase.Thinking
-        val feed = SpeechFeed(s::knows)
-        val said = Channel<String>(Channel.UNLIMITED)
         val sb = StringBuilder()
-        coroutineScope {
-            val voiceJob = launch { s.sayStream(said, store.voice) { main.post { if (callOn) callPhase = CallPhase.Speaking } } }
-            answer(clean, Prompt.SYSTEM + Prompt.SPOKEN) { piece ->
-                sb.append(piece); val t = sb.toString(); main.post { callReply = t }
-                feed.feed(piece).forEach { said.trySend(it) }
-            }
-            feed.finish().forEach { said.trySend(it) }
-            said.close()
-            voiceJob.join()
-        }
+        answerAloud(
+            clean, inCall = true,
+            onPiece = { piece -> sb.append(piece); val t = sb.toString(); main.post { callReply = t } },
+            onFirst = { scope.launch { if (callOn && callPhase == CallPhase.Thinking) callPhase = CallPhase.Speaking } },
+        )
     }
 
     /** Stops the answer that is being said, and listens again. */
-    fun interrupt() { Llm.stop(); speaker?.stop(); recorder?.stop() }
+    fun interrupt() { Llm.stop(); quiet(); recorder?.stop() }
 
     fun endCall() {
         callOn = false
-        Llm.stop(); speaker?.stop(); recorder?.stop()
+        Llm.stop(); quiet(); recorder?.stop()
         callJob?.cancel()
         speaking = false
     }
@@ -316,6 +349,7 @@ class Hub(private val app: Application) {
         chats.save(chatId, messages.toList())
         chatId = chats.newId(); store.currentChat = chatId
         messages.clear()
+        readAhead()
     }
 
     fun openChat(id: String) {
@@ -324,6 +358,7 @@ class Hub(private val app: Application) {
         chats.save(chatId, messages.toList())
         chatId = id; store.currentChat = id
         messages.clear(); messages.addAll(chats.load(id))
+        readAhead()
     }
 
     fun deleteChat(id: String) {
@@ -359,11 +394,8 @@ class Hub(private val app: Application) {
     // ---------- voice ----------
 
     private val voiceDir get() = fetcher.dir
-    private val whisperDir get() = dirOf(VoiceFiles.whisper)
-    private val kokoroDir get() = dirOf(VoiceFiles.kokoro)
     private fun dirOf(p: VoicePack) = File(voiceDir, p.key).apply { mkdirs() }
     private fun archiveOf(p: VoicePack) = File(voiceDir, p.archiveName)
-    private fun missingPacks() = VoiceFiles.packs.filterNot { it.ready(dirOf(it)) }
 
     /** True once the whole pack is on the phone. Goes by the file, because Android can forget a download that has finished. */
     private fun isDownloaded(p: VoicePack, st: Fetching? = downloadOf(p)): Boolean =
@@ -371,85 +403,49 @@ class Hub(private val app: Application) {
 
     private fun downloadOf(p: VoicePack) = fetcher.state(store.downloadId(p.key))
 
-    /** After the app was closed: goes on with the download or the unpacking where it was. */
-    private fun resumeVoice() {
-        val missing = missingPacks()
-        VoiceFiles.packs.filter { it !in missing && archiveOf(it).exists() }.forEach { forgetDownload(it) }
-        when {
-            missing.isEmpty() -> voiceJob = scope.launch { loadVoice() }
-            missing.all { store.downloadId(it.key) >= 0 || isDownloaded(it) } -> watchVoice()
-        }
+    /** Starts the download of [p], unless it is on the phone or on its way. */
+    private fun startDownload(p: VoicePack, wifiOnly: Boolean = false) {
+        if (p.ready(dirOf(p)) || isDownloaded(p) || downloadOf(p)?.finished == false) return
+        store.setDownloadId(p.key, fetcher.start(p.url, p.archiveName, p.title, wifiOnly))
     }
 
-    /** Downloads what is still missing of Whisper and Kokoro, about 340 MB together, and unpacks it. */
-    fun enableVoice() {
-        if (voice != VoiceState.Off && voice !is VoiceState.Problem) return
-        for (p in missingPacks()) {
-            if (isDownloaded(p)) continue
-            val running = downloadOf(p)?.finished == false
-            if (!running) store.setDownloadId(p.key, fetcher.start(p.url, p.archiveName, p.title))
-        }
-        watchVoice()
-    }
-
-    private fun watchVoice() {
-        voiceJob?.cancel()
-        // set at once, so that the download button doesn't come back while the app is still looking
-        voice = VoiceState.Downloading(0, false)
-        voiceJob = scope.launch {
-            val packs = missingPacks()
-            while (true) {
-                val waiting = packs.associateWith { downloadOf(it) }.filterNot { (p, st) -> isDownloaded(p, st) }
-                if (waiting.isEmpty()) break
-                val stopped = waiting.filterValues { it == null || it.finished }
-                if (stopped.isNotEmpty()) {
-                    // a pack that has arrived, or is still coming, is kept for the next try
-                    stopped.keys.forEach { forgetDownload(it) }
-                    val st = stopped.values.first()
-                    voice = VoiceState.Problem(st?.failed ?: if (st == null) "A voice download was cancelled." else "A voice download came incomplete. Try again.")
-                    return@launch
-                }
-                val done = packs.sumOf { p -> if (p in waiting) waiting[p]?.done ?: 0L else p.bytes }
-                voice = VoiceState.Downloading((done * 100 / packs.sumOf { it.bytes }).toInt(), waiting.values.any { it?.paused == true })
-                delay(700)
+    /** Waits until [p] has arrived, and unpacks it. False if that didn't work, with the reason in what [show] gets. */
+    private suspend fun fetch(p: VoicePack, show: (VoiceState) -> Unit): Boolean {
+        while (true) {
+            val st = downloadOf(p)
+            if (isDownloaded(p, st)) break
+            if (st == null || st.finished) {
+                forgetDownload(p)
+                show(VoiceState.Problem(st?.failed ?: if (st == null) "The voice download was cancelled." else "The voice download came incomplete. Try again."))
+                return false
             }
-            if (unpackVoice(packs)) loadVoice()
+            show(VoiceState.Downloading((st.done * 100 / p.bytes).toInt(), st.paused))
+            delay(700)
         }
-    }
-
-    /** Unpacks [packs] side by side. False if that didn't work, with the reason on the screen. */
-    private suspend fun CoroutineScope.unpackVoice(packs: List<VoicePack>): Boolean {
-        voice = VoiceState.Unpacking(0)
-        val needed = packs.sumOf { p -> p.missing(dirOf(p)).sumOf { p.files.getValue(it) - File(dirOf(p), it).length() } }
-        val short = needed + SPARE_SPACE - voiceDir.usableSpace
-        if (short > 0) { voice = VoiceState.Problem(noSpace(short)); return false }
-        val parts = packs.associateWith { 0f }.toMutableMap() // only changed on the main thread
-        val problems = packs.map { p ->
-            async {
-                try {
-                    withContext(Dispatchers.IO) {
-                        var shown = 0L
-                        p.unpack(archiveOf(p), dirOf(p)) { part ->
-                            ensureActive()
-                            val now = SystemClock.uptimeMillis()
-                            if (now - shown > 200) { shown = now; this@async.launch { parts[p] = part; voice = VoiceState.Unpacking((parts.values.sum() * 100 / parts.size).toInt()) } }
-                        }
-                    }
-                    forgetDownload(p)
-                    parts[p] = 1f
-                    null
-                } catch (e: CancellationException) { throw e } catch (e: DamagedPack) {
-                    Log.w("AiHelper", "voice unpack ${p.key}", e)
-                    forgetDownload(p)
-                    "The voice download was damaged. Tap Try again to download that part again."
-                } catch (e: IOException) {
-                    Log.w("AiHelper", "voice unpack ${p.key}", e)
-                    if (voiceDir.usableSpace < SPARE_SPACE) noSpace(SPARE_SPACE) else "The voice files couldn't be saved (${e.message}). The download is kept: tap Try again."
+        show(VoiceState.Unpacking(0))
+        val dir = dirOf(p)
+        val short = p.missing(dir).sumOf { p.files.getValue(it) - File(dir, it).length() } + SPARE_SPACE - voiceDir.usableSpace
+        if (short > 0) { show(VoiceState.Problem(noSpace(short))); return false }
+        try {
+            withContext(Dispatchers.IO) {
+                var shown = 0L
+                p.unpack(archiveOf(p), dir) { part ->
+                    ensureActive()
+                    val now = SystemClock.uptimeMillis()
+                    if (now - shown > 200) { shown = now; scope.launch { if (!p.ready(dir)) show(VoiceState.Unpacking((part * 100).toInt())) } }
                 }
             }
-        }.awaitAll().filterNotNull()
-        problems.firstOrNull()?.let { voice = VoiceState.Problem(it) }
-        return problems.isEmpty()
+            forgetDownload(p)
+            return true
+        } catch (e: CancellationException) { throw e } catch (e: DamagedPack) {
+            Log.w("AiHelper", "voice unpack ${p.key}", e)
+            forgetDownload(p)
+            show(VoiceState.Problem("The voice download was damaged. Tap Try again to download it again."))
+        } catch (e: IOException) {
+            Log.w("AiHelper", "voice unpack ${p.key}", e)
+            show(VoiceState.Problem(if (voiceDir.usableSpace < SPARE_SPACE) noSpace(SPARE_SPACE) else "The voice files couldn't be saved (${e.message}). The download is kept: tap Try again."))
+        }
+        return false
     }
 
     private fun noSpace(bytes: Long) = "The phone is short of space. Free about ${bytes / 1_000_000 + 1} MB, then tap Try again. The download is kept."
@@ -460,23 +456,173 @@ class Hub(private val app: Application) {
         archiveOf(p).delete()
     }
 
-    private suspend fun loadVoice() {
-        voice = VoiceState.Loading
-        try {
-            val (l, s) = withContext(Dispatchers.Default) { Listener(whisperDir, 2) to Speaker(kokoroDir, 4) }
-            listener = l; speaker = s
-            voice = VoiceState.Ready
-        } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-            Log.w("AiHelper", "voice load", e); voice = VoiceState.Problem("The voice couldn't start: ${e.message ?: "unknown reason"}")
+    /** After the app was closed: goes on with the downloads or the unpacking where they were. */
+    private fun resumeVoice() {
+        (listOf(VoiceFiles.whisper) + Voices.all.mapNotNull { it.pack }.distinct()).forEach { p -> if (p.ready(dirOf(p)) && archiveOf(p).exists()) forgetDownload(p) }
+        fun waiting(p: VoicePack) = !p.ready(dirOf(p)) && (store.downloadId(p.key) >= 0 || isDownloaded(p))
+        val w = VoiceFiles.whisper
+        if (w.ready(dirOf(w)) || waiting(w)) watchListener()
+        // someone who switched voice on before Piper was here gets the new main voice by itself, over Wi-Fi
+        if (w.ready(dirOf(w)) && !store.mainVoiceFetched) { store.mainVoiceFetched = true; Voices.DEFAULT.pack?.let { startDownload(it, wifiOnly = true) } }
+        Voices.all.distinctBy { it.pack }.filter { v -> v.pack?.let(::waiting) == true }.forEach { watchVoice(it) }
+    }
+
+    // ---------- speech to text ----------
+
+    /** Downloads what is needed to speak to the app: Whisper, and the picked voice if it isn't on the phone yet. */
+    fun enableVoice() {
+        if (voice != VoiceState.Off && voice !is VoiceState.Problem) return
+        store.mainVoiceFetched = true
+        startDownload(VoiceFiles.whisper)
+        watchListener()
+        if (!isOnPhone(speakerChoice)) getVoice(speakerChoice)
+    }
+
+    private fun watchListener() {
+        val p = VoiceFiles.whisper
+        voiceJob?.cancel()
+        // set at once, so that the download button doesn't come back while the app is still looking
+        voice = if (p.ready(dirOf(p))) VoiceState.Loading else VoiceState.Downloading(0, false)
+        voiceJob = scope.launch {
+            if (!p.ready(dirOf(p)) && !fetch(p) { voice = it }) return@launch
+            voice = VoiceState.Loading
+            voice = try {
+                listener = withContext(Dispatchers.Default) { Listener(dirOf(p), 2) }
+                VoiceState.Ready
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                Log.w("AiHelper", "listener load", e); VoiceState.Problem("Speech to text couldn't start: ${e.message ?: "unknown reason"}")
+            }
         }
     }
 
-    fun deleteVoice() {
-        stopSpeaking(); recorder?.stop()
-        listener?.release(); speaker?.release(); listener = null; speaker = null
-        whisperDir.deleteRecursively(); kokoroDir.deleteRecursively()
+    fun deleteListener() {
+        recorder?.stop(); endCall()
+        listener?.release(); listener = null
+        dirOf(VoiceFiles.whisper).deleteRecursively()
         voice = VoiceState.Off
     }
+
+    // ---------- the voice that speaks ----------
+
+    /** Android's own voice: the backup, and what speaks until another voice is on the phone. */
+    private val phoneSpeaker = PhoneSpeaker(app)
+    private var sherpa: SherpaSpeaker? = null
+    private val speaker: Speaker get() = sherpa ?: phoneSpeaker
+
+    /** The voice that is picked in Settings. */
+    var speakerChoice by mutableStateOf(Voices.byId(store.voiceId)); private set
+    /** The voice that really speaks now, by name, or null while it starts. */
+    var speakingAs by mutableStateOf<String?>(null); private set
+    /** Why the backup speaks instead of the picked voice, or why nothing speaks. */
+    var speakerNote by mutableStateOf<String?>(null); private set
+    /** How the voice packs stand that are being fetched, by pack. */
+    val voiceDownloads = mutableStateMapOf<String, VoiceState>()
+    private val voiceWatchers = mutableMapOf<String, Job>()
+    private var speakerJob: Job? = null
+    /** Counts up when a voice arrives or is deleted, so the list on the screen looks again. */
+    var voicesChanged by mutableStateOf(0); private set
+
+    fun isOnPhone(v: VoiceChoice) = v.pack?.let { it.ready(dirOf(it)) } ?: true
+
+    fun pickVoice(v: VoiceChoice) {
+        if (!isOnPhone(v)) return getVoice(v)
+        stopSpeaking()
+        store.voiceId = v.id; speakerChoice = v
+        startSpeaker()
+    }
+
+    /** Downloads [v], and picks it. The voice in use goes on until it has arrived. */
+    fun getVoice(v: VoiceChoice) {
+        val p = v.pack ?: return
+        store.voiceId = v.id; speakerChoice = v
+        // a download that waits for Wi-Fi is asked for again without that
+        if (downloadOf(p)?.paused == true) forgetDownload(p)
+        startDownload(p)
+        watchVoice(v)
+    }
+
+    private fun watchVoice(v: VoiceChoice) {
+        val p = v.pack ?: return
+        voiceWatchers[p.key]?.cancel()
+        voiceDownloads[p.key] = VoiceState.Downloading(0, false)
+        voiceWatchers[p.key] = scope.launch {
+            if (!fetch(p) { voiceDownloads[p.key] = it }) return@launch
+            voiceDownloads.remove(p.key); voicesChanged++
+            if (speakerChoice.pack == p) startSpeaker()
+        }
+    }
+
+    fun cancelVoice(v: VoiceChoice) {
+        val p = v.pack ?: return
+        voiceWatchers.remove(p.key)?.cancel(); voiceDownloads.remove(p.key)
+        forgetDownload(p)
+    }
+
+    fun deleteVoice(v: VoiceChoice) {
+        val p = v.pack ?: return
+        stopSpeaking()
+        cancelVoice(v)
+        dirOf(p).deleteRecursively(); voicesChanged++
+        if (speakerChoice.pack == p) startSpeaker()
+    }
+
+    /** Starts the picked voice. If it isn't there or doesn't start, Android's voice speaks. */
+    private fun startSpeaker() {
+        val v = speakerChoice
+        speakerJob?.cancel()
+        speakerJob = scope.launch {
+            speakingAs = null; speakerNote = null
+            var problem: String? = null
+            var made: SherpaSpeaker? = null
+            if (v.engine != Engine.Phone) {
+                if (!isOnPhone(v)) problem = "${v.name} isn't on this phone yet, so the phone's own voice speaks."
+                else try { made = SherpaSpeaker.make(app, v, dirOf(v.pack!!)) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                    Log.w("AiHelper", "voice load ${v.id}", e); problem = "${v.name} couldn't start, so the phone's own voice speaks."
+                }
+            }
+            val old = sherpa
+            sherpa = made
+            old?.let { SherpaSpeaker.release(it) }
+            if (made != null) { speakingAs = v.name; return@launch }
+            if (phoneSpeaker.ready()) { speakingAs = Voices.PHONE.name; speakerNote = problem }
+            else speakerNote = if (v.engine == Engine.Phone || problem == null) NO_PHONE_VOICE else "${v.name} can't speak yet. $NO_PHONE_VOICE"
+        }
+    }
+
+    /** Counts what is said aloud, so that an answer that was stopped can't switch off the sign for the next one. */
+    private var sayings = 0
+
+    /** Says sentences as they come, with the picked voice. If that voice stops working, Android's says the rest. */
+    private suspend fun sayAloud(sentences: ReceiveChannel<String>, onFirst: () -> Unit = {}) {
+        val me = ++sayings
+        val first: () -> Unit = { scope.launch { if (me == sayings) speaking = true }; onFirst() }
+        try {
+            try { speaker.sayStream(sentences, first) } catch (e: VoiceFailed) {
+                if (speaker === phoneSpeaker) throw e
+                speakerNote = "${speakerChoice.name} stopped working, so the phone's own voice speaks."
+                val rest = Channel<String>(Channel.UNLIMITED)
+                coroutineScope {
+                    launch { rest.send(e.unsaid); for (s in sentences) rest.send(s); rest.close() }
+                    phoneSpeaker.sayStream(rest, first)
+                }
+            }
+        } catch (e: VoiceFailed) {
+            Log.w("AiHelper", "nothing can speak", e); speakerNote = NO_PHONE_VOICE
+            for (s in sentences) Unit // nobody can say them
+        } finally { if (me == sayings) speaking = false }
+    }
+
+    fun speak(text: String) {
+        stopSpeaking()
+        speakJob = scope.launch { speaker.let { sayAloud(it.sentences(text)) } }
+    }
+
+    /** How hard the voice had to work for the last thing it said: seconds of work for a second of speech. */
+    fun speakerLoad(): Float? = sherpa?.last?.load
+
+    private fun quiet() { sherpa?.stop(); phoneSpeaker.stop() }
+
+    fun stopSpeaking() { quiet(); speakJob?.cancel(); speaking = false }
 
     /** Records a question, turns it into text and asks it. Needs the microphone permission first. */
     fun listen() {
@@ -497,23 +643,13 @@ class Hub(private val app: Application) {
 
     fun stopListening() { recorder?.stop() }
 
-    fun speak(text: String) {
-        val s = speaker ?: return
-        stopSpeaking()
-        speakJob = scope.launch {
-            speaking = true
-            try { s.say(text, store.voice) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AiHelper", "speak", e) } finally { speaking = false }
-        }
-    }
-
-    fun stopSpeaking() { speaker?.stop(); speakJob?.cancel(); speaking = false }
-
     // last, so that every property above is set before it runs
     init {
         Llm.init(app.applicationInfo.nativeLibraryDir)
         messages.addAll(chats.load(chatId))
         resumeModels()
         resumeVoice()
+        startSpeaker()
         scope.launch { docs = withContext(Dispatchers.IO) { notes.docs() } }
         updater.checkQuietly()
     }
@@ -525,5 +661,6 @@ class Hub(private val app: Application) {
         const val TEMPERATURE = 0.3f
         /** Space left free on the phone when the voice is unpacked. */
         private const val SPARE_SPACE = 50_000_000L
+        private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one in the phone's settings under text-to-speech, or get one of the voices here."
     }
 }
