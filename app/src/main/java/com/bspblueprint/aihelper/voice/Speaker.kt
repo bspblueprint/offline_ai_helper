@@ -186,7 +186,7 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
         private var phonemes: Phonemes? = null
 
         suspend fun make(context: Context, choice: VoiceChoice, dir: File, threads: Int = 2): SherpaSpeaker = withContext(voiceThread) {
-            val p = if (choice.engine == Engine.Piper) phonemes ?: Phonemes(Words(context.assets.open("words.txt.gz"))).also { phonemes = it } else null
+            val p = if (choice.engine == Engine.Piper) phonemes ?: Phonemes(Words(context.assets.open("words.bin"))).also { phonemes = it } else null
             SherpaSpeaker(choice, dir, threads, p).also { if (!isActive) it.tts.release() } // another voice was picked meanwhile
         }
 

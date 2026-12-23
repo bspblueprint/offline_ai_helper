@@ -24,7 +24,7 @@ Questions, notes and voice never leave the phone. The internet is used only to d
 
 The six Piper voices were made from public domain recordings, as the MODEL_CARD in each download says. Many other Piper voices don't allow every use, so check that card before adding one. To add a voice, add a line to `voice/Voices.kt`; to change the voice new installs start with, change `DEFAULT` there.
 
-Piper's voices are made from sounds, not letters. `app/src/main/assets/words.txt.gz` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
+Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
 
 ## Limits
 

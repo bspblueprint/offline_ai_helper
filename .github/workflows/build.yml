@@ -157,3 +157,6 @@ jobs:
           adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime | tail -80
           grep -q "^OK (" result.txt
+      - name: What the tests measured
+        if: always()
+        run: adb logcat -d -s AiHelperTest | cut -c1-600

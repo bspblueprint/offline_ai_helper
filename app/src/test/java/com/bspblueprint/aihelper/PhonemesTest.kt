@@ -13,7 +13,7 @@ import java.util.zip.GZIPInputStream
 
 /** How written words become the sounds that Piper's voices are made from, with the word list the app ships. */
 class PhonemesTest {
-    private val file = File("src/main/assets/words.txt.gz")
+    private val file = File("src/main/assets/words.bin")
     private val words = Words(file.inputStream())
     private val p = Phonemes(words)
 
