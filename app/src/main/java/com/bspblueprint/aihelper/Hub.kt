@@ -26,12 +26,12 @@ import com.bspblueprint.aihelper.voice.Speaker
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.VoicePack
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -335,38 +335,36 @@ class Hub(private val app: Application) {
     }
 
     /** Unpacks [packs] side by side. False if that didn't work, with the reason on the screen. */
-    private suspend fun unpackVoice(packs: List<VoicePack>): Boolean {
+    private suspend fun CoroutineScope.unpackVoice(packs: List<VoicePack>): Boolean {
         voice = VoiceState.Unpacking(0)
         val needed = packs.sumOf { p -> p.missing(dirOf(p)).sumOf { p.files.getValue(it) - File(dirOf(p), it).length() } }
         val short = needed + SPARE_SPACE - voiceDir.usableSpace
         if (short > 0) { voice = VoiceState.Problem(noSpace(short)); return false }
         val parts = packs.associateWith { 0f }.toMutableMap() // only changed on the main thread
-        val problems = coroutineScope {
-            packs.map { p ->
-                async {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            var shown = 0L
-                            p.unpack(archiveOf(p), dirOf(p)) { part ->
-                                ensureActive()
-                                val now = SystemClock.uptimeMillis()
-                                if (now - shown > 200) { shown = now; this@async.launch { parts[p] = part; voice = VoiceState.Unpacking((parts.values.sum() * 100 / parts.size).toInt()) } }
-                            }
+        val problems = packs.map { p ->
+            async {
+                try {
+                    withContext(Dispatchers.IO) {
+                        var shown = 0L
+                        p.unpack(archiveOf(p), dirOf(p)) { part ->
+                            ensureActive()
+                            val now = SystemClock.uptimeMillis()
+                            if (now - shown > 200) { shown = now; this@async.launch { parts[p] = part; voice = VoiceState.Unpacking((parts.values.sum() * 100 / parts.size).toInt()) } }
                         }
-                        forgetDownload(p)
-                        parts[p] = 1f
-                        null
-                    } catch (e: CancellationException) { throw e } catch (e: DamagedPack) {
-                        Log.w("AiHelper", "voice unpack ${p.key}", e)
-                        forgetDownload(p)
-                        "The voice download was damaged. Tap Try again to download that part again."
-                    } catch (e: IOException) {
-                        Log.w("AiHelper", "voice unpack ${p.key}", e)
-                        if (voiceDir.usableSpace < SPARE_SPACE) noSpace(SPARE_SPACE) else "The voice files couldn't be saved (${e.message}). The download is kept: tap Try again."
                     }
+                    forgetDownload(p)
+                    parts[p] = 1f
+                    null
+                } catch (e: CancellationException) { throw e } catch (e: DamagedPack) {
+                    Log.w("AiHelper", "voice unpack ${p.key}", e)
+                    forgetDownload(p)
+                    "The voice download was damaged. Tap Try again to download that part again."
+                } catch (e: IOException) {
+                    Log.w("AiHelper", "voice unpack ${p.key}", e)
+                    if (voiceDir.usableSpace < SPARE_SPACE) noSpace(SPARE_SPACE) else "The voice files couldn't be saved (${e.message}). The download is kept: tap Try again."
                 }
-            }.awaitAll().filterNotNull()
-        }
+            }
+        }.awaitAll().filterNotNull()
         problems.firstOrNull()?.let { voice = VoiceState.Problem(it) }
         return problems.isEmpty()
     }
