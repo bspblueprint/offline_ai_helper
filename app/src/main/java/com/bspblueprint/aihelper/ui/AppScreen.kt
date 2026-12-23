@@ -216,7 +216,7 @@ private fun ModelChip(hub: Hub, onManage: () -> Unit) {
 @Composable
 private fun PageTopBar(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconText("←", onBack)
+        IconText("←", onClick = onBack)
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
     }
 }
