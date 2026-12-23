@@ -1,6 +1,6 @@
-# Offline AI Helper
+# Thunai
 
-An Android app that runs a small language model on the phone itself, with no internet and no account, to help with embedded Linux and BSP work: suggesting commands, next debugging steps, and answers from your own notes and datasheets. You can type or speak.
+Thunai (Tamil for "companion") is an Android app that runs a small language model on the phone itself, with no internet and no account, to help with embedded Linux and BSP work: suggesting commands, next debugging steps, and answers from your own notes and datasheets. You can type or speak.
 
 ## What it does
 

@@ -103,7 +103,7 @@ private fun TopBar(page: Page, hub: Hub, onPage: (Page) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (page != Page.Chat) TextButton(onClick = { onPage(Page.Chat) }) { Text("‹ Chat") }
         Text(
-            when (page) { Page.Chat -> "Offline AI Helper"; Page.Chats -> "Past chats"; Page.Notes -> "My notes"; Page.Settings -> "Settings" },
+            when (page) { Page.Chat -> "Thunai"; Page.Chats -> "Past chats"; Page.Notes -> "My notes"; Page.Settings -> "Settings" },
             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )

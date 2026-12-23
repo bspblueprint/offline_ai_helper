@@ -55,9 +55,9 @@ jobs:
             git show FETCH_HEAD:release.p12 > "$k"
           else
             keytool -genkeypair -keystore "$k" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -alias aihelper -keyalg RSA -keysize 4096 \
-              -validity 18250 -dname "CN=Offline AI Helper" -J-Dkeystore.pkcs12.keyPbeIterationCount=600000 -J-Dkeystore.pkcs12.certPbeIterationCount=600000 -J-Dkeystore.pkcs12.macIterationCount=600000
+              -validity 18250 -dname "CN=Thunai" -J-Dkeystore.pkcs12.keyPbeIterationCount=600000 -J-Dkeystore.pkcs12.certPbeIterationCount=600000 -J-Dkeystore.pkcs12.macIterationCount=600000
             d=$(mktemp -d); cp "$k" "$d/release.p12"
-            printf 'The locked signing key of Offline AI Helper. Do not delete this branch: without it, new versions cannot install over old ones.\n' > "$d/README.md"
+            printf 'The locked signing key of Thunai. Do not delete this branch: without it, new versions cannot install over old ones.\n' > "$d/README.md"
             cd "$d"; git init -q -b signing-key; git add -A
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Locked signing key"
             git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" signing-key
@@ -73,7 +73,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ env.AIHELPER_KEYSTORE != '' && secrets.KEYSTORE_PASSWORD || '' }}
         run: |
           tools/gradle.sh assembleRelease
-          mkdir -p out; cp app/build/outputs/apk/release/app-release.apk "out/OfflineAIHelper-1.0.${{ github.run_number }}.apk"; ls -l out
+          mkdir -p out; cp app/build/outputs/apk/release/app-release.apk "out/Thunai-1.0.${{ github.run_number }}.apk"; ls -l out
           unzip -l out/*.apk | grep "lib/" || true
           # the phone picks the fastest of these CPU builds of llama.cpp when it starts
           unzip -l out/*.apk | grep -q "lib/arm64-v8a/libggml-cpu" || { echo "::error title=Missing CPU builds::The APK has no llama.cpp CPU builds for phones."; exit 1; }
@@ -81,7 +81,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OfflineAIHelper-apk
+          name: Thunai-apk
           path: out/*.apk
 
       - name: Build the phone test
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.ref != 'refs/heads/main'
         with:
-          name: OfflineAIHelper-phone-test
+          name: Thunai-phone-test
           path: phone/*.apk
 
       - name: Publish release
@@ -102,9 +102,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="1.0.${{ github.run_number }}"
-          note="Tap **OfflineAIHelper-$v.apk** below to download it, then open it to install. The app downloads its model the first time you open it."
+          note="Tap **Thunai-$v.apk** below to download it, then open it to install. The app downloads its model the first time you open it."
           [ "${{ steps.key.outputs.kind }}" = fixed ] || note="$note This build has a throwaway key: a later version will need this one to be uninstalled first."
-          gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Offline AI Helper $v" --notes "$note"
+          gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Thunai $v" --notes "$note"
 
   # Installs the app on a blank Android 11 phone, gives it real models, and checks that it answers, speaks and listens.
   phone:
@@ -115,7 +115,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: OfflineAIHelper-phone-test
+          name: Thunai-phone-test
           path: phone
       - name: Models
         run: |

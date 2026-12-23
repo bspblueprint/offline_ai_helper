@@ -112,7 +112,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000; readTimeout = 20_000
-        setRequestProperty("User-Agent", "AiHelper-app")
+        setRequestProperty("User-Agent", "Thunai-app")
     }
 
     private suspend fun download(r: Release, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
@@ -179,7 +179,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         fun parsePage(location: String): Release {
             val tag = Regex("/releases/tag/(v\\d+\\.\\d+\\.\\d+)$").find(location)?.groupValues?.get(1) ?: throw IOException("no version in the address")
             val name = tag.removePrefix("v")
-            return Release(name.substringAfterLast('.').toInt(), name, "https://github.com/${BuildConfig.REPO}/releases/download/$tag/OfflineAIHelper-$name.apk", 0, null)
+            return Release(name.substringAfterLast('.').toInt(), name, "https://github.com/${BuildConfig.REPO}/releases/download/$tag/Thunai-$name.apk", 0, null)
         }
 
         fun parse(json: String): Release {
