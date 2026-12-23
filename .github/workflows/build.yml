@@ -118,8 +118,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { android: 11, api: 30, only: "" }
-          - { android: 15, api: 35, only: "-e class com.bspblueprint.aihelper.GpuOnPhoneTest" }
+          - { android: 11, api: 30, gpu: swiftshader_indirect, only: "" }
+          # lavapipe: SwiftShader lacks 16-bit storage, which llama.cpp needs
+          - { android: 15, api: 35, gpu: lavapipe, only: "-e class com.bspblueprint.aihelper.GpuOnPhoneTest" }
     needs: build
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -150,10 +151,11 @@ jobs:
           yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
           echo no | avdmanager create avd -n phone -k "$image" -d pixel_4 --force
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=6G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          grep -iE "vulkan|gpu|lavapipe" emulator.log | head -30 || true
       - name: Run the tests on the phone
         run: |
           adb install -r phone/app.apk

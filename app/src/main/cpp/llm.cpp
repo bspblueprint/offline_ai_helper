@@ -38,7 +38,8 @@ int64_t now_ms() {
 }
 
 void on_log(ggml_log_level level, const char *text, void *) {
-    if (level >= GGML_LOG_LEVEL_WARN) LOG("%s", text);
+    // CONT carries only the dots of the loading bar
+    if (level >= GGML_LOG_LEVEL_WARN && level != GGML_LOG_LEVEL_CONT) LOG("%s", text);
 }
 
 void free_all() {
