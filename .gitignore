@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+# signing keys never go in the repository
+*.jks
+*.keystore
+*.p12
+# downloaded by tools/get-libs.sh
+app/libs/

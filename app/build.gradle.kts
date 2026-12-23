@@ -1,0 +1,95 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// The permanent key: the workflow puts the file's path and its password here for main builds. Without them the build is signed with a throwaway key.
+val keyFile: String? = System.getenv("AIHELPER_KEYSTORE")?.takeIf { it.isNotEmpty() }
+// Test builds also run on the x86_64 test phone on GitHub; phones get only the arm64 part.
+val testPhone = System.getenv("AIHELPER_TEST_PHONE") == "true"
+
+android {
+    namespace = "com.bspblueprint.aihelper"
+    compileSdk = 35
+    ndkVersion = "27.2.12479018"
+
+    defaultConfig {
+        applicationId = "com.bspblueprint.aihelper"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = build
+        versionName = "1.0.$build"
+        buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/offline_ai_helper"}\"")
+        ndk { abiFilters += if (testPhone) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
+        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    externalNativeBuild {
+        cmake {
+            path("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
+
+    signingConfigs {
+        if (keyFile != null) create("fixed") {
+            storeFile = file(keyFile)
+            storeType = "PKCS12"
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "aihelper"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(if (keyFile != null) "fixed" else "debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    // the CPU builds of llama.cpp are found as files in the app's library folder, so the libraries are unpacked when it is installed
+    packaging {
+        jniLibs.useLegacyPackaging = true
+        resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*")
+    }
+    testOptions { unitTests.isReturnDefaultValues = true }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // speech to text (Whisper) and text to speech (Kokoro), downloaded by the workflow from sherpa-onnx's releases
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+    // reading the text of PDF datasheets
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // unpacking the voice models (.tar.bz2)
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}

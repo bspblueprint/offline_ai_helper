@@ -1,0 +1,30 @@
+# Offline AI Helper
+
+An Android app that runs a small language model on the phone itself, with no internet and no account, to help with embedded Linux and BSP work: suggesting commands, next debugging steps, and answers from your own notes and datasheets. You can type or speak.
+
+## What it does
+
+- **Chats offline** with a small model run by [llama.cpp](https://github.com/ggml-org/llama.cpp) on the phone's processor. Models are downloaded once, the first time, from Hugging Face:
+  - Qwen2.5 1.5B Instruct (Q4_K_M, about 1.1 GB): the default.
+  - Qwen2.5 Coder 1.5B Instruct (about 1.1 GB): more code, shell and device tree.
+  - Qwen2.5 0.5B Instruct (about 490 MB): about 3 times faster, more mistakes.
+
+  Several can be kept; one is in memory at a time, and switching takes a few seconds.
+- **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
+- **Voice, offline:** tap the microphone and speak; it stops when you pause. Whisper base.en turns speech into text and Kokoro reads the answer aloud, both run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). About 340 MB, downloaded when you switch voice on. English only.
+- **Past chats** are kept on the phone.
+- **Updates itself** from this project's GitHub releases. Android asks before it installs.
+
+Questions, notes and voice never leave the phone. The internet is used only to download models and new versions.
+
+## Limits
+
+A model this small is useful for common commands and first checks, but it makes mistakes on deeper kernel debugging and can invent details. It is most reliable when it answers from your own notes. It can't read schematics or scanned PDFs.
+
+## Building
+
+GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models.
+
+## Licences
+
+llama.cpp (MIT), Qwen2.5 models (Apache-2.0), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
