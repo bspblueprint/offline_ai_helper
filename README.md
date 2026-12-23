@@ -7,12 +7,15 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
 - **Chats offline** with a small model run by [llama.cpp](https://github.com/ggml-org/llama.cpp) on the phone's processor. Models are downloaded once, the first time, from Hugging Face:
   - Qwen2.5 1.5B Instruct (Q4_K_M, about 1.1 GB): the default.
   - Qwen2.5 Coder 1.5B Instruct (about 1.1 GB): more code, shell and device tree.
+  - Llama 3.2 1B Instruct (about 810 MB): quick, good at plain English.
   - Qwen2.5 0.5B Instruct (about 490 MB): about 3 times faster, more mistakes.
+  - Llama 3.2 3B Instruct (about 2 GB): the strongest, about half as fast.
 
-  Several can be kept; one is in memory at a time, and switching takes a few seconds.
+  Several can be kept; one is in memory at a time. Pick it from the message box at any time; the chat stays.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
 - **Voice, offline:** tap the microphone and speak; it stops when you pause. Whisper base.en turns speech into text and Kokoro reads the answer aloud, both run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). About 340 MB, downloaded when you switch voice on. English only.
-- **Past chats** are kept on the phone.
+- **Live voice chat:** tap the round button and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. Tap the circle to cut in.
+- **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
 
 Questions, notes and voice never leave the phone. The internet is used only to download models and new versions.
@@ -27,4 +30,4 @@ GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Bui
 
 ## Licences
 
-llama.cpp (MIT), Qwen2.5 models (Apache-2.0), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
+llama.cpp (MIT), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License, Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).

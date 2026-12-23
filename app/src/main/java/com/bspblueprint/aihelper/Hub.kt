@@ -22,11 +22,15 @@ import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.Recorder
 import com.bspblueprint.aihelper.voice.Speaker
+import com.bspblueprint.aihelper.voice.SpeechFeed
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +74,8 @@ class Hub(private val app: Application) {
     var docs by mutableStateOf<List<NoteDoc>>(emptyList()); private set
     var noteWork by mutableStateOf<String?>(null); private set
     var noteProblem by mutableStateOf<String?>(null); private set
+    var theme by mutableStateOf(store.theme); private set
+    fun chooseTheme(t: String) { store.theme = t; theme = t }
 
     private var modelJob: Job? = null
     private var voiceJob: Job? = null
@@ -152,7 +158,7 @@ class Hub(private val app: Application) {
 
     private suspend fun load(f: File) {
         model = ModelState.Loading
-        val r = withContext(Dispatchers.Default) { Llm.load(f.path, CONTEXT, store.threads) }
+        val r = withContext(Dispatchers.Default) { Llm.load(f.path, CONTEXT, store.threads).also { if (it == 0) Llm.warm(Prompt.SYSTEM) } }
         model = when (r) {
             0 -> ModelState.Ready
             1 -> ModelState.Problem("The model file couldn't be read. Delete it and download it again.")
@@ -180,12 +186,20 @@ class Hub(private val app: Application) {
         val q = text.trim()
         if (q.isEmpty() || busy || model != ModelState.Ready) return
         stopSpeaking()
+        answerJob = scope.launch {
+            val (answer, ok) = answer(q, Prompt.SYSTEM, null)
+            if (ok && (spoken || store.speak) && voice == VoiceState.Ready) speak(answer)
+        }
+    }
+
+    /** Asks the model, shows the answer as it is written, and keeps the chat. [onPiece] gets each new piece, off the main thread. */
+    private suspend fun answer(q: String, system: String, onPiece: ((String) -> Unit)?): Pair<String, Boolean> {
         val history = messages.toList()
         val user = Msg("user", q)
         val reply = Msg("assistant", "")
         messages += user; messages += reply
         busy = true
-        answerJob = scope.launch {
+        try {
             val hits: List<Hit> = if (store.useNotes) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
             val withNotes = Prompt.withNotes(q, hits)
             if (hits.isNotEmpty()) { user.sent = withNotes; reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
@@ -193,15 +207,16 @@ class Hub(private val app: Application) {
             var shown = 0L
             val onText: (String) -> Boolean = { piece ->
                 written.append(piece)
+                onPiece?.invoke(piece)
                 val now = SystemClock.uptimeMillis()
                 if (now - shown > 80) { shown = now; val t = written.toString(); main.post { reply.text = t } }
                 true
             }
-            var r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(history, withNotes), MAX_ANSWER, TEMPERATURE, onText) }
-            if (r.code == ChatResult.TOO_LONG) r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(emptyList(), withNotes), MAX_ANSWER, TEMPERATURE, onText) }
+            var r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(history, withNotes, system = system), MAX_ANSWER, TEMPERATURE, onText) }
+            if (r.code == ChatResult.TOO_LONG) r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(emptyList(), withNotes, system = system), MAX_ANSWER, TEMPERATURE, onText) }
             if (r.code == ChatResult.TOO_LONG && hits.isNotEmpty()) {
                 user.sent = null; reply.sources = emptyList()
-                r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(emptyList(), q), MAX_ANSWER, TEMPERATURE, onText) }
+                r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(emptyList(), q, system = system), MAX_ANSWER, TEMPERATURE, onText) }
             }
             main.removeCallbacksAndMessages(null)
             reply.text = written.toString().trim().ifEmpty {
@@ -211,11 +226,79 @@ class Hub(private val app: Application) {
                     else -> "(stopped)"
                 }
             }
-            if (r.done && r.newTokens > 0) reply.stats = "%.1f words a second · read %d tokens in %.1f s".format(r.tokensPerSecond * 0.75, r.promptTokens - r.reused, r.readMs / 1000.0)
+            reply.model = shortModelName()
+            if (r.done && r.newTokens > 0) reply.stats = "%.1f words/s".format(r.tokensPerSecond * 0.75)
+            return reply.text to (r.code == ChatResult.DONE)
+        } finally {
             busy = false
-            withContext(Dispatchers.IO) { chats.save(chatId, messages.toList()); store.currentChat = chatId }
-            if (r.code == ChatResult.DONE && (spoken || store.speak) && voice == VoiceState.Ready) speak(reply.text)
+            withContext(NonCancellable + Dispatchers.IO) { chats.save(chatId, messages.toList()); store.currentChat = chatId }
         }
+    }
+
+    private fun shortModelName() = choice.name.removeSuffix(" Instruct")
+
+    // ---------- live voice chat ----------
+
+    enum class CallPhase { Listening, Hearing, Thinking, Speaking }
+
+    var callOn by mutableStateOf(false); private set
+    var callPhase by mutableStateOf(CallPhase.Listening); private set
+    /** What was last heard, and the answer as it is being said. */
+    var callHeard by mutableStateOf(""); private set
+    var callReply by mutableStateOf(""); private set
+    private var callJob: Job? = null
+
+    /** A hands-free conversation: it listens, answers aloud while it writes, then listens again, until [endCall]. */
+    fun startCall() {
+        val l = listener ?: return
+        val s = speaker ?: return
+        if (callOn || busy || model != ModelState.Ready) return
+        stopSpeaking()
+        callOn = true; callHeard = ""; callReply = ""
+        callJob = scope.launch {
+            try {
+                while (callOn) callTurn(l, s)
+            } finally {
+                callOn = false; listening = false; micLevel = 0f
+            }
+        }
+    }
+
+    private suspend fun callTurn(l: Listener, s: Speaker) {
+        callPhase = CallPhase.Listening
+        val r = Recorder(maxSeconds = 25).also { recorder = it }
+        listening = true
+        val samples = try { r.record { lv -> main.post { micLevel = lv } } } finally { listening = false; main.post { micLevel = 0f } }
+        if (!callOn || !r.heardSpeech) return
+        callPhase = CallPhase.Hearing
+        val text = try { withContext(Dispatchers.Default) { l.transcribe(samples) } } catch (e: Exception) { "" }
+        val clean = text.replace(Regex("\\[[^]]*]|\\([^)]*\\)"), "").trim()
+        if (!callOn || clean.isEmpty()) return
+        callHeard = clean; callReply = ""
+        callPhase = CallPhase.Thinking
+        val feed = SpeechFeed(s::knows)
+        val said = Channel<String>(Channel.UNLIMITED)
+        val sb = StringBuilder()
+        coroutineScope {
+            val voiceJob = launch { s.sayStream(said, store.voice) { main.post { if (callOn) callPhase = CallPhase.Speaking } } }
+            answer(clean, Prompt.SYSTEM + Prompt.SPOKEN) { piece ->
+                sb.append(piece); val t = sb.toString(); main.post { callReply = t }
+                feed.feed(piece).forEach { said.trySend(it) }
+            }
+            feed.finish().forEach { said.trySend(it) }
+            said.close()
+            voiceJob.join()
+        }
+    }
+
+    /** Stops the answer that is being said, and listens again. */
+    fun interrupt() { Llm.stop(); speaker?.stop(); recorder?.stop() }
+
+    fun endCall() {
+        callOn = false
+        Llm.stop(); speaker?.stop(); recorder?.stop()
+        callJob?.cancel()
+        speaking = false
     }
 
     fun stop() { Llm.stop(); stopSpeaking(); recorder?.stop() }

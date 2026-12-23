@@ -20,7 +20,13 @@ class MainActivity : ComponentActivity() {
     private val hub get() = (application as AiApp).hub
 
     private val pickNotes = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> hub.addNotes(uris) }
-    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) hub.listen() }
+    private var afterMic: (() -> Unit)? = null
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) afterMic?.invoke(); afterMic = null }
+
+    private fun withMic(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
+        else { afterMic = action; askMic.launch(Manifest.permission.RECORD_AUDIO) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,10 +35,8 @@ class MainActivity : ComponentActivity() {
             AppScreen(
                 hub,
                 onPickNotes = { pickNotes.launch(arrayOf("text/*", "application/pdf", "application/octet-stream", "application/x-sh", "application/json", "application/xml")) },
-                onMic = {
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) hub.listen()
-                    else askMic.launch(Manifest.permission.RECORD_AUDIO)
-                },
+                onMic = { withMic { hub.listen() } },
+                onCall = { withMic { hub.startCall() } },
             )
         }
     }

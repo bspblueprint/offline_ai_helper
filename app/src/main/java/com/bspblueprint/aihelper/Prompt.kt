@@ -12,6 +12,9 @@ When debugging, give the next one or two checks, the most likely cause first.
 Never invent register addresses, bit fields, values, file paths or kernel options. If you are not sure, say so and say which log, file or datasheet would settle it.
 When notes from the user's files are given, answer from them first and name the file you used."""
 
+    /** Added in a live voice chat, where answers are heard, not read. */
+    const val SPOKEN = "\nThis is a live spoken conversation: answer in two to four short sentences, like talking. Use no lists, tables or code unless asked."
+
     /** About how many characters of earlier messages the model can keep in view next to a new question. */
     const val HISTORY_CHARS = 6000
 
@@ -23,7 +26,7 @@ When notes from the user's files are given, answer from them first and name the 
     }
 
     /** The chat as the model reads it: the system text, as many earlier messages as fit, then the new question. */
-    fun build(history: List<Msg>, newQuestion: String, historyChars: Int = HISTORY_CHARS): List<Pair<String, String>> {
+    fun build(history: List<Msg>, newQuestion: String, historyChars: Int = HISTORY_CHARS, system: String = SYSTEM): List<Pair<String, String>> {
         val kept = ArrayDeque<Pair<String, String>>()
         var used = 0
         for (m in history.asReversed()) {
@@ -35,6 +38,6 @@ When notes from the user's files are given, answer from them first and name the 
         }
         // a chat starts with a question
         while (kept.isNotEmpty() && kept.first().first != "user") kept.removeFirst()
-        return listOf("system" to SYSTEM) + kept + ("user" to newQuestion)
+        return listOf("system" to system) + kept + ("user" to newQuestion)
     }
 }

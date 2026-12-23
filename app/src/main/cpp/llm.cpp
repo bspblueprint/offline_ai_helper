@@ -71,7 +71,7 @@ size_t whole_utf8(const std::string &s) {
     return ok;
 }
 
-std::string format_chat(const std::vector<std::string> &roles, const std::vector<std::string> &texts) {
+std::string format_chat(const std::vector<std::string> &roles, const std::vector<std::string> &texts, bool add_ass = true) {
     std::vector<llama_chat_message> msgs;
     for (size_t i = 0; i < roles.size(); i++) msgs.push_back({roles[i].c_str(), texts[i].c_str()});
     const char *tmpl = llama_model_chat_template(g_model, nullptr);
@@ -80,10 +80,10 @@ std::string format_chat(const std::vector<std::string> &roles, const std::vector
     std::vector<char> buf(total * 2 + 1024);
     for (const char *t : {tmpl, "chatml"}) {
         if (!t) continue;
-        int32_t n = llama_chat_apply_template(t, msgs.data(), msgs.size(), true, buf.data(), (int32_t) buf.size());
+        int32_t n = llama_chat_apply_template(t, msgs.data(), msgs.size(), add_ass, buf.data(), (int32_t) buf.size());
         if (n > (int32_t) buf.size()) {
             buf.resize(n + 1);
-            n = llama_chat_apply_template(t, msgs.data(), msgs.size(), true, buf.data(), (int32_t) buf.size());
+            n = llama_chat_apply_template(t, msgs.data(), msgs.size(), add_ass, buf.data(), (int32_t) buf.size());
         }
         if (n >= 0) return std::string(buf.data(), n);
     }
@@ -144,6 +144,26 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv 
     g_ctx = llama_init_from_model(g_model, cp);
     if (!g_ctx) { free_all(); return 2; }
     LOG("loaded, %d threads, context %u", n_threads, llama_n_ctx(g_ctx));
+    return 0;
+}
+
+// Reads the system text ahead of time, so the first question only has to read the question. 0 when done.
+JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jbyteArray jsystem) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    g_stop = false;
+    if (!g_ctx) return -1;
+    const std::string prompt = format_chat({"system"}, {jbytes(env, jsystem)}, false);
+    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    std::vector<llama_token> tokens(prompt.size() + 16);
+    const int32_t nt = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(), tokens.data(), (int32_t) tokens.size(), true, true);
+    if (nt <= 0 || nt >= (int32_t) llama_n_ctx(g_ctx) / 2) return -3;
+    tokens.resize(nt);
+    size_t keep = 0;
+    while (keep < g_seen.size() && keep < tokens.size() && g_seen[keep] == tokens[keep]) keep++;
+    if (keep == tokens.size()) return 0;
+    llama_memory_seq_rm(llama_get_memory(g_ctx), 0, (llama_pos) keep, -1);
+    g_seen.resize(keep);
+    if (!read_tokens(tokens, keep)) { llama_memory_clear(llama_get_memory(g_ctx), true); g_seen.clear(); return -3; }
     return 0;
 }
 

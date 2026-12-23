@@ -38,4 +38,11 @@ class TextTest {
         assertEquals("forty eight", SpokenText.number(48))
         assertEquals("kernel.", SpokenText.word("kernel.", { it == "kernel" }))
     }
+
+    @Test fun liveChatSpeaksWholeSentencesAsTheyArrive() {
+        val feed = com.bspblueprint.aihelper.voice.SpeechFeed { true }
+        assertEquals(listOf("Run dmesg first."), feed.feed("Run dmesg first. Then"))
+        assertEquals(listOf("Then check.", "I've put the command on the screen."), feed.feed(" check.\n```sh\nls\n```\nDone"))
+        assertEquals(listOf("Done"), feed.finish())
+    }
 }

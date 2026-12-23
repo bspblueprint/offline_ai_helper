@@ -6,7 +6,32 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -77,99 +102,224 @@ import java.util.Date
 private enum class Page { Chat, Chats, Notes, Settings }
 
 @Composable
-fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit) {
-    AppTheme {
+fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit) {
+    AppTheme(hub.theme) {
         var page by rememberSaveable { mutableStateOf(Page.Chat) }
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
         BackHandler(page != Page.Chat) { page = Page.Chat }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                TopBar(page, hub, onPage = { page = it })
-                HorizontalDivider()
-                Box(Modifier.weight(1f)) {
-                    when (page) {
-                        Page.Chat -> ChatPage(hub, onMic, openSettings = { page = Page.Settings })
-                        Page.Chats -> ChatsPage(hub) { page = Page.Chat }
-                        Page.Notes -> NotesPage(hub, onPickNotes)
-                        Page.Settings -> SettingsPage(hub)
+        BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+        val go: (Page) -> Unit = { p -> page = p; scope.launch { drawer.close() } }
+        Box(Modifier.fillMaxSize()) {
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = page == Page.Chat,
+            drawerContent = { ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant) { Drawer(hub, go) } },
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (page == Page.Chat) ChatTopBar(hub, onMenu = { scope.launch { drawer.open() } })
+                    else PageTopBar(when (page) { Page.Chats -> "Chats"; Page.Notes -> "Notes"; else -> "Settings" }) { page = Page.Chat }
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            Page.Chat -> ChatPage(hub, onMic, onCall, openSettings = { page = Page.Settings })
+                            Page.Chats -> ChatsPage(hub) { page = Page.Chat }
+                            Page.Notes -> NotesPage(hub, onPickNotes)
+                            Page.Settings -> SettingsPage(hub)
+                        }
                     }
                 }
             }
         }
+        AnimatedVisibility(hub.callOn, enter = fadeIn(), exit = fadeOut()) { CallScreen(hub) }
+        }
+        BackHandler(hub.callOn) { hub.endCall() }
+    }
+}
+
+/** The side panel: a new chat, recent chats, notes and settings. */
+@Composable
+private fun Drawer(hub: Hub, go: (Page) -> Unit) {
+    val recent = remember(hub.chatId, hub.busy) { hub.chats.list().take(15) }
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Text("Thunai", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(8.dp))
+        DrawerRow("✎  New chat", bold = true) { hub.newChat(); go(Page.Chat) }
+        DrawerRow("📄  Notes") { go(Page.Notes) }
+        DrawerRow("⚙  Settings") { go(Page.Settings) }
+        Spacer(Modifier.height(12.dp))
+        Text("Recent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(recent, key = { it.id }) { c ->
+                DrawerRow(c.title, selected = c.id == hub.chatId) { hub.openChat(c.id); go(Page.Chat) }
+            }
+        }
+        DrawerRow("All chats") { go(Page.Chats) }
     }
 }
 
 @Composable
-private fun TopBar(page: Page, hub: Hub, onPage: (Page) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (page != Page.Chat) TextButton(onClick = { onPage(Page.Chat) }) { Text("‹ Chat") }
-        Text(
-            when (page) { Page.Chat -> "Thunai"; Page.Chats -> "Past chats"; Page.Notes -> "My notes"; Page.Settings -> "Settings" },
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-        )
-        if (page == Page.Chat) {
-            TextButton(onClick = { hub.newChat() }, enabled = !hub.busy) { Text("New") }
-            TextButton(onClick = { onPage(Page.Chats) }) { Text("Chats") }
-            TextButton(onClick = { onPage(Page.Notes) }) { Text("Notes") }
-            TextButton(onClick = { onPage(Page.Settings) }) { Text("⚙") }
+private fun DrawerRow(text: String, bold: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (bold) FontWeight.SemiBold else null,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+    )
+}
+
+/** A quiet header: the menu, the app's name, and a new chat. */
+@Composable
+private fun ChatTopBar(hub: Hub, onMenu: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconText("☰", onClick = onMenu)
+        Text("Thunai", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        IconText("✎", enabled = !hub.busy) { hub.newChat() }
+    }
+}
+
+/** The model in use, picked from the message box at any time; the chat stays as it is. */
+@Composable
+private fun ModelChip(hub: Hub, onManage: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(shortName(hub.choice.name) + if (hub.model == ModelState.Loading) " · loading" else "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(" ⌄", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Models.all.forEach { m ->
+                val have = hub.isDownloaded(m)
+                val dl = hub.downloads[m.id]
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(shortName(m.name) + if (m.id == hub.choice.id) "  ✓" else "", fontWeight = FontWeight.Medium)
+                            Text(
+                                when { dl != null -> "Downloading ${dl.percent}%"; have -> "On this phone · ${mb(m.bytes)}"; else -> "Tap to download · ${mb(m.bytes)}" },
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    enabled = dl == null && !hub.busy && hub.model != ModelState.Loading,
+                    onClick = { open = false; if (have) hub.use(m) else hub.download(m) },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Manage models") }, onClick = { open = false; onManage() })
         }
     }
 }
 
+@Composable
+private fun PageTopBar(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconText("←", onClick = onBack)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+private fun IconText(symbol: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(symbol, fontSize = 20.sp, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) }
+}
+
+private fun shortName(name: String) = name.removeSuffix(" Instruct")
+
 // ---------------- chat ----------------
 
 @Composable
-private fun ChatPage(hub: Hub, onMic: () -> Unit, openSettings: () -> Unit) {
+private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: () -> Unit) {
     val list = rememberLazyListState()
     val last = hub.messages.lastOrNull()?.text?.length ?: 0
     LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
     Column(Modifier.fillMaxSize().imePadding()) {
         if (hub.model != ModelState.Ready) ModelCard(hub)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (hub.messages.isEmpty() && hub.model == ModelState.Ready) item { Hints(hub) }
+        if (hub.messages.isEmpty() && hub.model == ModelState.Ready) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
+        else LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(), state = list,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
             itemsIndexed(hub.messages, key = { i, _ -> "${hub.chatId}-$i" }) { i, m ->
-                Bubble(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.voice == VoiceState.Ready && m.role == "assistant") ({ hub.speak(m.text) }) else null)
+                Box(Modifier.animateItem()) {
+                    if (m.role == "user") UserMessage(m)
+                    else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.voice == VoiceState.Ready) ({ hub.speak(m.text) }) else null)
+                }
             }
         }
         VoiceLine(hub)
-        InputRow(hub, onMic, openSettings)
+        InputBar(hub, onMic, onCall, openSettings)
     }
 }
 
 @Composable
-private fun Hints(hub: Hub) {
-    Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Everything runs on this phone. Nothing you type leaves it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Welcome(hub: Hub) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Orb(56.dp)
+        Spacer(Modifier.height(16.dp))
+        val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+        Text(when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("How can I help with your board today?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text("Runs on this phone. Nothing you type or say leaves it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(22.dp))
         listOf(
             "My I2C sensor doesn't show in i2cdetect. What should I check?",
             "Which commands show why a driver didn't probe?",
             "Write a device tree node for a GPIO LED on gpio1 pin 5.",
             "Kernel panic: VFS unable to mount root fs. Next steps?",
         ).forEach { q ->
-            OutlinedButton(onClick = { hub.send(q) }, modifier = Modifier.fillMaxWidth()) { Text(q, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                q, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                    .clickable { hub.send(q) }.padding(horizontal = 14.dp, vertical = 12.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun Bubble(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?) {
-    val mine = m.role == "user"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Surface(
-            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(14.dp), modifier = Modifier.widthIn(max = 340.dp),
-        ) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (m.text.isEmpty() && writing) Text("Thinking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else Rich(m.text)
-                if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                if (!writing && (m.stats.isNotEmpty() || onSpeak != null)) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.stats, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
-                    if (onSpeak != null && m.text.isNotBlank()) TextButton(onClick = onSpeak) { Text("🔊 Read aloud", style = MaterialTheme.typography.labelSmall) }
-                }
-            }
+private fun UserMessage(m: Msg) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 300.dp)) {
+            SelectionContainer { Text(m.text, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
         }
     }
+}
+
+/** Answers sit on the page itself, without a bubble, with small actions under them. */
+@Composable
+private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Orb(18.dp, busy = writing)
+            Text("  " + (m.model.ifEmpty { "Thunai" }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (m.text.isEmpty() && writing) TypingDots()
+        else Rich(m.text)
+        if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (!writing && m.text.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+            SmallAction("Copy") { copy(context, m.text) }
+            SmallAction("Share") { share(context, m.text) }
+            if (onSpeak != null) SmallAction("🔊 Listen", onSpeak)
+            Spacer(Modifier.weight(1f))
+            if (m.stats.isNotEmpty()) Text(m.stats, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SmallAction(label: String, onClick: () -> Unit) {
+    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp))
 }
 
 /** Text with ``` code blocks shown in a box with a Copy button, and **bold**. */
@@ -178,16 +328,20 @@ private fun Rich(text: String) {
     val context = LocalContext.current
     val parts = text.split("```")
     SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             parts.forEachIndexed { i, part ->
                 if (i % 2 == 1) {
                     val code = part.substringAfter('\n', part).trimEnd()
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                        Box(Modifier.horizontalScroll(rememberScrollState())) { Text(code, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
-                        if (code.isNotBlank()) Text("Copy", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.align(Alignment.End).clickable { copy(context, code) }.padding(4.dp))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(part.substringBefore('\n').trim().ifEmpty { "code" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            if (code.isNotBlank()) SmallAction("Copy") { copy(context, code) }
+                        }
+                        Box(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                            Text(code, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                        }
                     }
-                } else if (part.isNotBlank()) Text(bold(part.trim('\n')))
+                } else if (part.isNotBlank()) Text(bold(part.trim('\n')), style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp))
             }
         }
     }
@@ -204,8 +358,37 @@ private fun bold(s: String): AnnotatedString = buildAnnotatedString {
     }
 }
 
+private fun share(context: Context, text: String) {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Three dots that rise in turn while the model starts its answer. */
+@Composable
+private fun TypingDots() {
+    val t = rememberInfiniteTransition(label = "dots")
+    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        (0..2).forEach { i ->
+            val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 160), RepeatMode.Reverse), label = "dot$i")
+            Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = a)))
+        }
+    }
+}
+
+/** Thunai's mark: a small glowing orb, which pulses while it works. */
+@Composable
+fun Orb(size: androidx.compose.ui.unit.Dp, busy: Boolean = false) {
+    val accent = MaterialTheme.colorScheme.primary
+    val t = rememberInfiniteTransition(label = "orb")
+    val p by t.animateFloat(0.85f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+    val scale = if (busy) p else 1f
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2 * scale
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), accent, accent.copy(alpha = 0.8f)), Offset(center.x - r * 0.35f, center.y - r * 0.4f), r * 1.6f), r, center)
+    }
+}
+
 private fun copy(context: Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("command", text))
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("text", text))
     Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
 }
 
@@ -217,37 +400,58 @@ private fun VoiceLine(hub: Hub) {
         hub.speaking -> "Speaking… tap ■ to stop."
         else -> null
     } ?: return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         if (hub.listening) LinearProgressIndicator(progress = { (hub.micLevel * 8f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
 
+/** A rounded box for the question: the model picker, the microphone, live chat and send live inside it. */
 @Composable
-private fun InputRow(hub: Hub, onMic: () -> Unit, openSettings: () -> Unit) {
+private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val ready = hub.model == ModelState.Ready
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = text, onValueChange = { text = it }, modifier = Modifier.weight(1f),
-            placeholder = { Text(if (ready) "Ask about Linux, BSP, a log…" else "The model isn't ready yet") },
-            maxLines = 6, enabled = ready,
-        )
-        Spacer(Modifier.width(6.dp))
-        val busyVoice = hub.listening || hub.speaking
-        when {
-            hub.busy || busyVoice -> RoundButton("■") { if (hub.listening) hub.stopListening() else hub.stop() }
-            text.isNotBlank() -> RoundButton("➤", enabled = ready) { hub.send(text); text = "" }
-            hub.voice == VoiceState.Ready -> RoundButton("🎙", enabled = ready && !hub.transcribing) { onMic() }
-            else -> RoundButton("🎙", enabled = true) { openSettings() }
+    val voiceReady = hub.voice == VoiceState.Ready
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+    ) {
+        Column(Modifier.padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                if (text.isEmpty()) Text(if (ready) "Ask about Linux, BSP, a log…" else "Download a model to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                BasicTextField(
+                    value = text, onValueChange = { text = it }, enabled = ready, maxLines = 6,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ModelChip(hub, onManage = openSettings)
+                Spacer(Modifier.weight(1f))
+                val busyVoice = hub.listening || hub.speaking
+                when {
+                    hub.busy || busyVoice -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
+                    text.isNotBlank() -> RoundButton("↑", filled = true, enabled = ready) { hub.send(text); text = "" }
+                    else -> {
+                        RoundButton("🎙", enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings() }
+                        Spacer(Modifier.width(4.dp))
+                        // live voice chat
+                        RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings() }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun RoundButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, shape = CircleShape, modifier = Modifier.size(52.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-        Text(label, fontSize = 20.sp)
+private fun RoundButton(label: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val bg = if (filled && enabled) MaterialTheme.colorScheme.primary else Color.Transparent
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -400,12 +604,19 @@ private fun SettingsPage(hub: Hub) {
             }
         }
 
+        Section("Look")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
+                RadioButton(selected = hub.theme == k, onClick = { hub.chooseTheme(k) }); Text(label, Modifier.padding(end = 8.dp))
+            }
+        }
+
         Section("App updates")
         UpdateRow(hub, context)
 
         Section("About")
-        Text("Version ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models and check for updates.", style = MaterialTheme.typography.bodySmall)
-        Text("Made with: llama.cpp (MIT), Qwen2.5 models (Apache-2.0), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
+        Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models and check for updates.", style = MaterialTheme.typography.bodySmall)
+        Text("Made with: llama.cpp (MIT), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
         var info by remember { mutableStateOf<String?>(null) }
         TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
         info?.let { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }

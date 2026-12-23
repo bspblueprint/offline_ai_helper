@@ -25,6 +25,10 @@ class Store(context: Context) {
     var voice: Int
         get() = p.getInt("voice", 3)
         set(v) = p.edit().putInt("voice", v).apply()
+    /** "system", "light" or "dark". */
+    var theme: String
+        get() = p.getString("theme", "system") ?: "system"
+        set(v) = p.edit().putString("theme", v).apply()
     var currentChat: String?
         get() = p.getString("chat", null)
         set(v) = p.edit().putString("chat", v).apply()

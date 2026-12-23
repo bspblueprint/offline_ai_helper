@@ -17,6 +17,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -41,9 +42,11 @@ object VoiceFiles {
 }
 
 /** Records from the microphone at 16 kHz until [stop] is called, a pause after speech, or 30 seconds. */
-class Recorder {
+class Recorder(private val maxSeconds: Int = 30) {
     @Volatile private var going = false
     @Volatile var level = 0f; private set
+    /** True once the recording held some speech, not only background sound. */
+    @Volatile var heardSpeech = false; private set
 
     fun stop() { going = false }
 
@@ -54,11 +57,11 @@ class Recorder {
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate))
         val all = ArrayList<Short>(rate * 10)
         val buf = ShortArray(rate / 10) // a tenth of a second
-        var heard = 0; var quiet = 0
+        var heard = 0; var quiet = 0; var frames = 0; var floor = 0f
         going = true
         rec.startRecording()
         try {
-            while (going && all.size < rate * 30) {
+            while (going && all.size < rate * maxSeconds) {
                 ensureActive()
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
@@ -66,8 +69,12 @@ class Recorder {
                 for (i in 0 until n) { all.add(buf[i]); sum += buf[i] * buf[i].toDouble() }
                 val rms = sqrt(sum / n).toFloat() / 32768f
                 level = rms; onLevel(rms)
-                if (rms > 0.02f) { heard++; quiet = 0 } else quiet++
-                if (heard >= 4 && quiet >= 15) break // 1.5 seconds of quiet after some speech
+                // the room's own noise, from the first third of a second, sets how loud speech must be
+                frames++
+                if (frames <= 3) { floor = maxOf(floor, rms); continue }
+                if (rms > maxOf(0.015f, minOf(floor * 2.5f, 0.05f))) { heard++; quiet = 0 } else quiet++
+                if (heard >= 4) heardSpeech = true
+                if (heardSpeech && quiet >= 12) break // 1.2 seconds of quiet after some speech
             }
         } finally {
             rec.stop(); rec.release(); going = false
@@ -138,11 +145,19 @@ class Speaker(dir: File, threads: Int) {
     }
 
     /** Says the answer: makes the next sentence while the current one plays. */
-    suspend fun say(answer: String, voice: Int, speed: Float = 1.0f) = coroutineScope {
-        stopped = false
+    suspend fun say(answer: String, voice: Int, speed: Float = 1.0f) {
         val sentences = SpokenText.sentences(answer, ::knows)
-        if (sentences.isEmpty()) return@coroutineScope
-        val ready = Channel<FloatArray>(1)
+        if (sentences.isEmpty()) return
+        val ch = Channel<String>(Channel.UNLIMITED)
+        sentences.forEach { ch.trySend(it) }
+        ch.close()
+        sayStream(ch, voice, speed)
+    }
+
+    /** Says sentences as they arrive, until the channel closes or [stop] is called. [onFirst] runs when the voice starts. */
+    suspend fun sayStream(sentences: ReceiveChannel<String>, voice: Int, speed: Float = 1.0f, onFirst: () -> Unit = {}) = coroutineScope {
+        stopped = false
+        val ready = Channel<FloatArray>(2)
         val rate = tts.sampleRate()
         launch(Dispatchers.Default) {
             for (s in sentences) {
@@ -160,19 +175,22 @@ class Speaker(dir: File, threads: Int) {
                 .setBufferSizeInBytes(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT) * 4)
                 .build()
             track = t
+            var first = true
             try {
                 t.play()
                 for (samples in ready) {
                     if (stopped) break
+                    if (first) { first = false; onFirst() }
                     t.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                 }
-                if (!stopped) {
+                if (!stopped && !first) {
                     // let the last sentence finish before the track is released
                     val pad = FloatArray(rate / 4); t.write(pad, 0, pad.size, AudioTrack.WRITE_BLOCKING)
                     t.stop()
                 }
             } finally {
                 track = null; t.release()
+                ready.cancel()
             }
         }
     }
