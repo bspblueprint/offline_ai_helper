@@ -607,7 +607,7 @@ private fun SettingsPage(hub: Hub) {
         Section("Look")
         Row(verticalAlignment = Alignment.CenterVertically) {
             listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
-                RadioButton(selected = hub.theme == k, onClick = { hub.setTheme(k) }); Text(label, Modifier.padding(end = 8.dp))
+                RadioButton(selected = hub.theme == k, onClick = { hub.chooseTheme(k) }); Text(label, Modifier.padding(end = 8.dp))
             }
         }
 

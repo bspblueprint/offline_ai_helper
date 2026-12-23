@@ -75,7 +75,7 @@ class Hub(private val app: Application) {
     var noteWork by mutableStateOf<String?>(null); private set
     var noteProblem by mutableStateOf<String?>(null); private set
     var theme by mutableStateOf(store.theme); private set
-    fun setTheme(t: String) { store.theme = t; theme = t }
+    fun chooseTheme(t: String) { store.theme = t; theme = t }
 
     private var modelJob: Job? = null
     private var voiceJob: Job? = null
