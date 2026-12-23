@@ -23,11 +23,13 @@ class OnPhoneTest {
         val f = File(dir, "qwen2.5-0.5b-instruct-q4_k_m.gguf")
         assertTrue("no model at ${f.path}", f.canRead())
         assertEquals(0, Llm.load(f.path, 2048, 4))
+        assertEquals(0, Llm.warm(Prompt.SYSTEM))
         val q1 = "Which Linux command lists the I2C buses? Answer in one short line."
         val a1 = StringBuilder()
         val r1 = Llm.chat(listOf("system" to Prompt.SYSTEM, "user" to q1), 64, 0f) { a1.append(it); true }
         Log.i("AiHelperTest", "answer 1: $a1 ($r1)")
         assertEquals(0, r1.code)
+        assertTrue("the system text should already be read", r1.reused > 50)
         assertTrue(r1.newTokens > 0 && a1.isNotBlank())
         val a2 = StringBuilder()
         val r2 = Llm.chat(listOf("system" to Prompt.SYSTEM, "user" to q1, "assistant" to a1.toString(), "user" to "And how do I scan bus 1?"), 48, 0f) { a2.append(it); true }

@@ -59,3 +59,37 @@ object SpokenText {
         else -> number(n / 1000) + " thousand" + if (n % 1000 != 0) " " + number(n % 1000) else ""
     }
 }
+
+/**
+ * Turns an answer that is still being written into sentences to say, as soon as each one is whole,
+ * so a live voice chat can start speaking before the model has finished. Code is not read out.
+ */
+class SpeechFeed(private val known: (String) -> Boolean) {
+    private val pending = StringBuilder()
+    private var inCode = false
+    private var codeSaid = false
+
+    fun feed(piece: String): List<String> { pending.append(piece); return take(false) }
+    fun finish(): List<String> = take(true)
+
+    private fun take(all: Boolean): List<String> {
+        val out = mutableListOf<String>()
+        while (true) {
+            val s = pending.toString()
+            val fence = s.indexOf("```")
+            if (inCode) {
+                if (fence < 0) { if (all) pending.setLength(0); break }
+                pending.delete(0, fence + 3); inCode = false; continue
+            }
+            if (fence >= 0) {
+                if (fence > 0) out += SpokenText.sentences(s.substring(0, fence), known)
+                if (!codeSaid) { out += "I've put the command on the screen."; codeSaid = true }
+                pending.delete(0, fence + 3); inCode = true; continue
+            }
+            val cut = if (all) s.length else (Regex("[.!?:]\\s|\\n").findAll(s).lastOrNull()?.range?.last?.plus(1) ?: 0)
+            if (cut > 0) { out += SpokenText.sentences(s.substring(0, cut), known); pending.delete(0, cut) }
+            break
+        }
+        return out
+    }
+}

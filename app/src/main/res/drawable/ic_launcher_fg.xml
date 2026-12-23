@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A chip with a chat bubble: an assistant that runs on the phone's own processor. -->
+<!-- Thunai's mark: a glowing orb with a soft ring, the same orb that listens and speaks in live chat. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3" android:pathData="M34,34h40v40h-40z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M40,30h3v4h-3zM52.5,30h3v4h-3zM65,30h3v4h-3zM40,74h3v4h-3zM52.5,74h3v4h-3zM65,74h3v4h-3zM30,40h4v3h-4zM30,52.5h4v3h-4zM30,65h4v3h-4zM74,40h4v3h-4zM74,52.5h4v3h-4zM74,65h4v3h-4z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M42,44h24a3,3 0,0 1,3 3v10a3,3 0,0 1,-3 3h-14l-6,5v-5h-4a3,3 0,0 1,-3 -3v-10a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FF0F766E" android:pathData="M47,50.5m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M54,50.5m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M61,50.5m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+    <path android:fillColor="#00000000" android:strokeColor="#555EC4B6" android:strokeWidth="2" android:pathData="M54,54m-30,0a30,30 0,1 1,60 0a30,30 0,1 1,-60 0" />
+    <path android:fillColor="#FF2FA596" android:pathData="M54,54m-21,0a21,21 0,1 1,42 0a21,21 0,1 1,-42 0" />
+    <path android:fillColor="#FF5EC4B6" android:pathData="M51,50m-16,0a16,16 0,1 1,32 0a16,16 0,1 1,-32 0" />
+    <path android:fillColor="#CCFFFFFF" android:pathData="M46,45m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
 </vector>

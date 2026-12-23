@@ -31,6 +31,7 @@ object Llm {
 
     private external fun nativeInit(libDir: String)
     private external fun nativeLoad(path: String, nCtx: Int, nThreads: Int): Int
+    private external fun nativeWarm(system: ByteArray): Int
     private external fun nativeStop()
     private external fun nativeUnload()
     private external fun nativeSystemInfo(): String
@@ -46,6 +47,9 @@ object Llm {
         loadedPath = if (r == 0) path else null
         return r
     }
+
+    /** Reads the system text ahead of the first question. Slow: run it off the main thread. */
+    fun warm(system: String): Int = nativeWarm(system.toByteArray(Charsets.UTF_8))
 
     fun unload() { nativeUnload(); loadedPath = null }
     fun stop() = nativeStop()
