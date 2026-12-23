@@ -145,7 +145,7 @@ jobs:
           # shell can't write into the app's folders, but a test build can copy files in as the app itself
           adb push models /data/local/tmp/
           adb shell chmod -R a+rX /data/local/tmp/models
-          adb shell run-as com.bspblueprint.aihelper sh -c "'rm -rf files/models; cp -r /data/local/tmp/models files/ && ls -lR files/models'"
+          adb shell run-as com.bspblueprint.aihelper sh -c "'mkdir -p files && rm -rf files/models && cp -r /data/local/tmp/models files/models && ls -lR files/models'"
           adb logcat -c
           adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime | tail -80
