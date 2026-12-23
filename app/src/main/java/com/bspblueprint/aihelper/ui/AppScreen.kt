@@ -379,7 +379,7 @@ private fun SettingsPage(hub: Hub) {
         when (val v = hub.voice) {
             VoiceState.Off -> Button(onClick = { hub.enableVoice() }) { Text("Download voice (about ${VoiceFiles.WHISPER_MB + VoiceFiles.KOKORO_MB} MB)") }
             is VoiceState.Downloading -> { Text("Downloading voice: ${v.percent}%" + if (v.paused) " (waiting for the network)" else ""); LinearProgressIndicator(progress = { v.percent / 100f }, modifier = Modifier.fillMaxWidth()) }
-            is VoiceState.Unpacking -> { Text("Unpacking ${v.file}…"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            is VoiceState.Unpacking -> { Text("Unpacking the voice: ${v.percent}%. Keep the app open."); LinearProgressIndicator(progress = { v.percent / 100f }, modifier = Modifier.fillMaxWidth()) }
             VoiceState.Loading -> Text("Starting the voice…")
             is VoiceState.Problem -> { Text(v.message, color = MaterialTheme.colorScheme.error); Button(onClick = { hub.enableVoice() }) { Text("Try again") } }
             VoiceState.Ready -> {

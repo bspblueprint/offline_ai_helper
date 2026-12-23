@@ -26,15 +26,21 @@ import kotlin.math.sqrt
 
 /** The voice files the app downloads, and which of their files it keeps. */
 object VoiceFiles {
-    const val WHISPER_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2"
-    const val KOKORO_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2"
+    val whisper = VoicePack(
+        "whisper", "Speech to text (Whisper)",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2",
+        bytes = 208_576_005, readTo = 122_028_032,
+        files = mapOf("base.en-encoder.int8.onnx" to 29_120_534L, "base.en-decoder.int8.onnx" to 130_669_978L, "base.en-tokens.txt" to 835_554L),
+    )
+    val kokoro = VoicePack(
+        "kokoro", "Voice (Kokoro)",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+        bytes = 132_353_410, readTo = 121_110_528,
+        files = mapOf("model.int8.onnx" to 114_202_993L, "voices.bin" to 28_200_960L, "tokens.txt" to 687L, "lexicon-us-en.txt" to 5_956_885L, "LICENSE" to 11_358L),
+    )
+    val packs = listOf(whisper, kokoro)
     const val WHISPER_MB = 209
     const val KOKORO_MB = 132
-    val whisperKeep = setOf("base.en-encoder.int8.onnx", "base.en-decoder.int8.onnx", "base.en-tokens.txt")
-    val kokoroKeep = setOf("model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "LICENSE")
-
-    fun whisperReady(dir: File) = whisperKeep.all { File(dir, "whisper/$it").isFile }
-    fun kokoroReady(dir: File) = kokoroKeep.all { File(dir, "kokoro/$it").isFile }
 
     /** Kokoro voices that speak English, with their speaker numbers. */
     val voices = listOf(3 to "Heart (US, woman)", 21 to "Emma (UK, woman)", 16 to "Michael (US, man)", 26 to "George (UK, man)", 6 to "Nicole (US, woman, soft)")

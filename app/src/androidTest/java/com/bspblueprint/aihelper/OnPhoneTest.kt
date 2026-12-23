@@ -1,12 +1,16 @@
 package com.bspblueprint.aihelper
 
+import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.Speaker
+import com.bspblueprint.aihelper.voice.VoiceFiles
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,5 +54,41 @@ class OnPhoneTest {
         listener.release()
         Log.i("AiHelperTest", "heard: $heard")
         assertTrue("heard: $heard", heard.lowercase().contains("kernel"))
+    }
+
+    /** The app was closed while it unpacked, and is opened again: it goes on without downloading, and the voice starts. */
+    @Test fun reopeningFinishesTheVoiceWithoutDownloadingAgain() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = ctx.applicationContext as Application
+        val store = Store(app)
+        val voiceDir = Fetcher(app).dir
+        VoiceFiles.packs.forEach { p ->
+            File(dir, "packs/${p.archiveName}").copyTo(File(voiceDir, p.archiveName), overwrite = true)
+            store.setDownloadId(p.key, -1) // Android has forgotten the download
+        }
+        // one file done, one cut short
+        val whisper = File(voiceDir, "whisper").apply { mkdirs() }
+        File(dir, "whisper/base.en-tokens.txt").copyTo(File(whisper, "base.en-tokens.txt"), overwrite = true)
+        File(whisper, "base.en-decoder.int8.onnx").writeBytes(ByteArray(1000))
+
+        val began = SystemClock.elapsedRealtime()
+        lateinit var hub: Hub
+        inst.runOnMainSync { hub = Hub(app) }
+        val seen = mutableListOf<VoiceState>()
+        while (SystemClock.elapsedRealtime() - began < 600_000) {
+            val v = hub.voice
+            if (v != seen.lastOrNull()) { seen += v; Log.i("AiHelperTest", "voice after ${SystemClock.elapsedRealtime() - began} ms: $v") }
+            if (v == VoiceState.Ready || v is VoiceState.Problem) break
+            Thread.sleep(50)
+        }
+        assertEquals(VoiceState.Ready, seen.last())
+        assertTrue("it should not ask to download again: $seen", VoiceState.Off !in seen)
+        val percents = seen.filterIsInstance<VoiceState.Unpacking>().map { it.percent }
+        assertTrue("progress should move: $percents", percents.size > 10 && percents == percents.sorted())
+        VoiceFiles.packs.forEach { p ->
+            assertTrue(p.ready(File(voiceDir, p.key)))
+            assertFalse("the download should be removed once unpacked", File(voiceDir, p.archiveName).exists())
+        }
+        inst.runOnMainSync { hub.deleteVoice() }
     }
 }

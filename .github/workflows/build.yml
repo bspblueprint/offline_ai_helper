@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -119,10 +119,12 @@ jobs:
           path: phone
       - name: Models
         run: |
-          mkdir -p models/kokoro models/whisper
+          mkdir -p models/kokoro models/whisper models/packs
           curl -fsSL --retry 3 -o models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
-          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2 | tar xjf - -C models/kokoro --strip-components=1 --wildcards '*/model.int8.onnx' '*/voices.bin' '*/tokens.txt' '*/lexicon-us-en.txt'
-          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2 | tar xjf - -C models/whisper --strip-components=1 --wildcards '*/base.en-encoder.int8.onnx' '*/base.en-decoder.int8.onnx' '*/base.en-tokens.txt'
+          curl -fsSL --retry 3 -o models/packs/kokoro.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2
+          tar xjf models/packs/kokoro.tar.bz2 -C models/kokoro --strip-components=1 --wildcards '*/model.int8.onnx' '*/voices.bin' '*/tokens.txt' '*/lexicon-us-en.txt'
+          curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
+          tar xjf models/packs/whisper.tar.bz2 -C models/whisper --strip-components=1 --wildcards '*/base.en-encoder.int8.onnx' '*/base.en-decoder.int8.onnx' '*/base.en-tokens.txt'
           find models -type f | xargs ls -l
       - name: Start Android 11
         run: |

@@ -19,18 +19,25 @@ import com.bspblueprint.aihelper.notes.Hit
 import com.bspblueprint.aihelper.notes.NoteDoc
 import com.bspblueprint.aihelper.notes.Notes
 import com.bspblueprint.aihelper.update.Updater
+import com.bspblueprint.aihelper.voice.DamagedPack
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.Recorder
 import com.bspblueprint.aihelper.voice.Speaker
 import com.bspblueprint.aihelper.voice.VoiceFiles
+import com.bspblueprint.aihelper.voice.VoicePack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 sealed interface ModelState {
     data object Missing : ModelState
@@ -42,7 +49,7 @@ sealed interface ModelState {
 sealed interface VoiceState {
     data object Off : VoiceState
     data class Downloading(val percent: Int, val paused: Boolean) : VoiceState
-    data class Unpacking(val file: String) : VoiceState
+    data class Unpacking(val percent: Int) : VoiceState
     data object Loading : VoiceState
     data object Ready : VoiceState
     data class Problem(val message: String) : VoiceState
@@ -269,56 +276,107 @@ class Hub(private val app: Application) {
     // ---------- voice ----------
 
     private val voiceDir get() = fetcher.dir
-    private val whisperDir get() = File(voiceDir, "whisper").apply { mkdirs() }
-    private val kokoroDir get() = File(voiceDir, "kokoro").apply { mkdirs() }
+    private val whisperDir get() = dirOf(VoiceFiles.whisper)
+    private val kokoroDir get() = dirOf(VoiceFiles.kokoro)
+    private fun dirOf(p: VoicePack) = File(voiceDir, p.key).apply { mkdirs() }
+    private fun archiveOf(p: VoicePack) = File(voiceDir, p.archiveName)
+    private fun missingPacks() = VoiceFiles.packs.filterNot { it.ready(dirOf(it)) }
 
+    /** True once the whole pack is on the phone. Goes by the file, because Android can forget a download that has finished. */
+    private fun isDownloaded(p: VoicePack, st: Fetching? = downloadOf(p)): Boolean =
+        (st == null || (st.finished && st.failed == null)) && archiveOf(p).length() == p.bytes
+
+    private fun downloadOf(p: VoicePack) = fetcher.state(store.downloadId(p.key))
+
+    /** After the app was closed: goes on with the download or the unpacking where it was. */
     private fun resumeVoice() {
-        if (VoiceFiles.whisperReady(voiceDir) && VoiceFiles.kokoroReady(voiceDir)) { voiceJob = scope.launch { loadVoice() }; return }
-        if (store.downloadId("whisper") >= 0 || store.downloadId("kokoro") >= 0) watchVoice()
+        val missing = missingPacks()
+        VoiceFiles.packs.filter { it !in missing && archiveOf(it).exists() }.forEach { forgetDownload(it) }
+        when {
+            missing.isEmpty() -> voiceJob = scope.launch { loadVoice() }
+            missing.all { store.downloadId(it.key) >= 0 || isDownloaded(it) } -> watchVoice()
+        }
     }
 
-    /** Downloads Whisper and Kokoro, about 340 MB together. */
+    /** Downloads what is still missing of Whisper and Kokoro, about 340 MB together, and unpacks it. */
     fun enableVoice() {
         if (voice != VoiceState.Off && voice !is VoiceState.Problem) return
-        if (!VoiceFiles.whisperReady(voiceDir)) store.setDownloadId("whisper", fetcher.start(VoiceFiles.WHISPER_URL, "whisper.tar.bz2", "Speech to text (Whisper)"))
-        if (!VoiceFiles.kokoroReady(voiceDir)) store.setDownloadId("kokoro", fetcher.start(VoiceFiles.KOKORO_URL, "kokoro.tar.bz2", "Voice (Kokoro)"))
+        for (p in missingPacks()) {
+            if (isDownloaded(p)) continue
+            val running = downloadOf(p)?.finished == false
+            if (!running) store.setDownloadId(p.key, fetcher.start(p.url, p.archiveName, p.title))
+        }
         watchVoice()
     }
 
     private fun watchVoice() {
         voiceJob?.cancel()
+        // set at once, so that the download button doesn't come back while the app is still looking
+        voice = VoiceState.Downloading(0, false)
         voiceJob = scope.launch {
-            val keys = listOf("whisper", "kokoro")
+            val packs = missingPacks()
             while (true) {
-                val states = keys.associateWith { k -> store.downloadId(k).let { if (it >= 0) fetcher.state(it) else null } }
-                val failed = states.values.firstOrNull { it?.failed != null }?.failed
-                if (failed != null) { keys.forEach { fetcher.cancel(store.downloadId(it)); store.setDownloadId(it, -1) }; voice = VoiceState.Problem(failed); return@launch }
-                val running = states.filter { (k, s) -> store.downloadId(k) >= 0 && (s == null || !s.finished) }
-                if (running.any { it.value == null }) { keys.forEach { store.setDownloadId(it, -1) }; voice = VoiceState.Problem("A voice download was cancelled."); return@launch }
-                if (running.isEmpty()) break
-                val done = states.values.sumOf { it?.done ?: 0L }
-                val total = states.values.sumOf { it?.total?.coerceAtLeast(0) ?: 0L }.coerceAtLeast(1)
-                voice = VoiceState.Downloading((done * 100 / total).toInt(), running.values.any { it?.paused == true })
+                val waiting = packs.associateWith { downloadOf(it) }.filterNot { (p, st) -> isDownloaded(p, st) }
+                if (waiting.isEmpty()) break
+                val stopped = waiting.filterValues { it == null || it.finished }
+                if (stopped.isNotEmpty()) {
+                    // a pack that has arrived, or is still coming, is kept for the next try
+                    stopped.keys.forEach { forgetDownload(it) }
+                    val st = stopped.values.first()
+                    voice = VoiceState.Problem(st?.failed ?: if (st == null) "A voice download was cancelled." else "A voice download came incomplete. Try again.")
+                    return@launch
+                }
+                val done = packs.sumOf { p -> if (p in waiting) waiting[p]?.done ?: 0L else p.bytes }
+                voice = VoiceState.Downloading((done * 100 / packs.sumOf { it.bytes }).toInt(), waiting.values.any { it?.paused == true })
                 delay(700)
             }
-            try {
-                unpack("whisper.tar.bz2", whisperDir, VoiceFiles.whisperKeep)
-                unpack("kokoro.tar.bz2", kokoroDir, VoiceFiles.kokoroKeep)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                Log.w("AiHelper", "voice unpack", e); voice = VoiceState.Problem("The voice files couldn't be unpacked. Try again."); return@launch
-            }
-            keys.forEach { store.setDownloadId(it, -1) }
-            loadVoice()
+            if (unpackVoice(packs)) loadVoice()
         }
     }
 
-    private suspend fun unpack(archive: String, into: File, keep: Set<String>) {
-        val a = File(voiceDir, archive)
-        if (!a.isFile) return
-        withContext(Dispatchers.IO) {
-            Fetcher.untarBz2(a, into, { it.substringAfterLast('/') in keep }) { name -> main.post { voice = VoiceState.Unpacking(name) } }
-            a.delete()
+    /** Unpacks [packs] side by side. False if that didn't work, with the reason on the screen. */
+    private suspend fun unpackVoice(packs: List<VoicePack>): Boolean {
+        voice = VoiceState.Unpacking(0)
+        val needed = packs.sumOf { p -> p.missing(dirOf(p)).sumOf { p.files.getValue(it) - File(dirOf(p), it).length() } }
+        val short = needed + SPARE_SPACE - voiceDir.usableSpace
+        if (short > 0) { voice = VoiceState.Problem(noSpace(short)); return false }
+        val parts = packs.associateWith { 0f }.toMutableMap() // only changed on the main thread
+        val problems = coroutineScope {
+            packs.map { p ->
+                async {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            var shown = 0L
+                            p.unpack(archiveOf(p), dirOf(p)) { part ->
+                                ensureActive()
+                                val now = SystemClock.uptimeMillis()
+                                if (now - shown > 200) { shown = now; this@async.launch { parts[p] = part; voice = VoiceState.Unpacking((parts.values.sum() * 100 / parts.size).toInt()) } }
+                            }
+                        }
+                        forgetDownload(p)
+                        parts[p] = 1f
+                        null
+                    } catch (e: CancellationException) { throw e } catch (e: DamagedPack) {
+                        Log.w("AiHelper", "voice unpack ${p.key}", e)
+                        forgetDownload(p)
+                        "The voice download was damaged. Tap Try again to download that part again."
+                    } catch (e: IOException) {
+                        Log.w("AiHelper", "voice unpack ${p.key}", e)
+                        if (voiceDir.usableSpace < SPARE_SPACE) noSpace(SPARE_SPACE) else "The voice files couldn't be saved (${e.message}). The download is kept: tap Try again."
+                    }
+                }
+            }.awaitAll().filterNotNull()
         }
+        problems.firstOrNull()?.let { voice = VoiceState.Problem(it) }
+        return problems.isEmpty()
+    }
+
+    private fun noSpace(bytes: Long) = "The phone is short of space. Free about ${bytes / 1_000_000 + 1} MB, then tap Try again. The download is kept."
+
+    /** Removes the downloaded pack, and Android's record of it. */
+    private fun forgetDownload(p: VoicePack) {
+        fetcher.cancel(store.downloadId(p.key)); store.setDownloadId(p.key, -1)
+        archiveOf(p).delete()
     }
 
     private suspend fun loadVoice() {
@@ -384,5 +442,7 @@ class Hub(private val app: Application) {
         const val CONTEXT = 4096
         const val MAX_ANSWER = 768
         const val TEMPERATURE = 0.3f
+        /** Space left free on the phone when the voice is unpacked. */
+        private const val SPARE_SPACE = 50_000_000L
     }
 }
