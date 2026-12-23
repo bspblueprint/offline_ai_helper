@@ -189,7 +189,7 @@ class Hub(private val app: Application) {
     private suspend fun loadOnGpu(f: File): Boolean {
         val (state, r) = withContext(Dispatchers.Default) {
             val s = gpu.look()
-            s to if (s is GpuState.Able) gpu.guard { Llm.load(f.path, CONTEXT, store.threads, gpu = true).let { if (it == 0) Llm.warm(Prompt.SYSTEM) else it } } else 3
+            s to if (s is GpuState.Able) Llm.load(f.path, CONTEXT, store.threads, gpu = true).let { if (it == 0) Llm.warm(Prompt.SYSTEM) else it } else 3
         }
         currentCoroutineContext().ensureActive() // another model was picked meanwhile
         if (r != 0) gpu.turnOff((state as? GpuState.Unable)?.message ?: "The GPU couldn't run ${choice.name}, so answers are back on the CPU.")
@@ -217,10 +217,12 @@ class Hub(private val app: Application) {
                 val cpu = withContext(Dispatchers.Default) { if (Llm.load(path, CONTEXT, store.threads) != 0) null else speedRun(record = true) }
                 gpu.testing = "Testing the GPU… Getting it ready can take a few minutes the first time. Keep the app open."
                 val onGpu = if (cpu?.code != 0 || gpu.testStopped) null else withContext(Dispatchers.Default) {
-                    if (gpu.look() !is GpuState.Able) null else gpu.guard { if (Llm.load(path, CONTEXT, store.threads, gpu = true) != 0) null else speedRun(record = false) }.also { Llm.unload() }
+                    val r = if (gpu.look() !is GpuState.Able || Llm.load(path, CONTEXT, store.threads, gpu = true) != 0) null else speedRun(record = false)
+                    Llm.unload()
+                    r
                 }
                 when {
-                    gpu.testStopped -> gpu.testProblem = "The test was stopped."
+                    gpu.testStopped || cpu?.code == ChatResult.STOPPED || onGpu?.code == ChatResult.STOPPED -> gpu.testProblem = "The test was stopped."
                     cpu == null || cpu.code != 0 -> gpu.testProblem = "The model couldn't run on the CPU, so there is nothing to compare."
                     onGpu == null || onGpu.code != 0 -> {
                         gpu.testProblem = "The GPU couldn't run ${c.name}. Keep it off."
@@ -290,7 +292,7 @@ class Hub(private val app: Application) {
             }
             val onGpu = modelOnGpu
             suspend fun ask(chat: List<Pair<String, String>>) = withContext(Dispatchers.Default) {
-                if (onGpu) gpu.guard { Llm.chat(chat, MAX_ANSWER, TEMPERATURE, onText) } else Llm.chat(chat, MAX_ANSWER, TEMPERATURE, onText)
+                Llm.chat(chat, MAX_ANSWER, TEMPERATURE, onText)
             }
             var r = ask(Prompt.build(history, withNotes, system = system))
             if (r.code == ChatResult.TOO_LONG) r = ask(Prompt.build(emptyList(), withNotes, system = system))

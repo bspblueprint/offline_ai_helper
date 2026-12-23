@@ -82,6 +82,7 @@ class GpuOnPhoneTest {
             assertTrue("${h.gpu.state}", h.gpu.state is GpuState.Able)
             assertTrue("${h.gpu.note}", h.gpu.on)
             assertTrue(m.stats, m.stats.endsWith("GPU"))
+            assertFalse("the mark is taken off when the GPU is idle", prefs.getBoolean("working", true))
         }
     }
 

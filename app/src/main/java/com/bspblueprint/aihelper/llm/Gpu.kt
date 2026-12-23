@@ -15,7 +15,7 @@ sealed interface GpuState {
 
 /**
  * The phone's graphics chip (GPU) as a place to run the model. Off until someone turns it on.
- * A graphics driver can close the whole app, so [guard] leaves a mark on the phone while the GPU works. If the mark is still
+ * A graphics driver can close the whole app, so [Llm] has a mark left on the phone while the GPU works. If the mark is still
  * there at the next start, the app goes back to the processor (CPU) and says so.
  */
 class Gpu(private val context: Context) {
@@ -40,6 +40,7 @@ class Gpu(private val context: Context) {
             closedApp = true
             turnOff("Thunai closed while it was using the GPU, so answers are back on the CPU. You can turn the GPU on again in Settings.")
         }
+        Llm.gpuMark = { p.edit().putBoolean("working", it).commit() }
     }
 
     fun turnOn() { on = true; clearNote(); p.edit().putBoolean("on", true).apply() }
@@ -55,19 +56,13 @@ class Gpu(private val context: Context) {
 
     fun keep(s: Speed) { result = s; p.edit().putString("result", s.save()).apply() }
 
-    /** Runs [work] on the GPU with the mark set. Off the main thread. */
-    fun <T> guard(work: () -> T): T {
-        p.edit().putBoolean("working", true).commit()
-        try { return work() } finally { p.edit().putBoolean("working", false).commit() }
-    }
-
     /** Finds out once whether this phone's GPU can run a model. Off the main thread, because it loads the graphics driver. */
     @Synchronized fun look(): GpuState {
         (state as? GpuState.Able)?.let { return it }
         (state as? GpuState.Unable)?.let { return it }
         state = GpuState.Looking
         val chip = chipVulkan()
-        val found = if (chip in 1 until NEEDED) "old ${chip shr 22}.${chip shr 12 and 0x3ff}" else guard { Llm.gpu() }
+        val found = if (chip in 1 until NEEDED) "old ${chip shr 22}.${chip shr 12 and 0x3ff}" else Llm.gpu()
         return when {
             found.startsWith("ok ") -> GpuState.Able(found.removePrefix("ok "))
             found.startsWith("old ") -> GpuState.Unable("This phone's GPU can't run the models. Its graphics software is Vulkan ${found.removePrefix("old ")}, and they need Vulkan 1.2 or newer. Answers stay on the CPU.")

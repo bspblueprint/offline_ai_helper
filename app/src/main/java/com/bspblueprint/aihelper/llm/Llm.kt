@@ -40,37 +40,53 @@ object Llm {
     private external fun nativeChat(roles: Array<String>, texts: Array<ByteArray>, maxNew: Int, temp: Float, callback: Pieces): LongArray
 
     @Volatile var loadedPath: String? = null; private set
+    @Volatile private var onGpu = false
+
+    /** Told true just before the graphics chip starts to work, and false once it is idle again. */
+    @Volatile var gpuMark: ((Boolean) -> Unit)? = null
+    private val marking = Any()
+    private var working = 0
+
+    private fun <T> marked(gpu: Boolean, work: () -> T): T {
+        if (!gpu) return work()
+        synchronized(marking) { if (working++ == 0) gpuMark?.invoke(true) }
+        try { return work() } finally { synchronized(marking) { if (--working == 0) gpuMark?.invoke(false) } }
+    }
 
     fun init(nativeLibDir: String) = nativeInit(nativeLibDir)
 
     /** Looks for a graphics chip that can run a model: "ok <name>", "old <Vulkan version>" or "none". The first call loads the graphics driver. */
-    fun gpu(): String = nativeGpu()
+    fun gpu(): String = marked(true) { nativeGpu() }
 
     /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory; 3 the graphics chip couldn't take it. Slow: run it off the main thread. */
     fun load(path: String, contextTokens: Int, threads: Int, gpu: Boolean = false): Int {
-        val r = nativeLoad(path, contextTokens, threads, gpu)
+        val r = marked(gpu || onGpu) { nativeLoad(path, contextTokens, threads, gpu) }
+        onGpu = gpu && r == 0
         loadedPath = if (r == 0) path else null
         return r
     }
 
     /** Reads the system text ahead of the first question. Slow: run it off the main thread. */
-    fun warm(system: String): Int = nativeWarm(system.toByteArray(Charsets.UTF_8))
+    fun warm(system: String): Int = marked(onGpu) { nativeWarm(system.toByteArray(Charsets.UTF_8)) }
 
     /**
      * Times the loaded model on a fixed question. With [record] it keeps what it wrote; the next run without it writes the same
      * text again and counts how often it would have picked the same words. Slow: run it off the main thread.
      */
     fun speed(system: String, question: String, maxNew: Int, maxMs: Long, record: Boolean): Run {
-        val r = nativeSpeed(system.toByteArray(Charsets.UTF_8), question.toByteArray(Charsets.UTF_8), maxNew, maxMs, record)
+        val r = marked(onGpu) { nativeSpeed(system.toByteArray(Charsets.UTF_8), question.toByteArray(Charsets.UTF_8), maxNew, maxMs, record) }
         return Run(r[0].toInt(), r[1].toInt(), r[2], r[3].toInt(), r[4], r[5].toInt())
     }
 
-    fun unload() { nativeUnload(); loadedPath = null }
+    fun unload() { marked(onGpu) { nativeUnload() }; onGpu = false; loadedPath = null }
     fun stop() = nativeStop()
     fun systemInfo(): String = nativeSystemInfo()
 
     /** Writes the next answer of a chat. Slow: run it off the main thread. */
-    fun chat(messages: List<Pair<String, String>>, maxNew: Int, temp: Float, onText: (String) -> Boolean): ChatResult {
+    fun chat(messages: List<Pair<String, String>>, maxNew: Int, temp: Float, onText: (String) -> Boolean): ChatResult =
+        marked(onGpu) { write(messages, maxNew, temp, onText) }
+
+    private fun write(messages: List<Pair<String, String>>, maxNew: Int, temp: Float, onText: (String) -> Boolean): ChatResult {
         val r = nativeChat(
             messages.map { it.first }.toTypedArray(),
             messages.map { it.second.toByteArray(Charsets.UTF_8) }.toTypedArray(),
