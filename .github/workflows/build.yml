@@ -142,13 +142,10 @@ jobs:
         run: |
           adb install -r phone/app.apk
           adb install -r phone/test.apk
-          # the app makes its own model folder when it opens; only then can files be put there
-          adb shell am start -W -n com.bspblueprint.aihelper/.MainActivity
-          d=/sdcard/Android/data/com.bspblueprint.aihelper/files/models
-          timeout 60 bash -c "until adb shell ls $d > /dev/null 2>&1; do sleep 2; done"
-          adb shell am force-stop com.bspblueprint.aihelper
-          adb push models/. $d/
-          adb shell ls -lR $d
+          # shell can't write into the app's folders, but a test build can copy files in as the app itself
+          adb push models /data/local/tmp/
+          adb shell chmod -R a+rX /data/local/tmp/models
+          adb shell run-as com.bspblueprint.aihelper sh -c "'rm -rf files/models; cp -r /data/local/tmp/models files/ && ls -lR files/models'"
           adb logcat -c
           adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime | tail -80

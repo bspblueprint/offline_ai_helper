@@ -12,11 +12,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Runs on the test phone with real models, which the workflow puts in the app's model folder first. */
+/** Runs on the test phone with real models, which the workflow copies into the app's private folder first. */
 @RunWith(AndroidJUnit4::class)
 class OnPhoneTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-    private val dir: File get() = ctx.getExternalFilesDir("models")!!
+    private val dir: File get() = File(ctx.filesDir, "models")
 
     @Test fun modelAnswersAndRemembersTheChat() {
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
