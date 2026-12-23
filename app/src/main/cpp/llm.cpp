@@ -99,7 +99,9 @@ std::string format_chat(const std::vector<std::string> &roles, const std::vector
 // One step of the model. The graphics chip's driver reports trouble as a C++ exception, which must not leave this file.
 bool run_model(llama_batch_ext *batch) {
     try {
-        return llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
+        if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) return false;
+        llama_synchronize(g_ctx);  // the graphics chip works on its own; wait for it here, where its trouble is caught
+        return true;
     } catch (const std::exception &e) {
         LOG("the model stopped: %s", e.what());
         return false;
@@ -300,7 +302,6 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeSpeed(
         const size_t end = std::min(tokens.size(), read + llama_n_batch(g_ctx));
         const std::vector<llama_token> part(tokens.begin(), tokens.begin() + (long) end);
         if (!read_tokens(part, read)) { llama_batch_ext_free(batch); return failed(); }
-        most_likely();  // waits until the chip has finished
         read = end;
     }
     out[1] = (jlong) read;
@@ -325,7 +326,6 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeSpeed(
         ok = step_one(batch, g_test[i]);
         if (ok) out[3]++;
     }
-    most_likely();
     out[4] = now_ms() - t1;
     llama_batch_ext_free(batch);
     if (!ok) return failed();
