@@ -1,11 +1,15 @@
 package com.bspblueprint.aihelper.ui
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 // The app's own calm colours: warm paper in the light, deep slate in the dark, with a teal accent.
 private val Light = lightColorScheme(
@@ -26,5 +30,15 @@ private val Dark = darkColorScheme(
 @Composable
 fun AppTheme(mode: String, content: @Composable () -> Unit) {
     val dark = when (mode) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+    // The clock and battery at the top, and the buttons at the bottom, follow the app's theme and not the phone's,
+    // so that they are never black on the dark theme.
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
     MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
 }
