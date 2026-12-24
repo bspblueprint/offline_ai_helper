@@ -56,7 +56,7 @@ Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin
 
 Step 2 is needed because LFM2.5 350M can't sort requests by itself. Eight different instructions were measured on 95 daily requests. The one in use says SIMPLE to all 40 simple requests, but also to 53 of the 55 hard ones; the others lost simple ones or were no better.
 
-`app/src/test/resources/routes.tsv` holds 62 daily questions with where they belong. The phone test sends them through all three steps.
+`app/src/test/resources/routes.tsv` holds 184 daily questions with where they belong. The phone test sends them through all three steps. In doubt a request goes to Qwen3.5: it can do the small ones too, only slower.
 
 ## Speech to text
 
