@@ -15,7 +15,7 @@ int main(int c,char**v){
   else{SherpaOnnxOfflineRecognizerConfig g;memset(&g,0,sizeof g);g.feat_config.sample_rate=16000;g.feat_config.feature_dim=80;g.model_config.tokens=v[6];g.model_config.num_threads=th;g.model_config.provider="cpu";g.decoding_method="greedy_search";
     if(!strcmp(k,"whisper")){g.model_config.whisper.encoder=v[3];g.model_config.whisper.decoder=v[4];g.model_config.whisper.language="en";g.model_config.whisper.task="transcribe";g.model_config.whisper.tail_paddings=-1;}
     else if(!strcmp(k,"moonshine")){g.model_config.moonshine.encoder=v[3];g.model_config.moonshine.merged_decoder=v[4];}
-    else g.model_config.nemo_ctc.model=v[3];
+    else if(!strcmp(k,"tdt")){g.model_config.transducer.encoder=v[3];g.model_config.transducer.decoder=v[4];g.model_config.transducer.joiner=v[5];g.model_config.model_type="nemo_transducer";} else g.model_config.nemo_ctc.model=v[3];
     off=SherpaOnnxCreateOfflineRecognizer(&g);}
   if(!on&&!off)return 1;fprintf(stderr,"load %.0f ms\n",now()-l);
   for(int i=6;i<c;i++){ if(i==6){} int w=i==6?7:i; const SherpaOnnxWave*a=SherpaOnnxReadWave(v[w]);double dur=a->num_samples/16.0,work=0,after=0,first=-1;char txt[4000]="";
