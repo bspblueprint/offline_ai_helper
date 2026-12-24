@@ -37,6 +37,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -584,22 +586,14 @@ private fun SettingsPage(hub: Hub) {
         ModelList(hub)
         Text("Processor cores for answers", fontWeight = FontWeight.Medium)
         var threads by remember { mutableStateOf(hub.store.threads) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            listOf(0, 2, 4, 6).forEach { n ->
-                RadioButton(selected = threads == n, onClick = { threads = n; hub.setThreads(n) }); Text(if (n == 0) "Auto (${hub.autoThreads})  " else "$n  ")
-            }
-        }
+        Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto (${hub.autoThreads})" else "$it" }, threads) { threads = it; hub.setThreads(it) }
         Text("Auto uses this phone's fast cores. Try 2 if the phone gets hot.", style = MaterialTheme.typography.labelSmall)
 
         Section("Voice")
         VoiceSettings(hub)
 
         Section("Look")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
-                RadioButton(selected = hub.theme == k, onClick = { hub.chooseTheme(k) }); Text(label, Modifier.padding(end = 8.dp))
-            }
-        }
+        Choices(listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark"), hub.theme) { hub.chooseTheme(it) }
 
         Section("App updates")
         UpdateRow(hub, context)
@@ -611,6 +605,19 @@ private fun SettingsPage(hub: Hub) {
         TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
         info?.let { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** Radio buttons side by side. One that doesn't fit, on a narrow screen or with large text, moves whole to the next line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth()) {
+        options.forEach { (value, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = selected == value, onClick = { onPick(value) }); Text(label, Modifier.padding(end = 8.dp))
+            }
+        }
     }
 }
 
