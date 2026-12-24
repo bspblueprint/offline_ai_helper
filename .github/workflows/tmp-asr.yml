@@ -1,21 +1,18 @@
-name: Model speed on ARM
+name: Router models
 on:
   push:
     branches: [claude/tmp-asr-speed]
 jobs:
-  bench:
+  train:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ["google/mobilebert-uncased 2 5e-5", "google/mobilebert-uncased 3 2e-4", "sentence-transformers/all-MiniLM-L6-v2 1 2e-5", "sentence-transformers/paraphrase-MiniLM-L3-v2 1 3e-5", "BAAI/bge-small-en-v1.5 1 2e-5"]
     steps:
-      - run: |
-          curl -fsSL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13663.tar.gz | tar xz; cd llama.cpp-b13663
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_CPU_KLEIDIAI=ON -DGGML_OPENMP=OFF -DLLAMA_OPENSSL=OFF >/dev/null; cmake --build build -j4 --target llama-bench llama-completion >/dev/null 2>&1; ls build/bin | head -30
-          H=https://huggingface.co
-          f(){ curl -fsSL --retry 3 -o $1 $2; stat -c '%s %n' $1; }
-          f q15.gguf $H/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
-          f l3.gguf $H/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf
-          curl -s "$H/api/models/bartowski/microsoft_Phi-4-mini-instruct-GGUF/tree/main" | python3 -c "import json,sys;[print(x['size'],x['path']) for x in json.load(sys.stdin) if 'Q4' in x['path']]"
-          curl -s "$H/api/models/microsoft/Phi-4-mini-instruct" | python3 -c "import json,sys;print(json.load(sys.stdin)['cardData'].get('license'))"
-          f phi.gguf $H/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf
-          for t in 2 4; do for m in q15 l3 phi; do ./build/bin/llama-bench -m $m.gguf -t $t -p 256 -n 48 -r 2 2>/dev/null | grep -E 'pp256|tg48'; done; done
-          for m in q15 l3 phi; do echo "== $m"; /usr/bin/time -v ./build/bin/llama-completion -m $m.gguf -t 4 -c 4096 -n 200 --temp 0 -no-cnv -p "$(printf '<|user|>\nA train leaves at 14:20 and takes 2 hours 55 minutes. When does it arrive? Think step by step, briefly.<|end|>\n<|assistant|>\n')" 2>err | tail -12; grep -E 'Maximum resident|KV|compute buffer' err; done
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q "transformers<5" "sentence-transformers<5" scikit-learn onnx onnxruntime datasets accelerate
+      - run: cd tmp-router && python ngram.py && WANDB_DISABLED=true python setfit_like.py ${{ matrix.run }}
