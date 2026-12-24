@@ -60,6 +60,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -79,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -88,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.BuildConfig
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
@@ -253,7 +256,6 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
             }
         }
         VoiceLine(hub)
-        GpuNote(hub)
         InputBar(hub, onMic, onCall, openSettings)
     }
 }
@@ -433,7 +435,7 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                     hub.busy || busyVoice -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
                     text.isNotBlank() -> RoundButton("↑", filled = true, enabled = ready) { hub.send(text); text = "" }
                     else -> {
-                        RoundButton("🎙", enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings() }
+                        MicButton(enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings() }
                         Spacer(Modifier.width(4.dp))
                         // live voice chat
                         RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings() }
@@ -441,6 +443,17 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 }
             }
         }
+    }
+}
+
+/** The usual outline microphone, as other apps draw it. */
+@Composable
+private fun MicButton(enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(
+            painterResource(R.drawable.ic_mic), contentDescription = "Speak",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(24.dp),
+        )
     }
 }
 
@@ -572,12 +585,11 @@ private fun SettingsPage(hub: Hub) {
         Text("Processor cores for answers", fontWeight = FontWeight.Medium)
         var threads by remember { mutableStateOf(hub.store.threads) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            listOf(2, 4, 6).forEach { n ->
-                RadioButton(selected = threads == n, onClick = { threads = n; hub.setThreads(n) }); Text("$n  ")
+            listOf(0, 2, 4, 6).forEach { n ->
+                RadioButton(selected = threads == n, onClick = { threads = n; hub.setThreads(n) }); Text(if (n == 0) "Auto (${hub.autoThreads})  " else "$n  ")
             }
         }
-        Text("4 is usually fastest. Try 2 if the phone gets hot.", style = MaterialTheme.typography.labelSmall)
-        GpuSettings(hub)
+        Text("Auto uses this phone's fast cores. Try 2 if the phone gets hot.", style = MaterialTheme.typography.labelSmall)
 
         Section("Voice")
         VoiceSettings(hub)
@@ -594,7 +606,7 @@ private fun SettingsPage(hub: Hub) {
 
         Section("About")
         Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models and check for updates.", style = MaterialTheme.typography.bodySmall)
-        Text("Made with: llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
+        Text("Made with: llama.cpp (MIT), KleidiAI (Apache-2.0, BSD-3-Clause), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
         var info by remember { mutableStateOf<String?>(null) }
         TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
         info?.let { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
