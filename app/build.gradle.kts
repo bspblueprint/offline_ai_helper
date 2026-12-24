@@ -7,7 +7,7 @@ plugins {
 val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 // The permanent key: the workflow puts the file's path and its password here for main builds. Without them the build is signed with a throwaway key.
 val keyFile: String? = System.getenv("AIHELPER_KEYSTORE")?.takeIf { it.isNotEmpty() }
-// Test builds also run on the x86_64 test phone on GitHub; phones get only the arm64 part.
+// Phones get the arm64 part. In test builds the debug app is for the x86_64 test phones on GitHub.
 val testPhone = System.getenv("AIHELPER_TEST_PHONE") == "true"
 
 android {
@@ -22,7 +22,6 @@ android {
         versionCode = build
         versionName = "1.0.$build"
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/offline_ai_helper"}\"")
-        ndk { abiFilters += if (testPhone) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -45,7 +44,9 @@ android {
     }
 
     buildTypes {
+        debug { ndk { abiFilters += if (testPhone) "x86_64" else "arm64-v8a" } }
         release {
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

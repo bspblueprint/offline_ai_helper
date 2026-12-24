@@ -12,9 +12,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bspblueprint.aihelper.llm.ChatResult
+import com.bspblueprint.aihelper.llm.Gpu
+import com.bspblueprint.aihelper.llm.GpuState
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
+import com.bspblueprint.aihelper.llm.Speed
 import com.bspblueprint.aihelper.notes.Hit
 import com.bspblueprint.aihelper.notes.NoteDoc
 import com.bspblueprint.aihelper.notes.Notes
@@ -36,6 +39,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -65,6 +69,7 @@ class Hub(private val app: Application) {
     val fetcher = Fetcher(app)
     val notes = Notes(app)
     val chats = Chats(app.filesDir)
+    val gpu = Gpu(app)
     private val scope = MainScope()
     private val main = Handler(Looper.getMainLooper())
     val updater = Updater(app, scope, store).also { Updater.current = it }
@@ -165,13 +170,79 @@ class Hub(private val app: Application) {
 
     private suspend fun load(f: File) {
         model = ModelState.Loading
-        val r = withContext(Dispatchers.Default) { Llm.load(f.path, CONTEXT, store.threads).also { if (it == 0) Llm.warm(Prompt.SYSTEM) } }
+        val onGpu = gpu.on && loadOnGpu(f)
+        val r = if (onGpu) 0 else withContext(Dispatchers.Default) { Llm.load(f.path, CONTEXT, store.threads).also { if (it == 0) Llm.warm(Prompt.SYSTEM) } }
+        modelOnGpu = onGpu && r == 0
         model = when (r) {
             0 -> ModelState.Ready
             1 -> ModelState.Problem("The model file couldn't be read. Delete it and download it again.")
             else -> ModelState.Problem("There wasn't enough memory for the model. Close other apps, or use a smaller model.")
         }
     }
+
+    // ---------- the graphics chip ----------
+
+    /** True while the loaded model runs on the graphics chip. */
+    private var modelOnGpu = false
+
+    /** Loads the model on the graphics chip. If that doesn't work, turns the GPU off, with the reason on the screen, and gives false. */
+    private suspend fun loadOnGpu(f: File): Boolean {
+        val (state, r) = withContext(Dispatchers.Default) {
+            val s = gpu.look()
+            s to if (s is GpuState.Able) Llm.load(f.path, CONTEXT, store.threads, gpu = true).let { if (it == 0) Llm.warm(Prompt.SYSTEM) else it } else 3
+        }
+        currentCoroutineContext().ensureActive() // another model was picked meanwhile
+        if (r != 0) gpu.turnOff((state as? GpuState.Unable)?.message ?: "The GPU couldn't run ${choice.name}, so answers are back on the CPU.")
+        return r == 0
+    }
+
+    fun lookForGpu() { if (gpu.state == GpuState.Unknown) scope.launch(Dispatchers.Default) { gpu.look() } }
+
+    fun useGpu(on: Boolean) {
+        if (busy || on == gpu.on) return
+        if (on) gpu.turnOn() else gpu.turnOff()
+        if (model == ModelState.Ready) use(choice)
+    }
+
+    /** Lets the CPU and then the GPU write the same text with the model in use, and keeps how fast each was. */
+    fun testSpeed() {
+        if (busy || callOn || gpu.testing != null || model == ModelState.Loading || !isDownloaded(choice)) return
+        val c = choice
+        val path = modelFile(c).path
+        gpu.testProblem = null; gpu.testStopped = false
+        gpu.testing = "Testing the CPU…"
+        model = ModelState.Loading
+        modelJob = scope.launch {
+            try {
+                val cpu = withContext(Dispatchers.Default) { if (Llm.load(path, CONTEXT, store.threads) != 0) null else speedRun(record = true) }
+                gpu.testing = "Testing the GPU… Getting it ready can take a few minutes the first time. Keep the app open."
+                val onGpu = if (cpu?.code != 0 || gpu.testStopped) null else withContext(Dispatchers.Default) {
+                    val r = if (gpu.look() !is GpuState.Able || Llm.load(path, CONTEXT, store.threads, gpu = true) != 0) null else speedRun(record = false)
+                    Llm.unload()
+                    r
+                }
+                when {
+                    gpu.testStopped || cpu?.code == ChatResult.STOPPED || onGpu?.code == ChatResult.STOPPED -> gpu.testProblem = "The test was stopped."
+                    cpu == null || cpu.code != 0 -> gpu.testProblem = "The model couldn't run on the CPU, so there is nothing to compare."
+                    onGpu == null || onGpu.code != 0 -> {
+                        gpu.testProblem = "The GPU couldn't run ${c.name}. Keep it off."
+                        if (gpu.on) gpu.turnOff("The GPU couldn't run ${c.name}, so answers are back on the CPU.")
+                    }
+                    else -> {
+                        val s = Speed(c.name, cpu, onGpu)
+                        Log.i("AiHelper", "speed test: $s ${s.advice()}")
+                        gpu.keep(s)
+                        if (gpu.on && s.verdict == Speed.Verdict.Wrong) gpu.turnOff("The GPU wrote wrong words in the test, so answers are back on the CPU.")
+                    }
+                }
+            } finally { gpu.testing = null }
+            load(modelFile(c))
+        }
+    }
+
+    private fun speedRun(record: Boolean) = Llm.speed(Prompt.SYSTEM, "How do I check whether an I2C sensor is on the bus? Explain each step.", 48, 60_000, record)
+
+    fun stopSpeedTest() { gpu.testStopped = true; Llm.stop() }
 
     fun setThreads(n: Int) {
         if (n == store.threads) return
@@ -219,22 +290,28 @@ class Hub(private val app: Application) {
                 if (now - shown > 80) { shown = now; val t = written.toString(); main.post { reply.text = t } }
                 true
             }
-            var r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(history, withNotes, system = system), MAX_ANSWER, TEMPERATURE, onText) }
-            if (r.code == ChatResult.TOO_LONG) r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(emptyList(), withNotes, system = system), MAX_ANSWER, TEMPERATURE, onText) }
+            val onGpu = modelOnGpu
+            suspend fun ask(chat: List<Pair<String, String>>) = withContext(Dispatchers.Default) {
+                Llm.chat(chat, MAX_ANSWER, TEMPERATURE, onText)
+            }
+            var r = ask(Prompt.build(history, withNotes, system = system))
+            if (r.code == ChatResult.TOO_LONG) r = ask(Prompt.build(emptyList(), withNotes, system = system))
             if (r.code == ChatResult.TOO_LONG && hits.isNotEmpty()) {
                 user.sent = null; reply.sources = emptyList()
-                r = withContext(Dispatchers.Default) { Llm.chat(Prompt.build(emptyList(), q, system = system), MAX_ANSWER, TEMPERATURE, onText) }
+                r = ask(Prompt.build(emptyList(), q, system = system))
             }
             main.removeCallbacksAndMessages(null)
+            val gpuStopped = onGpu && r.code == ChatResult.FAILED
             reply.text = written.toString().trim().ifEmpty {
-                when (r.code) {
+                if (gpuStopped) "The GPU stopped, so Thunai is going back to the CPU. Ask again in a moment." else when (r.code) {
                     ChatResult.TOO_LONG -> "That question is too long for the model's memory. Try a shorter one."
                     ChatResult.FAILED, ChatResult.NO_MODEL -> "The model couldn't answer. Try again, or reload it in Settings."
                     else -> "(stopped)"
                 }
             }
             reply.model = shortModelName()
-            if (r.done && r.newTokens > 0) reply.stats = "%.1f words/s".format(r.tokensPerSecond * 0.75)
+            if (r.done && r.newTokens > 0) reply.stats = "%.1f words/s".format(r.tokensPerSecond * 0.75) + if (onGpu) " · GPU" else ""
+            if (gpuStopped) { gpu.turnOff("The GPU stopped in the middle of an answer, so answers are back on the CPU."); busy = false; use(choice) }
             return reply.text to (r.code == ChatResult.DONE)
         } finally {
             busy = false
