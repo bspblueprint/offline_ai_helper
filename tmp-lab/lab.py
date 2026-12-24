@@ -2,7 +2,7 @@ import json,urllib.request,sys,time
 def post(port,path,d):
     r=urllib.request.Request(f'http://127.0.0.1:{port}{path}',json.dumps(d).encode(),{'Content-Type':'application/json'}); return json.load(urllib.request.urlopen(r,timeout=300))
 load=lambda f:[l.rstrip('\n').split('\t') for l in open(f)]
-IM=lambda s,shots,q:"<|startoftext|><|im_start|>system\n"+s+"<|im_end|>\n"+''.join(f"<|im_start|>user\n{a}<|im_end|>\n<|im_start|>assistant\n{b}<|im_end|>\n" for a,b in shots)+f"<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n"
+IM=lambda s,shots,q:"<|im_start|>system\n"+s+"<|im_end|>\n"+''.join(f"<|im_start|>user\n{a}<|im_end|>\n<|im_start|>assistant\n{b}<|im_end|>\n" for a,b in shots)+f"<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n"
 D="Reply with one word, SIMPLE or COMPLEX.\nSIMPLE: correct the grammar or spelling of a short sentence, or reword a short sentence.\nCOMPLEX: everything else: Linux, code, how or why questions, explanations, professional or formal writing."
 F=[("Correct this: he go to school","SIMPLE"),("How do I check disk space in Linux?","COMPLEX"),("Fix the grammar: we was happy","SIMPLE"),("Make this professional: give me the file now","COMPLEX"),("Reword this: I am hungry","SIMPLE"),("Explain what a pointer is","COMPLEX"),("Is this correct: she have a car","SIMPLE"),("Write a formal mail about a delay","COMPLEX")]
 F2=F+[("Correct my English: the server are down","SIMPLE"),("Teach me the past tense","COMPLEX"),("Another way to say I am sad","SIMPLE"),("Rephrase professionally: I am busy","COMPLEX"),("Fix this line: I has a doubt","SIMPLE"),("Why does my program crash?","COMPLEX")]
