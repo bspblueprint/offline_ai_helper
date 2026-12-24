@@ -1,18 +1,24 @@
-name: Router models
+name: Two models
 on:
   push:
     branches: [claude/tmp-asr-speed]
 jobs:
-  train:
+  lab:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        run: ["google/mobilebert-uncased 2 5e-5", "google/mobilebert-uncased 3 2e-4", "sentence-transformers/all-MiniLM-L6-v2 1 2e-5", "sentence-transformers/paraphrase-MiniLM-L3-v2 1 3e-5", "BAAI/bge-small-en-v1.5 1 2e-5"]
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.12" }
-      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu && pip install -q "transformers<5" "sentence-transformers<5" scikit-learn onnx onnxruntime datasets accelerate
-      - run: cd tmp-router && python ngram.py && WANDB_DISABLED=true python setfit_like.py ${{ matrix.run }}
+      - run: |
+          curl -fsSL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13663.tar.gz | tar xz; cd llama.cpp-b13663
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_CPU_KLEIDIAI=ON -DLLAMA_OPENSSL=OFF >/dev/null; cmake --build build -j4 --target llama-bench llama-server >/dev/null 2>&1; ls build/bin | grep llama-
+          H=https://huggingface.co
+          for r in LiquidAI/LFM2.5-350M-GGUF unsloth/Qwen3.5-2B-GGUF bartowski/Qwen_Qwen3.5-2B-GGUF; do echo "$r $(curl -s $H/api/models/$r | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('cardData',{}).get('license'),d.get('cardData',{}).get('license_name'),d.get('gated'))")"; curl -s $H/api/models/$r/tree/main | python3 -c "import json,sys;[print('  ',x['size'],x['path']) for x in json.load(sys.stdin) if 'Q4' in x['path']]"; done
+          curl -fsSL --retry 3 -o lfm.gguf $H/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
+          curl -fsSL --retry 3 -o qwen.gguf $H/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
+          curl -fsSL --retry 3 -o old.gguf $H/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          for t in 2 4; do for m in lfm qwen old; do ./build/bin/llama-bench -m $m.gguf -t $t -p 128 -n 48 -r 2 2>/dev/null | grep -E 'pp128|tg48'; done; done
+          ./build/bin/llama-server -m lfm.gguf -t 4 -c 2048 -np 1 --port 8081 >s1.log 2>&1 &
+          ./build/bin/llama-server -m qwen.gguf -t 4 -c 4096 -np 1 --port 8082 >s2.log 2>&1 &
+          for p in 8081 8082; do timeout 120 bash -c "until curl -sf http://127.0.0.1:$p/health; do sleep 1; done"; done; echo
+          ps -eo rss,args | grep '[l]lama-server'
+          cd ../tmp-lab; python3 lab.py; grep -iE "error|unsupported" ../llama.cpp-b13663/s*.log | head -5; true

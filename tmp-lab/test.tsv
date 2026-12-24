@@ -1,0 +1,60 @@
+S	Correct this sentence: He have finished the work.
+S	Correct my English: I am having two brothers
+S	Fix the grammar: The boards was tested yesterday
+S	Please correct: I will call you tomorrow morning at 10 o clock in the morning
+S	Is this right? She didn't came to the meeting
+S	correct this da, I am not understand
+S	Fix the mistakes: Me and him goes to gym
+S	Grammar check: The informations are wrong
+S	Correct the spelling: seperate adress
+S	Correct this line, "He is knowing the answer"
+S	Reword this: I am running late
+S	Say this differently: The test passed
+S	Another way to say I am busy
+S	Make this sentence shorter: I am writing this to let you know that I will be absent
+S	Rephrase in simple words: The meeting was fruitful
+S	What is the correct form: I have ate or I have eaten
+S	Fix this: Kindly do the needful on this
+S	Correct it: They has not reply yet
+S	Correct the tense: Last week I go to Bangalore
+S	Fix punctuation: lets eat grandma
+S	Reword: Can you help me with this
+S	Correct this: I doesn't know him
+S	Is "discuss about" correct?
+S	Correct my sentence, the kernel are booting fine
+S	Fix grammar: This driver don't work
+C	Rephrase this professionally: I told you many times but you did not send the report
+C	Make this sound professional: we screwed up the release
+C	Convert to a professional statement: The issue is because of your team
+C	Write this in a formal way for my manager: I need leave next week for family function
+C	Rewrite professionally: Customer is shouting, give the fix soon
+C	Make a professional email from this: patch is ready, please test and tell
+C	Rephrase as a polite professional request: give me access to the lab
+C	Turn this into a professional update: debugging still going on, no root cause yet
+C	What is the difference between insmod and modprobe?
+C	My I2C sensor doesn't show in i2cdetect. What should I check?
+C	How do I add a new recipe in Yocto?
+C	Write a device tree node for a GPIO LED
+C	Kernel panic, unable to mount root fs. What next?
+C	How do I read a register from user space in Linux?
+C	Write a C program to toggle a GPIO using libgpiod
+C	Explain DMA in simple words
+C	What is the use of the probe function in a driver?
+C	Write a shell loop that renames all .txt files to .md
+C	How to find which process uses port 8080
+C	Explain what this does: git rebase -i HEAD~3
+C	Why does my pointer cause a segmentation fault?
+C	How do I set bootargs in U-Boot?
+C	Write a regular expression for an IPv4 address
+C	What is the difference between SPI and I2C?
+C	How to debug a deadlock in the kernel
+C	Explain active and passive voice with examples
+C	Teach me five common mistakes Indian speakers make in English
+C	When should I use "since" and "for"?
+C	How do I speak more confidently in meetings?
+C	Explain how a transistor works
+C	Plan a study schedule to learn Rust in one month
+C	Compare Yocto and Buildroot for a small product
+C	A train leaves at 14:20 and takes 2 hours 55 minutes. When does it arrive?
+C	Summarise the advantages of FreeRTOS over bare metal
+C	Write unit tests for a function that parses a date
