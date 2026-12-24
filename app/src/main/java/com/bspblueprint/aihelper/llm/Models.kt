@@ -1,6 +1,6 @@
 package com.bspblueprint.aihelper.llm
 
-/** A model the app can download. All are free to use: Qwen2.5 is Apache-2.0, Llama 3.2 is under Meta's Llama 3.2 Community License. */
+/** A model the app can download. All are free to use: Qwen2.5 is Apache-2.0, Llama 3.2 is under Meta's Llama 3.2 Community License, Phi-4 mini is MIT. */
 data class ModelChoice(val id: String, val name: String, val file: String, val url: String, val bytes: Long, val about: String)
 
 object Models {
@@ -27,8 +27,13 @@ object Models {
     val LLAMA_3B = ModelChoice(
         "llama3.2-3b", "Llama 3.2 3B Instruct", "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-        2_020_000_000L, "The strongest here, but about half as fast. About 2 GB, needs about 3 GB of memory.",
+        2_020_000_000L, "Stronger than the 1.5B, but about half as fast. About 2 GB, needs about 3 GB of memory.",
     )
-    val all = listOf(QWEN_15B, CODER_15B, LLAMA_1B, QWEN_05B, LLAMA_3B)
+    val PHI_4_MINI = ModelChoice(
+        "phi-4-mini", "Phi-4 mini Instruct", "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+        "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+        2_491_874_688L, "Microsoft's 3.8B model, for maths and reasoning. The biggest and slowest here: about 40% of the 1.5B's speed.",
+    )
+    val all = listOf(QWEN_15B, CODER_15B, LLAMA_1B, QWEN_05B, LLAMA_3B, PHI_4_MINI)
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: QWEN_15B
 }

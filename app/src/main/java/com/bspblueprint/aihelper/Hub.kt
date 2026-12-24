@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bspblueprint.aihelper.llm.ChatResult
 import com.bspblueprint.aihelper.llm.Cores
+import com.bspblueprint.aihelper.llm.Fit
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
@@ -217,6 +218,11 @@ class Hub(private val app: Application) {
         if (c.id == store.model) { modelJob?.cancel(); Llm.unload(); model = ModelState.Missing }
         modelFile(c).delete()
     }
+
+    private val phoneMemory by lazy { phone.memory().totalMem }
+
+    /** What to expect of [c] on this phone, or null when it should run well. */
+    fun fitNote(c: ModelChoice): String? = Fit.note(c.bytes, phoneMemory, autoThreads)
 
     fun systemInfo(): String = runCatching { Llm.systemInfo() }.getOrDefault("")
 

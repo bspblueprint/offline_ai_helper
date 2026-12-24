@@ -504,6 +504,7 @@ private fun ModelList(hub: Hub) {
                     else -> ""
                 }, fontWeight = FontWeight.Medium)
                 Text(m.about, style = MaterialTheme.typography.labelSmall)
+                hub.fitNote(m)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                 hub.downloadProblems[m.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
                 when {
                     dl != null -> {
@@ -609,7 +610,7 @@ private fun SettingsPage(hub: Hub) {
 
         Section("About")
         Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models, check for updates and look up small things, if that is on.", style = MaterialTheme.typography.bodySmall)
-        Text("Made with: llama.cpp (MIT), KleidiAI (Apache-2.0, BSD-3-Clause), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
+        Text("Made with: llama.cpp (MIT), KleidiAI (Apache-2.0, BSD-3-Clause), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), Phi-4 mini by Microsoft (MIT), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
         var info by remember { mutableStateOf<String?>(null) }
         TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
         info?.let { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
