@@ -33,8 +33,14 @@ object WebQuestion {
     private val money = r("(?:^|\\s|\\b)([0-9][0-9,.]*)?\\s*($coin)(?:\\s+rate)?\\s*(?:to|in|into|is how many|equals how many|equal to how many)\\s+(?:indian |us )?($coin)(?![\\p{L}])")
     private val moneyBefore = r("(\\$|€|£|₹)\\s?([0-9][0-9,.]*)\\s*(?:to|in|into)\\s+(?:indian |us )?($coin)(?![\\p{L}])")
 
-    /** What to look up for [question], or null when nothing should be sent. */
-    fun of(question: String): Lookup? {
+    /** Whether [question] itself says that it should be searched. */
+    fun asks(question: String) = asksToSearch.containsMatchIn(question.trim())
+
+    /**
+     * What to look up for [question], or null when nothing should be sent. [likely] is true when the router is sure that it is one to look up:
+     * then it doesn't have to start like a typical one, but everything that keeps private things on the phone still holds.
+     */
+    fun of(question: String, likely: Boolean = false): Lookup? {
         val q = question.trim().trimEnd('?', '.', '!', ' ')
         // logs, code and long texts never leave the phone, whatever they hold
         if (q.length !in 3..160 || '\n' in q || "`" in q || "://" in q || '@' in q || Regex("\\d{6,}").containsMatchIn(q)) return null
@@ -50,7 +56,7 @@ object WebQuestion {
         if (asked != null) return if (news.containsMatchIn(s)) Lookup.News(words(s)) else Lookup.Fact(words(s), recent.containsMatchIn(s))
         if (technical || own.containsMatchIn(s.replace(r("^(?:.*?\\b)?(?:tell|give|show) me\\b"), ""))) return null
         if (news.containsMatchIn(s)) return Lookup.News(words(s))
-        if (fact.containsMatchIn(s)) return Lookup.Fact(words(s), recent.containsMatchIn(s))
+        if (likely || fact.containsMatchIn(s)) return Lookup.Fact(words(s), likely || recent.containsMatchIn(s))
         return null
     }
 

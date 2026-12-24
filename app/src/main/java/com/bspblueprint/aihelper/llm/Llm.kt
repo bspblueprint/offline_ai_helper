@@ -31,33 +31,39 @@ object Llm {
     }
 
     private external fun nativeInit(libDir: String)
-    private external fun nativeLoad(path: String, nCtx: Int, nThreads: Int): Int
-    private external fun nativeWarm(system: ByteArray): Int
+    private external fun nativeLoad(slot: Int, path: String, nCtx: Int, nThreads: Int): Int
+    private external fun nativeWarm(slot: Int, system: ByteArray): Int
     private external fun nativeStop()
-    private external fun nativeUnload()
+    private external fun nativeUnload(slot: Int)
     private external fun nativeSystemInfo(): String
-    private external fun nativeChat(roles: Array<String>, texts: Array<ByteArray>, maxNew: Int, temp: Float, callback: Pieces): LongArray
+    private external fun nativeChat(slot: Int, roles: Array<String>, texts: Array<ByteArray>, maxNew: Int, temp: Float, callback: Pieces): LongArray
 
-    @Volatile var loadedPath: String? = null; private set
+    /** The model for everyday questions, and the place beside it for a bigger one. */
+    const val EVERYDAY = 0
+    const val BIG = 1
+
+    private val paths = java.util.concurrent.atomic.AtomicReferenceArray<String?>(2)
+    fun loadedPath(slot: Int = EVERYDAY): String? = paths.get(slot)
     fun init(nativeLibDir: String) = nativeInit(nativeLibDir)
 
     /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory. Slow: run it off the main thread. */
-    fun load(path: String, contextTokens: Int, threads: Int): Int {
-        val r = nativeLoad(path, contextTokens, threads)
-        loadedPath = if (r == 0) path else null
+    fun load(path: String, contextTokens: Int, threads: Int, slot: Int = EVERYDAY): Int {
+        val r = nativeLoad(slot, path, contextTokens, threads)
+        paths.set(slot, if (r == 0) path else null)
         return r
     }
 
     /** Reads the system text ahead of the first question. Slow: run it off the main thread. */
-    fun warm(system: String): Int = nativeWarm(system.toByteArray(Charsets.UTF_8))
+    fun warm(system: String, slot: Int = EVERYDAY): Int = nativeWarm(slot, system.toByteArray(Charsets.UTF_8))
 
-    fun unload() { nativeUnload(); loadedPath = null }
+    fun unload(slot: Int = EVERYDAY) { nativeUnload(slot); paths.set(slot, null) }
     fun stop() = nativeStop()
     fun systemInfo(): String = nativeSystemInfo()
 
     /** Writes the next answer of a chat. Slow: run it off the main thread. */
-    fun chat(messages: List<Pair<String, String>>, maxNew: Int, temp: Float, onText: (String) -> Boolean): ChatResult {
+    fun chat(messages: List<Pair<String, String>>, maxNew: Int, temp: Float, slot: Int = EVERYDAY, onText: (String) -> Boolean): ChatResult {
         val r = nativeChat(
+            slot,
             messages.map { it.first }.toTypedArray(),
             messages.map { it.second.toByteArray(Charsets.UTF_8) }.toTypedArray(),
             maxNew, temp,

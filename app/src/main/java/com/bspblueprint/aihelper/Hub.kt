@@ -27,6 +27,9 @@ import com.bspblueprint.aihelper.phone.AppNames
 import com.bspblueprint.aihelper.phone.Apps
 import com.bspblueprint.aihelper.phone.Phone
 import com.bspblueprint.aihelper.phone.PhoneFacts
+import com.bspblueprint.aihelper.route.Guess
+import com.bspblueprint.aihelper.route.Kind
+import com.bspblueprint.aihelper.route.Router
 import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.DamagedPack
 import com.bspblueprint.aihelper.voice.Engine
@@ -182,6 +185,7 @@ class Hub(private val app: Application) {
     /** Makes [c] the model that answers. Switching takes a few seconds. */
     fun use(c: ModelChoice) {
         if (busy) return
+        freeBig()
         store.model = c.id
         modelJob?.cancel()
         aheadJob?.cancel()
@@ -218,6 +222,7 @@ class Hub(private val app: Application) {
     fun deleteModel(c: ModelChoice) {
         if (busy) return
         if (c.id == store.model) { modelJob?.cancel(); Llm.unload(); model = ModelState.Missing }
+        if (c == bigChoice) freeBig()
         modelFile(c).delete()
     }
 
@@ -265,20 +270,43 @@ class Hub(private val app: Application) {
     /** The apps that were asked about: "Which one, Maps or Google Maps?" */
     private var whichApp: List<AppName>? = null
 
+    private val router by lazy { Router(app.assets.open("router.bin")) }
+
+    /** What kind of request [q] is. If the router can't work, nothing is sure and everything goes the ordinary way. */
+    private suspend fun route(q: String): Guess = withContext(Dispatchers.Default) {
+        val began = SystemClock.elapsedRealtimeNanos()
+        runCatching { router.guess(q) }.getOrElse { Log.w("AiHelper", "router", it); Guess(Kind.Chat, 0f) }
+            .also { Log.i("AiHelper", "router: ${it.kind} %.2f in ${(SystemClock.elapsedRealtimeNanos() - began) / 1000} us".format(it.chance)) }
+    }
+
     /** Does what [q] asks for, if the app can do that itself. False when it is a question for the model. */
     private suspend fun act(q: String, aloud: Boolean): Boolean {
+        if (openApp(q, aloud)) return true
+        if (q.length > 100) return false
+        val guess = route(q)
+        if (guess.surely(Kind.App)) withContext(Dispatchers.IO) { AppNames.namedIn(q, apps.all()) }?.let { open(q, it, aloud); return true }
+        if (guess.surely(Kind.Phone)) { reply(q, PhoneFacts.answer(q, withContext(Dispatchers.IO) { phone.now() }), aloud); return true }
+        if (guess.surely(Kind.Notes) && store.useNotes && docs.isEmpty() && noteWork == null) {
+            reply(q, "You haven't added any notes yet. Add files under Notes in the side menu, and I can answer from them.", aloud); return true
+        }
+        return false
+    }
+
+    private suspend fun open(q: String, a: AppName, aloud: Boolean) {
+        val opened = apps.open(a)
+        // the microphone doesn't work behind another app
+        if (opened && callOn) endCall()
+        reply(q, if (opened) "Opening ${a.label}." else "Android didn't let me open ${a.label}.", aloud)
+    }
+
+    private suspend fun openApp(q: String, aloud: Boolean): Boolean {
         val asked = whichApp; whichApp = null
         val chosen = asked?.let { AppNames.answer(q, it) }
         val request = AppNames.request(q)
         if (chosen == null && request == null) return false
         val found = chosen?.let { AppNames.Found.One(it) } ?: withContext(Dispatchers.IO) { AppNames.find(request!!.name, apps.all()) }
         when (found) {
-            is AppNames.Found.One -> {
-                val opened = apps.open(found.app)
-                // the microphone doesn't work behind another app
-                if (opened && callOn) endCall()
-                reply(q, if (opened) "Opening ${found.app.label}." else "Android didn't let me open ${found.app.label}.", aloud)
-            }
+            is AppNames.Found.One -> open(q, found.app, aloud)
             is AppNames.Found.Ask -> {
                 whichApp = found.apps
                 val names = found.apps.map { it.label }
@@ -325,7 +353,8 @@ class Hub(private val app: Application) {
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
             val added = PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() }) + if (inCall) Prompt.SPOKEN else ""
             // small things that a small model can't know are looked up, when the phone is online; the notes come first
-            val lookup = if (store.useWeb && hits.isEmpty()) WebQuestion.of(q) else null
+            val guess = route(q)
+            val lookup = if (!store.useWeb || hits.isNotEmpty() || (guess.surely(Kind.Chat, Kind.Hard, Kind.Notes) && !WebQuestion.asks(q))) null else WebQuestion.of(q, likely = guess.surely(Kind.Web))
             val online = lookup != null && withContext(Dispatchers.IO) { phone.network() } != null
             val web = if (online && lookup != Lookup.WhichPlace) Web.find(lookup!!, brief = inCall) else null
             web?.let { reply.web = it.from.joinToString(", ") + ". Sent: \u201c${it.sent}\u201d" }
@@ -346,10 +375,13 @@ class Hub(private val app: Application) {
                 if (now - shown > 80) { shown = now; val t = written.toString(); main.post { reply.text = t } }
                 true
             }
+            val big = if (guess.surely(Kind.Hard) && !inCall) bigModel() else null
+            val slot = if (big != null) Llm.BIG else Llm.EVERYDAY
             suspend fun ask(chat: List<Pair<String, String>>) = withContext(Dispatchers.Default) {
-                Llm.chat(chat, MAX_ANSWER, TEMPERATURE, onText)
+                Llm.chat(chat, MAX_ANSWER, TEMPERATURE, slot, onText)
             }
-            var r = ask(Prompt.build(history, withNotes, system = system))
+            // the bigger model reads slowly, so it gets only the last messages
+            var r = ask(Prompt.build(history, withNotes, if (big != null) 1500 else Prompt.HISTORY_CHARS, system))
             if (r.code == ChatResult.TOO_LONG) r = ask(Prompt.build(emptyList(), withNotes, system = system))
             if (r.code == ChatResult.TOO_LONG && hits.isNotEmpty()) {
                 user.sent = q + added; reply.sources = emptyList()
@@ -363,7 +395,7 @@ class Hub(private val app: Application) {
                     else -> "(stopped)"
                 }
             }
-            reply.model = shortModelName()
+            reply.model = shortModelName(big ?: choice)
             if (r.done && r.newTokens > 0) reply.stats = "%.1f words/s".format(r.tokensPerSecond * 0.75)
             return reply.text to (r.code == ChatResult.DONE)
         } finally {
@@ -372,7 +404,38 @@ class Hub(private val app: Application) {
         }
     }
 
-    private fun shortModelName() = choice.name.removeSuffix(" Instruct")
+    private fun shortModelName(c: ModelChoice) = c.name.removeSuffix(" Instruct")
+
+    // ---------- a bigger model for hard questions ----------
+
+    private var bigChoice: ModelChoice? = null
+    private var bigRest: Job? = null
+    /** True while the bigger model is being loaded. */
+    var loadingBig by mutableStateOf(false); private set
+
+    /** Loads the bigger model beside the everyday one, if there is one on the phone and memory for both. Null when the everyday one should answer. */
+    private suspend fun bigModel(): ModelChoice? {
+        bigRest?.cancel()
+        if (!store.bigForHard) return null
+        val loaded = bigChoice
+        val c = Fit.bigger(choice, Models.all.filter(::isDownloaded), phone.memory().availMem, loaded)
+        if (c != null && c != loaded) {
+            loadingBig = true
+            val r = try { withContext(Dispatchers.Default) { if (loaded != null) Llm.unload(Llm.BIG); Llm.load(modelFile(c).path, CONTEXT, threads(), Llm.BIG) } } finally { loadingBig = false }
+            bigChoice = if (r == 0) c else null
+        }
+        if (bigChoice == null) return null
+        // its memory is given back when no hard question has come for a while
+        bigRest = scope.launch { delay(BIG_REST_MS); while (busy) delay(1000); freeBig() }
+        return bigChoice
+    }
+
+    /** Gives the memory of the bigger model back. The everyday one stays. */
+    fun freeBig() {
+        if (bigChoice == null || busy) return
+        bigChoice = null; bigRest?.cancel()
+        scope.launch(Dispatchers.Default) { Llm.unload(Llm.BIG) }
+    }
 
     // ---------- live voice chat ----------
 
@@ -816,6 +879,8 @@ class Hub(private val app: Application) {
         /** Tokens the model keeps in view: the question, notes, earlier messages and the answer. */
         const val CONTEXT = 4096
         const val MAX_ANSWER = 768
+        /** How long the bigger model stays in memory after its last answer. */
+        private const val BIG_REST_MS = 180_000L
         const val TEMPERATURE = 0.3f
         /** Space left free on the phone when the voice is unpacked. */
         private const val SPARE_SPACE = 50_000_000L

@@ -50,6 +50,30 @@ object PhoneFacts {
         About.Alarm -> now.alarm?.let { "The next alarm is at ${time(now, it)} on ${date(now, it)}." } ?: "No alarm is set."
     }
 
+    private val clock = Regex("\\b(?:time|clock|o'?clock)\\b", RegexOption.IGNORE_CASE)
+    private val calendar = Regex("\\b(?:date|day|today|month|year|week ?day|tomorrow|yesterday)\\b", RegexOption.IGNORE_CASE)
+    private val otherDay = Regex("\\b(tomorrow|yesterday)\\b", RegexOption.IGNORE_CASE)
+
+    /** The whole answer to a question about the phone, without the model. For questions the router is sure about. */
+    fun answer(question: String, now: PhoneNow): String {
+        // "the battery of my phone" and "the time on my phone" aren't about which phone it is
+        val facts = about(question).let { f -> if (f.size > 1 || clock.containsMatchIn(question) || calendar.containsMatchIn(question)) f - About.Phone else f }
+        val other = otherDay.find(question)?.value?.lowercase()
+        // an alarm "for tomorrow" is about the alarm
+        if (facts.isNotEmpty()) return (listOfNotNull(if (clock.containsMatchIn(question) && About.Alarm !in facts) "It is ${time(now)}." else null) + facts.map { say(now, it) }).joinToString(" ")
+        if (other != null) {
+            val at = java.util.Calendar.getInstance(now.zone).apply { timeInMillis = now.time; add(java.util.Calendar.DAY_OF_MONTH, if (other == "tomorrow") 1 else -1) }.timeInMillis
+            return if (other == "tomorrow") "Tomorrow is ${date(now, at)}." else "Yesterday was ${date(now, at)}."
+        }
+        val asksTime = clock.containsMatchIn(question); val asksDate = calendar.containsMatchIn(question)
+        return when {
+            asksTime && !asksDate -> "It is ${time(now)}."
+            asksDate && !asksTime -> "Today is ${date(now)}."
+            // a misheard word ("what is the dime") gets both
+            else -> "It is ${time(now)} on ${date(now)}."
+        }
+    }
+
     /** The lines that go after a question, as the model reads them. */
     fun forQuestion(question: String, now: PhoneNow): String {
         val more = about(question).joinToString("") { " " + say(now, it) }

@@ -13,6 +13,8 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
   - Phi-4 mini Instruct (3.8B, about 2.5 GB): for maths and reasoning, about 40% of the speed of the first one. Needs about 3.5 GB of free memory.
 
   Several can be kept; one is in memory at a time. Pick it from the message box at any time; the chat stays.
+- **A router before the model:** a tiny classifier decides what you want. Opening an app, the time, the date and other phone facts are done at once, without the model. See "The router".
+- **A bigger model for hard questions:** the model you pick answers everyday questions and stays loaded. For maths and reasoning, Phi-4 mini or Llama 3.2 3B takes over, if you have downloaded one and the phone has memory for both. This can be switched off.
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). With Qwen2.5 1.5B on an ARM server it wrote 20% faster and read 12% faster; phones may differ.
 - **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings › Models and downloads can change the number.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
@@ -46,6 +48,21 @@ Models, voices and updates come from Hugging Face and GitHub.
 The six Piper voices were made from public domain recordings, as the MODEL_CARD in each download says. Kathleen (CC0 recordings) and Danny (CC-BY-SA 4.0) were trained on from the Ryan voice, whose recordings are for non-commercial use: take these two out before selling the app. Many other Piper voices don't allow every use, so check that card before adding one. To add a voice, add a line to `voice/Voices.kt`; to change the voice new installs start with, change `DEFAULT` there. A new voice also needs a sample, `app/src/main/assets/samples/<id>.ogg`.
 
 Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
+
+## The router
+
+`route/Router.kt` sorts each request into one of six kinds: open an app, phone facts, web lookup, your notes, chat, or hard maths and reasoning. It is a logistic regression over pieces of words (`assets/router.bin`, 229 KB), trained by `tools/router/train.py` with the 702 sentences of `tools/router/data.py`. To teach it something, add sentences there and run the script.
+
+Tested with 175 other sentences in Indian English, typed, and the same ones spoken by a computer voice and turned into text by the app's speech to text, mistakes included. The test sentences were written by the same hand as the training sentences, so real use will be somewhat worse.
+
+| | typed | spoken | file |
+|---|---|---|---|
+| **Word pieces (used)** | 97.1% | 90.3% | 0.2 MB |
+| MobileBERT, trained the way SetFit does | 53.7% | 49.7% | 26 MB |
+| all-MiniLM-L6-v2, the same way | 98.9% | 92.0% | 23 MB |
+| bge-small-en-v1.5, the same way | 99.4% | 89.7% | 34 MB |
+
+When it is at least 60% sure, which it is for 88% of the typed and 81% of the spoken sentences, it was right in 100% and 99.3%. When it is less sure, the request goes to the ordinary chat model.
 
 ## Speech to text
 

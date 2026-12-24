@@ -201,6 +201,11 @@ private fun ModelsPage(hub: Hub) {
     if (have.isNotEmpty()) { Heading("On this phone"); have.forEach { Card { ModelRow(hub, it) } } }
     if (more.isNotEmpty()) { Heading("Get more"); more.forEach { Card { ModelRow(hub, it) } } }
     Note("You can keep several models. One is in memory at a time; switching takes a few seconds.")
+    Card {
+        var big by remember { mutableStateOf(hub.store.bigForHard) }
+        SwitchRow("Bigger model for hard questions", big) { big = it; hub.store.bigForHard = it; if (!it) hub.freeBig() }
+        Note("The model you pick answers everything else and stays loaded. For maths and reasoning, Phi-4 mini or Llama 3.2 3B takes over, if you have downloaded one and enough memory is free. Off: the model you pick answers everything.")
+    }
     Heading("Processor cores for answers")
     Card {
         var threads by remember { mutableStateOf(hub.store.threads) }

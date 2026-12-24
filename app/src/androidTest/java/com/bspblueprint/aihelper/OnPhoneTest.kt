@@ -196,4 +196,43 @@ class OnPhoneTest {
             inst.runOnMainSync { hub.deleteModel(c) }
         } finally { shell("svc wifi enable"); shell("svc data enable") }
     }
+
+    /** Time and date come without any model, and the router's own time is measured. */
+    @Test fun simpleThingsNeedNoModel() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val router = com.bspblueprint.aihelper.route.Router(ctx.assets.open("router.bin"))
+        val questions = listOf("What is the time now?", "open youtube please", "Who won the match last night", "How do I write a device tree node for a GPIO LED on gpio1 pin 5?")
+        repeat(50) { questions.forEach(router::guess) }
+        val times = (1..200).map { i -> val t = System.nanoTime(); router.guess(questions[i % 4]); (System.nanoTime() - t) / 1000 }.sorted()
+        Log.i("AiHelperTest", "router: ${times[100]} us in the middle, ${times[190]} us for the slowest twentieth")
+        assertTrue("${times[100]}", times[100] < 20_000)
+        val app = ctx.applicationContext as Application
+        val hub = (app as AiApp).hub
+        inst.runOnMainSync { hub.newChat() }
+        val began = SystemClock.elapsedRealtime()
+        inst.runOnMainSync { hub.send("What is the time now?") }
+        while (hub.messages.size < 2 && SystemClock.elapsedRealtime() - began < 10_000) Thread.sleep(5)
+        Log.i("AiHelperTest", "model ${hub.model}: '${hub.messages.last().text}' after ${SystemClock.elapsedRealtime() - began} ms")
+        assertTrue(hub.messages.last().text, hub.messages.last().text.startsWith("It is ") && ":" in hub.messages.last().text)
+    }
+
+    /** Two models are loaded side by side: the second one answers, and the first still knows what it has read. */
+    @Test fun aSecondModelAnswersBesideTheFirst() {
+        Llm.init(ctx.applicationInfo.nativeLibraryDir)
+        val f = File(dir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").path
+        assertEquals(0, Llm.load(f, 2048, 4))
+        assertEquals(0, Llm.warm(Prompt.SYSTEM))
+        assertEquals(0, Llm.load(f, 2048, 4, Llm.BIG))
+        val chat = listOf("system" to "Answer in one word.", "user" to "What is the capital of France?")
+        val a = StringBuilder()
+        val r = Llm.chat(chat, 16, 0f, Llm.BIG) { a.append(it); true }
+        assertTrue("$a", "Paris" in a.toString()); assertEquals(0, r.reused)
+        Llm.unload(Llm.BIG)
+        assertEquals(null, Llm.loadedPath(Llm.BIG)); assertEquals(f, Llm.loadedPath())
+        val again = Llm.chat(listOf("system" to Prompt.SYSTEM, "user" to "Hi"), 4, 0f) { true }
+        Log.i("AiHelperTest", "second model: $a ($r); first one afterwards: $again")
+        assertTrue("$again", again.code == 0 && again.reused > 50)
+        assertEquals("nothing is loaded there any more", com.bspblueprint.aihelper.llm.ChatResult.NO_MODEL, Llm.chat(chat, 4, 0f, Llm.BIG) { true }.code)
+        Llm.unload()
+    }
 }

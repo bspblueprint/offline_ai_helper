@@ -12,7 +12,7 @@ object HeardText {
         r("\\b(?:d|dee)[ -]?(?:message|mesg)\\b", "dmesg"),
         r("\\bcolonel(s?)\\b", "kernel$1"),
         r("\\b(?:the|device) vice (?:tree|three)\\b", "the device tree"),
-        r("\\b(?:device|advice|devise) (?:tree|three|free)\\b", "device tree"),
+        r("\\b(?:devised?|device|advice) (?:tree|three|free)\\b", "device tree"),
         r("\\b(?:yok|yac|yoc|yak)to\\b", "Yocto"),
         r("\\bbuild root\\b", "Buildroot"),
         r("\\bbit bake\\b", "BitBake"),

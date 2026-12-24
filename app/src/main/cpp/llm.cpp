@@ -1,4 +1,4 @@
-// Runs a small GGUF model on the phone with llama.cpp. One chat at a time.
+// Runs small GGUF models on the phone with llama.cpp. One answers at a time; a second, bigger one can stay loaded beside the first.
 // The model keeps what it has already read, so a follow-up question only reads the new words.
 #include <jni.h>
 #include <algorithm>
@@ -22,15 +22,19 @@
 
 namespace {
 
-llama_model *g_model = nullptr;
-llama_context *g_ctx = nullptr;
-std::vector<llama_token> g_seen;  // the tokens the model has already read, in order
+struct Slot {
+    llama_model *model = nullptr;
+    llama_context *ctx = nullptr;
+    std::vector<llama_token> seen;  // the tokens the model has already read, in order
+    ggml_threadpool_t pool = nullptr;
+};
+Slot g_slots[2];
+Slot *g = &g_slots[0];  // the one in use; changed only while g_lock is held
 std::atomic<bool> g_stop{false};
 std::mutex g_lock;
 bool g_backends = false;
 // The threads that do the sums. They are made once for each load and kept: making new ones for every word costs time, and a
 // phone first puts a new thread on a slow core.
-ggml_threadpool_t g_pool = nullptr;
 decltype(ggml_threadpool_free) *g_pool_free = nullptr;
 
 int64_t now_ms() {
@@ -43,13 +47,13 @@ void on_log(ggml_log_level level, const char *text, void *) {
 }
 
 void free_all() {
-    if (g_ctx) llama_free(g_ctx);
-    if (g_model) llama_model_free(g_model);
-    if (g_pool) g_pool_free(g_pool);  // only after the context that uses them is gone
-    g_pool = nullptr;
-    g_ctx = nullptr;
-    g_model = nullptr;
-    g_seen.clear();
+    if (g->ctx) llama_free(g->ctx);
+    if (g->model) llama_model_free(g->model);
+    if (g->pool) g_pool_free(g->pool);  // only after the context that uses them is gone
+    g->pool = nullptr;
+    g->ctx = nullptr;
+    g->model = nullptr;
+    g->seen.clear();
 }
 
 std::string jstr(JNIEnv *env, jstring s) {
@@ -83,7 +87,7 @@ size_t whole_utf8(const std::string &s) {
 std::string format_chat(const std::vector<std::string> &roles, const std::vector<std::string> &texts, bool add_ass = true) {
     std::vector<llama_chat_message> msgs;
     for (size_t i = 0; i < roles.size(); i++) msgs.push_back({roles[i].c_str(), texts[i].c_str()});
-    const char *tmpl = llama_model_chat_template(g_model, nullptr);
+    const char *tmpl = llama_model_chat_template(g->model, nullptr);
     size_t total = 0;
     for (auto &t : texts) total += t.size();
     std::vector<char> buf(total * 2 + 1024);
@@ -102,8 +106,8 @@ std::string format_chat(const std::vector<std::string> &roles, const std::vector
 // One step of the model. llama.cpp can report trouble as a C++ exception, which must not leave this file.
 bool run_model(llama_batch_ext *batch) {
     try {
-        if (llama_process(g_ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) return false;
-        llama_synchronize(g_ctx);
+        if (llama_process(g->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) return false;
+        llama_synchronize(g->ctx);
         return true;
     } catch (const std::exception &e) {
         LOG("the model stopped: %s", e.what());
@@ -116,23 +120,23 @@ bool step_one(llama_batch_ext *batch, llama_token tok) {
     llama_batch_ext_clear(batch);
     const int32_t idx = llama_batch_ext_add_token(batch, 0, tok);
     if (idx < 0) return false;
-    const llama_pos pos = (llama_pos) g_seen.size();
+    const llama_pos pos = (llama_pos) g->seen.size();
     llama_batch_ext_set_pos(batch, idx, &pos);
     llama_batch_ext_set_output_logits(batch, idx, true);
     if (!run_model(batch)) return false;
-    g_seen.push_back(tok);
+    g->seen.push_back(tok);
     return true;
 }
 
 void forget_chat() {
-    llama_memory_clear(llama_get_memory(g_ctx), true);
-    g_seen.clear();
+    llama_memory_clear(llama_get_memory(g->ctx), true);
+    g->seen.clear();
 }
 
 // Reads tokens [from, to) of `tokens` into the model, a batch at a time. Asks for an answer after the last one.
 bool read_tokens(const std::vector<llama_token> &tokens, size_t from) {
-    const size_t step = llama_n_batch(g_ctx);
-    llama_batch_ext *batch = llama_batch_ext_init(g_ctx);
+    const size_t step = llama_n_batch(g->ctx);
+    llama_batch_ext *batch = llama_batch_ext_init(g->ctx);
     bool ok = true;
     for (size_t i = from; i < tokens.size() && ok; i += step) {
         llama_batch_ext_clear(batch);
@@ -145,7 +149,7 @@ bool read_tokens(const std::vector<llama_token> &tokens, size_t from) {
             llama_batch_ext_set_output_logits(batch, idx, j + 1 == tokens.size());
         }
         if (ok && !run_model(batch)) ok = false;
-        if (ok) g_seen.insert(g_seen.end(), tokens.begin() + (long) i, tokens.begin() + (long) end);
+        if (ok) g->seen.insert(g->seen.end(), tokens.begin() + (long) i, tokens.begin() + (long) end);
         if (g_stop.load()) ok = false;
     }
     llama_batch_ext_free(batch);
@@ -160,8 +164,8 @@ void use_thread_pool(int n_threads) {
     g_pool_free = reinterpret_cast<decltype(ggml_threadpool_free) *>(ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_free"));
     if (!make || !g_pool_free) return;
     ggml_threadpool_params params = ggml_threadpool_params_default(n_threads);
-    g_pool = make(&params);
-    if (g_pool) llama_attach_threadpool(g_ctx, g_pool, g_pool);
+    g->pool = make(&params);
+    if (g->pool) llama_attach_threadpool(g->ctx, g->pool, g->pool);
 }
 
 }  // namespace
@@ -179,55 +183,59 @@ JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeInit(JNIEnv 
 }
 
 // 0 when loaded, 1 when the file can't be read as a model, 2 when there isn't memory for the chat.
-JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv *env, jobject, jstring path, jint n_ctx, jint n_threads) {
+JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv *env, jobject, jint slot, jstring path, jint n_ctx, jint n_threads) {
     std::lock_guard<std::mutex> hold(g_lock);
+    g = &g_slots[slot];
     free_all();
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
     try {
-        g_model = llama_model_load_from_file(jstr(env, path).c_str(), mp);
-        if (!g_model) return 1;
+        g->model = llama_model_load_from_file(jstr(env, path).c_str(), mp);
+        if (!g->model) return 1;
         llama_context_params cp = llama_context_default_params();
-        cp.n_ctx = (uint32_t) std::min<int>(n_ctx, llama_model_n_ctx_train(g_model));
+        cp.n_ctx = (uint32_t) std::min<int>(n_ctx, llama_model_n_ctx_train(g->model));
         cp.n_batch = 512;
         cp.n_ubatch = 512;
         cp.n_threads = n_threads;
         cp.n_threads_batch = n_threads;
-        g_ctx = llama_init_from_model(g_model, cp);
-        if (g_ctx) use_thread_pool(n_threads);
+        g->ctx = llama_init_from_model(g->model, cp);
+        if (g->ctx) use_thread_pool(n_threads);
     } catch (const std::exception &e) {
         LOG("not loaded: %s", e.what());
     }
-    if (!g_ctx) { free_all(); return 2; }
-    LOG("loaded, %d threads%s, context %u", n_threads, g_pool ? " kept ready" : "", llama_n_ctx(g_ctx));
+    if (!g->ctx) { free_all(); return 2; }
+    LOG("loaded, %d threads%s, context %u", n_threads, g->pool ? " kept ready" : "", llama_n_ctx(g->ctx));
     return 0;
 }
 
 // Reads the system text ahead of time, so the first question only has to read the question. 0 when done.
-JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jbyteArray jsystem) {
+JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jint slot, jbyteArray jsystem) {
     std::lock_guard<std::mutex> hold(g_lock);
+    g = &g_slots[slot];
     g_stop = false;
-    if (!g_ctx) return -1;
+    if (!g->ctx) return -1;
     const std::string prompt = format_chat({"system"}, {jbytes(env, jsystem)}, false);
-    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    const llama_vocab *vocab = llama_model_get_vocab(g->model);
     std::vector<llama_token> tokens(prompt.size() + 16);
     const int32_t nt = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(), tokens.data(), (int32_t) tokens.size(), true, true);
-    if (nt <= 0 || nt >= (int32_t) llama_n_ctx(g_ctx) / 2) return -3;
+    if (nt <= 0 || nt >= (int32_t) llama_n_ctx(g->ctx) / 2) return -3;
     tokens.resize(nt);
     size_t keep = 0;
-    while (keep < g_seen.size() && keep < tokens.size() && g_seen[keep] == tokens[keep]) keep++;
+    while (keep < g->seen.size() && keep < tokens.size() && g->seen[keep] == tokens[keep]) keep++;
     if (keep == tokens.size()) return 0;
-    llama_memory_seq_rm(llama_get_memory(g_ctx), 0, (llama_pos) keep, -1);
-    g_seen.resize(keep);
+    llama_memory_seq_rm(llama_get_memory(g->ctx), 0, (llama_pos) keep, -1);
+    g->seen.resize(keep);
     if (!read_tokens(tokens, keep)) { forget_chat(); return -3; }
     return 0;
 }
 
 JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeStop(JNIEnv *, jobject) { g_stop = true; }
 
-JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeUnload(JNIEnv *, jobject) {
-    g_stop = true;
+JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeUnload(JNIEnv *, jobject, jint slot) {
+    // the bigger model is unloaded in the background, which must not cut off an answer of the other one
+    if (slot == 0) g_stop = true;
     std::lock_guard<std::mutex> hold(g_lock);
+    g = &g_slots[slot];
     free_all();
 }
 
@@ -239,8 +247,9 @@ JNIEXPORT jstring JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeSystemInf
 // Returns {result, prompt tokens, tokens reused, new tokens, ms reading, ms writing}.
 // result: 0 done, 1 stopped, -1 no model, -2 the chat is too long for the model's memory, -3 the model failed.
 JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeChat(
-        JNIEnv *env, jobject, jobjectArray jroles, jobjectArray jtexts, jint max_new, jfloat temp, jobject callback) {
+        JNIEnv *env, jobject, jint slot, jobjectArray jroles, jobjectArray jtexts, jint max_new, jfloat temp, jobject callback) {
     std::lock_guard<std::mutex> hold(g_lock);
+    g = &g_slots[slot];
     g_stop = false;
     jlong out[6] = {-1, 0, 0, 0, 0, 0};
     auto give = [&]() {
@@ -248,7 +257,7 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeChat(
         env->SetLongArrayRegion(a, 0, 6, out);
         return a;
     };
-    if (!g_ctx) return give();
+    if (!g->ctx) return give();
 
     std::vector<std::string> roles, texts;
     const jsize n = env->GetArrayLength(jroles);
@@ -261,7 +270,7 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeChat(
         env->DeleteLocalRef(t);
     }
     const std::string prompt = format_chat(roles, texts);
-    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    const llama_vocab *vocab = llama_model_get_vocab(g->model);
     std::vector<llama_token> tokens(prompt.size() + 16);
     int32_t nt = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(), tokens.data(), (int32_t) tokens.size(), true, true);
     if (nt < 0) {
@@ -271,18 +280,18 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeChat(
     if (nt <= 0) { out[0] = -3; return give(); }
     tokens.resize(nt);
     out[1] = nt;
-    const int n_ctx = (int) llama_n_ctx(g_ctx);
+    const int n_ctx = (int) llama_n_ctx(g->ctx);
     if (nt + std::max(64, (int) max_new / 4) >= n_ctx) { out[0] = -2; return give(); }
 
     // keep what the model already read of this chat, and forget the rest
     size_t keep = 0;
-    while (keep < g_seen.size() && keep < tokens.size() && g_seen[keep] == tokens[keep]) keep++;
+    while (keep < g->seen.size() && keep < tokens.size() && g->seen[keep] == tokens[keep]) keep++;
     if (keep == tokens.size()) keep--;  // it must read at least one token to answer
-    if (!llama_memory_seq_rm(llama_get_memory(g_ctx), 0, (llama_pos) keep, -1)) {
-        llama_memory_clear(llama_get_memory(g_ctx), true);
+    if (!llama_memory_seq_rm(llama_get_memory(g->ctx), 0, (llama_pos) keep, -1)) {
+        llama_memory_clear(llama_get_memory(g->ctx), true);
         keep = 0;
     }
-    g_seen.resize(keep);
+    g->seen.resize(keep);
     out[2] = (jlong) keep;
 
     const int64_t t0 = now_ms();
@@ -308,13 +317,13 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeChat(
     jclass cls = env->GetObjectClass(callback);
     jmethodID piece = env->GetMethodID(cls, "piece", "([B)Z");
     std::string pending;
-    llama_batch_ext *batch = llama_batch_ext_init(g_ctx);
+    llama_batch_ext *batch = llama_batch_ext_init(g->ctx);
     int result = 0;
     char buf[256];
     for (int i = 0; i < max_new; i++) {
         if (g_stop.load()) { result = 1; break; }
-        if ((int) g_seen.size() + 1 >= n_ctx) break;
-        const llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
+        if ((int) g->seen.size() + 1 >= n_ctx) break;
+        const llama_token tok = llama_sampler_sample(smpl, g->ctx, -1);
         if (llama_vocab_is_eog(vocab, tok)) break;
         const int32_t len = llama_token_to_piece(vocab, tok, buf, sizeof(buf), 0, false);
         if (len > 0) pending.append(buf, len);

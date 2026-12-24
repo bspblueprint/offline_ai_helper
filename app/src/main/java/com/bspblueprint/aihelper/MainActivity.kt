@@ -14,6 +14,8 @@ import com.bspblueprint.aihelper.ui.AppScreen
 class AiApp : Application() {
     lateinit var hub: Hub; private set
     override fun onCreate() { super.onCreate(); hub = Hub(this) }
+    /** Android is short of memory: the bigger model goes first. */
+    override fun onLowMemory() { super.onLowMemory(); hub.freeBig() }
 }
 
 class MainActivity : ComponentActivity() {
