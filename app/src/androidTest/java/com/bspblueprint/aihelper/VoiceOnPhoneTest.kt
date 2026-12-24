@@ -6,23 +6,17 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.Llm
-import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.voice.Hearing
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.PhoneSpeaker
-import com.bspblueprint.aihelper.voice.Said
 import com.bspblueprint.aihelper.voice.SherpaSpeaker
 import com.bspblueprint.aihelper.voice.Sound
-import com.bspblueprint.aihelper.voice.SpeechFeed
 import com.bspblueprint.aihelper.voice.VoiceChoice
 import com.bspblueprint.aihelper.voice.Voices
 import com.bspblueprint.aihelper.voice.sentences
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -36,7 +30,6 @@ class VoiceOnPhoneTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val app = inst.targetContext.applicationContext as Application
     private val dir: File get() = File(app.filesDir, "models")
-    private val gguf get() = File(dir, Models.QWEN_05B.file)
     private val question = "What is a device tree, and why does the Linux kernel need it? Explain in five sentences."
 
     private fun log(s: String) { Log.i("AiHelperTest", s) }
@@ -61,42 +54,6 @@ class VoiceOnPhoneTest {
         assertTrue("the old voice left this word out; heard: $heard", "device" in heard)
     }
 
-    /** Before: Kokoro on four cores, once the whole answer is written. Then Kokoro while it is being written. Now: Piper. */
-    @Test fun piperStartsSoonerAndDoesntGetStuck() = runBlocking {
-        Llm.init(app.applicationInfo.nativeLibraryDir)
-        assertEquals(0, Llm.load(gguf.path, 2048, 4))
-        suspend fun ask(v: VoiceChoice, threads: Int, whileWriting: Boolean): Said {
-            Llm.warm(Prompt.SYSTEM)
-            val s = SherpaSpeaker.make(app, v, files(v), threads)
-            s.synth("Hello.") // the first sentence after loading is slower
-            val chat = Prompt.build(emptyList(), question)
-            var tokens = 0.0
-            if (whileWriting) coroutineScope {
-                val said = Channel<String>(Channel.UNLIMITED)
-                launch { s.sayStream(said) }
-                val feed = SpeechFeed(s::knows)
-                val r = withContext(Dispatchers.Default) { Llm.chat(chat, 110, 0f) { t -> feed.feed(t).forEach { said.trySend(it) }; true } }
-                tokens = r.tokensPerSecond
-                feed.finish().forEach { said.trySend(it) }; said.close()
-            } else {
-                val text = StringBuilder()
-                val began = SystemClock.elapsedRealtime()
-                tokens = withContext(Dispatchers.Default) { Llm.chat(chat, 110, 0f) { t -> text.append(t); true } }.tokensPerSecond
-                val wrote = SystemClock.elapsedRealtime() - began
-                s.sayStream(s.sentences(text.toString()))
-                return s.last!!.copy(firstMs = s.last!!.firstMs + wrote).also { log("${v.name} on $threads after writing: $it, load %.2f, model %.1f tokens/s".format(it.load, tokens)); SherpaSpeaker.release(s) }
-            }
-            return s.last!!.also { log("${v.name} on $threads while writing: $it, load %.2f, model %.1f tokens/s".format(it.load, tokens)); SherpaSpeaker.release(s) }
-        }
-        val heart = Voices.byId("heart")
-        val before = ask(heart, 4, whileWriting = false)
-        val beforeLive = ask(heart, 4, whileWriting = true)
-        val now = ask(Voices.CORI, 2, whileWriting = true)
-        Llm.unload()
-        assertTrue("first sound: before $before, now $now", now.firstMs < before.firstMs && now.firstMs < beforeLive.firstMs)
-        assertTrue("work for the voice: before $beforeLive, now $now", now.load < beforeLive.load / 2)
-        assertTrue("stuck: before $beforeLive, now $now", now.stuckMs <= beforeLive.stuckMs)
-    }
 
     private fun waitFor(what: String, seconds: Int, done: () -> Boolean) {
         val began = SystemClock.elapsedRealtime()
@@ -112,10 +69,8 @@ class VoiceOnPhoneTest {
     /** Through the same code as the screens: an answer is said while it is written, and the open chat is read before the next question. */
     @Test fun answersAreSaidWhileTheyAreWritten() {
         val store = Store(app)
-        val c = Models.QWEN_05B
-        store.model = c.id; store.speak = true; store.voiceId = Voices.CORI.id; store.currentChat = null
-        val model = File(Fetcher(app).dir, c.file)
-        if (!model.exists()) gguf.copyTo(model)
+        store.speak = true; store.voiceId = Voices.CORI.id; store.currentChat = null
+        TheModel.inPlace(app)
         put(Voices.CORI)
         lateinit var hub: Hub
         inst.runOnMainSync { hub = Hub(app) }
@@ -154,7 +109,7 @@ class VoiceOnPhoneTest {
             waitFor("backup speaks", 60) { hub.speaking }
             waitFor("backup finishes", 60) { !hub.speaking }
         }
-        inst.runOnMainSync { store.speak = false; hub.deleteModel(c) }
+        inst.runOnMainSync { store.speak = false; hub.newChat() }
     }
 
     /** What the phone's own voice can do here; a test phone may have none that works offline. */

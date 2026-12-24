@@ -1,27 +1,23 @@
 package com.bspblueprint.aihelper
 
 import android.content.Context
-import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.voice.Voices
 
 /** The app's settings, kept on the phone. */
 class Store(context: Context) {
     private val p = context.getSharedPreferences("aihelper", Context.MODE_PRIVATE)
 
-    var model: String
-        get() = p.getString("model", Models.QWEN_15B.id) ?: Models.QWEN_15B.id
-        set(v) = p.edit().putString("model", v).apply()
     /** How many processor cores write the answer. 0 picks the phone's fast ones. */
     var threads: Int
         get() = p.getInt("threads", 0)
         set(v) = p.edit().putInt("threads", v).apply()
-    /** Let a bigger model answer hard questions. Off: the picked model answers everything. */
-    var bigForHard: Boolean
-        get() = p.getBoolean("bigForHard", true)
-        set(v) = p.edit().putBoolean("bigForHard", v).apply()
     var useNotes: Boolean
         get() = p.getBoolean("useNotes", true)
         set(v) = p.edit().putBoolean("useNotes", v).apply()
+    /** The town of the last weather question, for "what is the temperature". */
+    var town: String?
+        get() = p.getString("town", null)
+        set(v) = p.edit().putString("town", v).apply()
     /** Look small things up online when the phone has internet. */
     var useWeb: Boolean
         get() = p.getBoolean("useWeb", true)

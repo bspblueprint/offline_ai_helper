@@ -1,6 +1,6 @@
 package com.bspblueprint.aihelper.voice
 
-/** Puts right what speech to text usually mishears in embedded Linux talk: it writes "U Art" for UART and "colonel panic" for kernel panic. */
+/** Puts right what speech to text usually mishears in technical talk: it writes "U Art" for UART and "colonel panic" for kernel panic. */
 object HeardText {
     private fun r(pattern: String, to: String) = Regex(pattern, RegexOption.IGNORE_CASE) to to
 
@@ -10,7 +10,8 @@ object HeardText {
         r("\\b(the|my|flash|build|in|from) you boot\\b", "$1 U-Boot"),
         r("\\b(?:u|you) art\\b", "UART"),
         r("\\b(?:d|dee)[ -]?(?:message|mesg)\\b", "dmesg"),
-        r("\\bcolonel(s?)\\b", "kernel$1"),
+        r("\\bcolonel(?= (?:panic|log|module|driver|source|version|build|command|message|config|image|crash|space|tree|thread))", "kernel"),
+        r("\\b(linux|the latest) colonel\\b", "$1 kernel"),
         r("\\b(?:the|device) vice (?:tree|three)\\b", "the device tree"),
         r("\\b(?:devised?|device|advice) (?:tree|three|free)\\b", "device tree"),
         r("\\b(?:yok|yac|yoc|yak)to\\b", "Yocto"),

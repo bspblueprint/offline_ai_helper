@@ -21,8 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
@@ -42,7 +40,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -57,11 +54,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.OutlinedButton
+import com.bspblueprint.aihelper.llm.Models
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -92,7 +92,6 @@ import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.Msg
 import com.bspblueprint.aihelper.VoiceState
-import com.bspblueprint.aihelper.llm.Models
 import java.text.DateFormat
 import java.util.Date
 
@@ -178,42 +177,6 @@ private fun ChatTopBar(hub: Hub, onMenu: () -> Unit) {
     }
 }
 
-/** The model in use, picked from the message box at any time; the chat stays as it is. */
-@Composable
-private fun ModelChip(hub: Hub, onManage: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(shortName(hub.choice.name) + if (hub.model == ModelState.Loading) " · loading" else "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(" ⌄", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Models.all.forEach { m ->
-                val have = hub.isDownloaded(m)
-                val dl = hub.downloads[m.id]
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(shortName(m.name) + if (m.id == hub.choice.id) "  ✓" else "", fontWeight = FontWeight.Medium)
-                            Text(
-                                when { dl != null -> "Downloading ${dl.percent}%"; have -> "On this phone · ${mb(m.bytes)}"; else -> "Tap to download · ${mb(m.bytes)}" },
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    enabled = dl == null && !hub.busy && hub.model != ModelState.Loading,
-                    onClick = { open = false; if (have) hub.use(m) else hub.download(m) },
-                )
-            }
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Manage models") }, onClick = { open = false; onManage() })
-        }
-    }
-}
-
 @Composable
 private fun PageTopBar(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +193,6 @@ private fun IconText(symbol: String, enabled: Boolean = true, onClick: () -> Uni
     ) { Text(symbol, fontSize = 20.sp, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) }
 }
 
-private fun shortName(name: String) = name.removeSuffix(" Instruct")
 
 // ---------------- chat ----------------
 
@@ -240,8 +202,12 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     val last = hub.messages.lastOrNull()?.text?.length ?: 0
     LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
     Column(Modifier.fillMaxSize().imePadding()) {
-        if (hub.model != ModelState.Ready) ModelCard(hub)
-        if (hub.messages.isEmpty() && hub.model == ModelState.Ready) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
+        when (hub.model) {
+            ModelState.Loading -> LoadingBar(hub.loadPart)
+            ModelState.Ready -> {}
+            else -> ModelCard(hub)
+        }
+        if (hub.messages.isEmpty() && (hub.model == ModelState.Ready || hub.model == ModelState.Loading)) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
         else LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), state = list,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -250,7 +216,8 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
             itemsIndexed(hub.messages, key = { i, _ -> "${hub.chatId}-$i" }) { i, m ->
                 Box(Modifier.animateItem()) {
                     if (m.role == "user") UserMessage(m)
-                    else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.speakingAs != null) ({ hub.speak(m.text) }) else null)
+                    else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.speakingAs != null) ({ hub.speak(m.text) }) else null,
+                        onAskQwen = if (i == hub.messages.lastIndex && m.model == Models.LFM.short) ({ hub.askQwen() }) else null)
                 }
             }
         }
@@ -266,15 +233,15 @@ private fun Welcome(hub: Hub) {
         Spacer(Modifier.height(16.dp))
         val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
         Text(when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("How can I help with your board today?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text("How can I help you today?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(if (hub.store.useWeb) "The AI runs on this phone. When it looks up a small thing online, the answer shows what was sent." else "Runs on this phone. Nothing you type or say leaves it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(22.dp))
         listOf(
-            "My I2C sensor doesn't show in i2cdetect. What should I check?",
-            "Which commands show why a driver didn't probe?",
-            "Write a device tree node for a GPIO LED on gpio1 pin 5.",
-            "Kernel panic: VFS unable to mount root fs. Next steps?",
+            "Correct my English: I am having two brothers.",
+            "Make this professional: send me the file fast.",
+            "NIFTY and gold price today",
+            "Write a shell loop that renames all .txt files.",
         ).forEach { q ->
             Text(
                 q, style = MaterialTheme.typography.bodyMedium,
@@ -297,7 +264,8 @@ private fun UserMessage(m: Msg) {
 
 /** Answers sit on the page itself, without a bubble, with small actions under them. */
 @Composable
-private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?) {
+@OptIn(ExperimentalLayoutApi::class)
+private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAskQwen: (() -> Unit)? = null) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,11 +276,13 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?) {
         else Rich(m.text)
         if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (m.web.isNotEmpty()) Text("Looked up online: " + m.web, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        if (!writing && m.text.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-            SmallAction("Copy") { copy(context, m.text) }
-            SmallAction("Share") { share(context, m.text) }
-            if (onSpeak != null) SmallAction("🔊 Listen", onSpeak)
-            Spacer(Modifier.weight(1f))
+        if (!writing && m.text.isNotBlank()) {
+            FlowRow(verticalArrangement = Arrangement.Center) {
+                if (onAskQwen != null) OutlinedButton(onClick = onAskQwen, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp)) { Text("Ask ${Models.QWEN.short}", style = MaterialTheme.typography.labelMedium) }
+                SmallAction("Copy") { copy(context, m.text) }
+                SmallAction("Share") { share(context, m.text) }
+                if (onSpeak != null) SmallAction("🔊 Listen", onSpeak)
+            }
             if (m.stats.isNotEmpty()) Text(m.stats, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -401,7 +371,8 @@ private fun VoiceLine(hub: Hub) {
         hub.listening -> "Listening… tap ■ when you're done, or just pause."
         hub.transcribing -> "Turning your words into text…"
         hub.speaking -> "Speaking… tap ■ to stop."
-        hub.loadingBig -> "A hard one: loading the bigger model…"
+        hub.waiting != null -> "Your question waits until the models are loaded: ${hub.waiting}"
+        hub.checking -> "Getting the latest value…"
         else -> null
     } ?: return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -415,6 +386,8 @@ private fun VoiceLine(hub: Hub) {
 private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val ready = hub.model == ModelState.Ready
+    // what needs no model works at once; other questions wait until it has been loaded
+    val canAsk = hub.waiting == null && !hub.checking
     val voiceReady = hub.voice == VoiceState.Ready
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(24.dp),
@@ -422,22 +395,21 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     ) {
         Column(Modifier.padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                if (text.isEmpty()) Text(if (ready) "Ask about Linux, BSP, a log…" else "Download a model to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (text.isEmpty()) Text("Ask anything…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicTextField(
-                    value = text, onValueChange = { text = it }, enabled = ready, maxLines = 6,
+                    value = text, onValueChange = { text = it }, enabled = true, maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth(),
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ModelChip(hub, onManage = { openSettings(SettingsPart.Models) })
                 Spacer(Modifier.weight(1f))
                 val busyVoice = hub.listening || hub.speaking
                 when {
-                    hub.busy || busyVoice -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
-                    text.isNotBlank() -> RoundButton("↑", filled = true, enabled = ready) { hub.send(text); text = "" }
+                    hub.busy || busyVoice || hub.waiting != null -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
+                    text.isNotBlank() -> RoundButton("↑", filled = true, enabled = canAsk) { hub.send(text); text = "" }
                     else -> {
-                        MicButton(enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
+                        MicButton(enabled = canAsk && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
                         Spacer(Modifier.width(4.dp))
                         // live voice chat
                         RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings(SettingsPart.Speech) }
@@ -470,18 +442,25 @@ private fun RoundButton(label: String, filled: Boolean = false, enabled: Boolean
     }
 }
 
+/** A thin bar while the model is loaded in the background. Everything else on the screen can be used meanwhile. */
+@Composable
+internal fun LoadingBar(part: Float) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth().height(3.dp))
+        Text(if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun ModelCard(hub: Hub) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-        Column(Modifier.padding(12.dp).heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (val s = hub.model) {
-                ModelState.Loading -> { Text("Loading ${hub.choice.name} into memory…"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                is ModelState.Problem -> { Text(s.message, color = MaterialTheme.colorScheme.error); ModelList(hub) }
-                ModelState.Missing -> {
-                    Text("Download a model to start. It's downloaded once, then works without internet. Wi-Fi is best, and the download goes on if you leave the app.", style = MaterialTheme.typography.bodyMedium)
-                    ModelList(hub)
+                is ModelState.Problem -> { Text(s.message, color = MaterialTheme.colorScheme.error); TextButton(onClick = { hub.deleteModels() }) { Text("Delete the models") } }
+                else -> {
+                    Text("Download the two models to start. They are downloaded once, then answer without internet. Wi-Fi is best, and the download goes on if you leave the app.", style = MaterialTheme.typography.bodyMedium)
+                    ModelDownload(hub)
                 }
-                ModelState.Ready -> {}
             }
         }
     }
@@ -515,7 +494,7 @@ private fun ChatsPage(hub: Hub, onOpen: () -> Unit) {
 @Composable
 private fun NotesPage(hub: Hub, onPickNotes: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Add datasheets, logs, your own notes or code: text files and PDFs. When you ask a question, the app finds the best matching parts and gives them to the model.", style = MaterialTheme.typography.bodyMedium)
+        Text("Add your own notes, documents, manuals or code: text files and PDFs. When you ask a question, the app finds the best matching parts and gives them to the model.", style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onPickNotes, enabled = hub.noteWork == null) { Text("Add files") }
             Spacer(Modifier.width(12.dp))

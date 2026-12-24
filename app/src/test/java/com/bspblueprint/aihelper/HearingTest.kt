@@ -48,7 +48,7 @@ class HearingTest {
     }
 
     @Test fun ordinaryTalkStaysAsItIs() {
-        listOf("Can you boot Linux from an SD card?", "What is up with my board?", "I see two choices.", "A. B. is a name", "Did you get my message?").forEach { assertEquals(it, HeardText.fix(it)) }
+        listOf("Can you boot Linux from an SD card?", "The colonel retired last year.", "What is up with my board?", "I see two choices.", "A. B. is a name", "Did you get my message?").forEach { assertEquals(it, HeardText.fix(it)) }
         assertEquals("", HeardText.fix("[BLANK_AUDIO] (music)"))
     }
 }

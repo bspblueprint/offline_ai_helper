@@ -3,10 +3,17 @@ package com.bspblueprint.aihelper.web
 /** What to look up. [words] is all that is sent. */
 sealed interface Lookup {
     val words: String
+    /** Numbers that change all the time. They are answered straight from the source: the model never sees or says them. */
+    val live get() = this is Weather || this is WhichPlace || this is Money || this is Prices || this is Share || this is NoSource
     data class Weather(val place: String) : Lookup { override val words get() = place }
     data class Money(val amount: Double, val from: String, val to: String) : Lookup { override val words get() = "$from to $to" }
     data class News(override val words: String) : Lookup
     data class Fact(override val words: String, val recent: Boolean = false) : Lookup
+    /** Market prices, and the price of one company's share. */
+    data class Prices(val of: List<Instrument>) : Lookup { override val words get() = of.joinToString(", ") { it.label } }
+    data class Share(val name: String) : Lookup { override val words get() = name }
+    /** A price that no free source without a key has. */
+    data class NoSource(val what: String) : Lookup { override val words get() = "" }
     /** The weather was asked for, but not where. */
     data object WhichPlace : Lookup { override val words get() = "" }
 }
@@ -33,22 +40,31 @@ object WebQuestion {
     private val money = r("(?:^|\\s|\\b)([0-9][0-9,.]*)?\\s*($coin)(?:\\s+rate)?\\s*(?:to|in|into|is how many|equals how many|equal to how many)\\s+(?:indian |us )?($coin)(?![\\p{L}])")
     private val moneyBefore = r("(\\$|€|£|₹)\\s?([0-9][0-9,.]*)\\s*(?:to|in|into)\\s+(?:indian |us )?($coin)(?![\\p{L}])")
 
+    private val writing = r("\\b(?:correct|grammar|grammatical(?:ly)?|re-?phrase|paraphrase|rewrite|reword|proof-?read|professional(?:ly)?|polish|translate|translation|sentence|formal(?:ly)?|polite(?:ly)?|draft|write|improve|make (?:this|it|that))\\b")
+
+    /** Whether [question] is about wording. Then what is in it is a text to work on, not something to look up or do: "correct this: open the YouTube". */
+    fun isWriting(question: String) = writing.containsMatchIn(question) && !asks(question)
+
+    private val justTemperature = r("^(?:(?:please|what is|what's|tell me|show me|show|check|current|today's|the|how is|now)\\s+)*(?:temperature|weather|climate)(?: (?:outside|here|now|today|please|update|info|information))*$|^how (?:hot|cold) is it(?: .*)?$")
+    private val oneCoin = r("^(?:(?:please|what is|what's|tell me|show me|current|today's|the|one|1)\\s+)*($coin)(?: (?:rate|price|value|exchange rate))(?: (?:today|now|in india|in rupees|please))*$")
+
     /** Whether [question] itself says that it should be searched. */
     fun asks(question: String) = asksToSearch.containsMatchIn(question.trim())
 
-    /**
-     * What to look up for [question], or null when nothing should be sent. [likely] is true when the router is sure that it is one to look up:
-     * then it doesn't have to start like a typical one, but everything that keeps private things on the phone still holds.
-     */
-    fun of(question: String, likely: Boolean = false): Lookup? {
+    /** What to look up for [question], or null when nothing should be sent. */
+    fun of(question: String): Lookup? {
         val q = question.trim().trimEnd('?', '.', '!', ' ')
         // logs, code and long texts never leave the phone, whatever they hold
         if (q.length !in 3..160 || '\n' in q || "`" in q || "://" in q || '@' in q || Regex("\\d{6,}").containsMatchIn(q)) return null
+        if (isWriting(q)) return null
         val asked = asksToSearch.find(q)?.groupValues?.get(1)?.trim()
         val s = asked ?: q
         moneyBefore.find(s)?.let { return Lookup.Money(number(it.groupValues[2]), code(it.groupValues[1]), code(it.groupValues[3])).takeIf { m -> m.from != m.to } }
         money.find(s)?.let { m -> val a = code(m.groupValues[2]); val b = code(m.groupValues[3]); if (a != b) return Lookup.Money(number(m.groupValues[1]), a, b) }
+        oneCoin.find(s)?.let { m -> val a = code(m.groupValues[1]); return Lookup.Money(1.0, if (a == "INR") "USD" else a, "INR") }
         val technical = work.containsMatchIn(s)
+        if (!technical) MarketQuestion.of(s)?.let { return it }
+        if (justTemperature.matches(s)) return Lookup.WhichPlace
         if (!technical && weather.containsMatchIn(s)) {
             val where = place.find(s)?.groupValues?.get(1)?.trim()?.takeIf { !r("^(?:the )?(?:morning|evening|night|afternoon|today|tomorrow|now|phone|cpu|processor|room|moment|weekend|my .*)$").matches(it) }
             if (weatherSure.containsMatchIn(s)) return where?.let { Lookup.Weather(it) } ?: Lookup.WhichPlace
@@ -56,7 +72,7 @@ object WebQuestion {
         if (asked != null) return if (news.containsMatchIn(s)) Lookup.News(words(s)) else Lookup.Fact(words(s), recent.containsMatchIn(s))
         if (technical || own.containsMatchIn(s.replace(r("^(?:.*?\\b)?(?:tell|give|show) me\\b"), ""))) return null
         if (news.containsMatchIn(s)) return Lookup.News(words(s))
-        if (likely || fact.containsMatchIn(s)) return Lookup.Fact(words(s), likely || recent.containsMatchIn(s))
+        if (fact.containsMatchIn(s)) return Lookup.Fact(words(s), recent.containsMatchIn(s))
         return null
     }
 

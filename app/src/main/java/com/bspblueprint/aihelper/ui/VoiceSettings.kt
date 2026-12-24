@@ -34,7 +34,7 @@ import com.bspblueprint.aihelper.voice.VoiceChoice
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.Voices
 
-private const val TRY = "Hello Karuna. Run dmesg, then check the I2C bus. The sensor should answer at address 48."
+private const val TRY = "Hello. This is how I sound on your phone. Ask me anything, and I will read the answer to you."
 
 /** Which voice reads answers aloud. */
 @Composable

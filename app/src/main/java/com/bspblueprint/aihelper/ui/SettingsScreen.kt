@@ -55,13 +55,12 @@ import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.VoiceState
-import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.update.UpdateState
 
 /** The pages of Settings, in the order of the list. */
 enum class SettingsPart(val title: String, val icon: Int) {
-    Models("Models and downloads", R.drawable.ic_chip),
+    Models("Models", R.drawable.ic_chip),
     Voice("Voice", R.drawable.ic_voice),
     Speech("Speech to text", R.drawable.ic_mic),
     Internet("Internet", R.drawable.ic_globe),
@@ -93,10 +92,11 @@ internal fun SettingsScreen(hub: Hub, part: SettingsPart?, open: (SettingsPart?)
 
 /** What each page is set to now, so that most questions are answered without opening it. */
 private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
-    SettingsPart.Models -> when {
-        hub.downloads.isNotEmpty() -> "Downloading ${hub.downloads.values.first().percent}%"
-        hub.model == ModelState.Missing -> "No model yet"
-        else -> hub.choice.name.removeSuffix(" Instruct")
+    SettingsPart.Models -> hub.downloads.values.takeIf { it.isNotEmpty() }?.let { d -> "Downloading ${d.sumOf { it.done } * 100 / d.sumOf { it.total }.coerceAtLeast(1)}%" } ?: when (hub.model) {
+        ModelState.Missing -> "Not downloaded"
+        ModelState.Loading -> "Loading…"
+        ModelState.Ready -> "LFM2.5 and Qwen3.5, ready"
+        is ModelState.Problem -> "Needs attention"
     }
     SettingsPart.Voice -> hub.speakingAs ?: hub.speakerChoice.name
     SettingsPart.Speech -> when (val v = hub.voice) {
@@ -197,14 +197,26 @@ internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T
 
 @Composable
 private fun ModelsPage(hub: Hub) {
-    val (have, more) = Models.all.partition { hub.isDownloaded(it) && hub.downloads[it.id] == null }
-    if (have.isNotEmpty()) { Heading("On this phone"); have.forEach { Card { ModelRow(hub, it) } } }
-    if (more.isNotEmpty()) { Heading("Get more"); more.forEach { Card { ModelRow(hub, it) } } }
-    Note("You can keep several models. One is in memory at a time; switching takes a few seconds.")
     Card {
-        var big by remember { mutableStateOf(hub.store.bigForHard) }
-        SwitchRow("Bigger model for hard questions", big) { big = it; hub.store.bigForHard = it; if (!it) hub.freeBig() }
-        Note("The model you pick answers everything else and stays loaded. For maths and reasoning, Phi-4 mini or Llama 3.2 3B takes over, if you have downloaded one and enough memory is free. Off: the model you pick answers everything.")
+        Models.all.forEach { m -> Column { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) } }
+        Note("Both always run on this phone. They are loaded when the app opens, and stay loaded. Each answer shows which one wrote it.")
+        when (hub.model) {
+            ModelState.Missing -> ModelDownload(hub)
+            ModelState.Loading -> LoadingBar(hub.loadPart)
+            else -> {
+                (hub.model as? ModelState.Problem)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
+                hub.loadedInMs?.let { Note("Loaded in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
+                TextButton(onClick = { hub.deleteModels() }, enabled = !hub.busy) { Text("Delete both (${mb(Models.all.sumOf { it.bytes })})") }
+            }
+        }
+    }
+    if (hub.oldModelBytes > 0) {
+        Heading("Old models")
+        Card {
+            Text("${mb(hub.oldModelBytes)} can be freed", fontWeight = FontWeight.Medium)
+            Note("Models that an earlier version downloaded, such as Qwen2.5, Phi-4 mini or Llama. Thunai no longer uses them.")
+            Button(onClick = { hub.deleteOldModels() }) { Text("Delete old models") }
+        }
     }
     Heading("Processor cores for answers")
     Card {
@@ -214,34 +226,19 @@ private fun ModelsPage(hub: Hub) {
     }
 }
 
-/** Every model the app offers, for someone who has none yet. */
+/** The button that downloads the models, or how that stands. */
 @Composable
-internal fun ModelList(hub: Hub) = Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { Models.all.forEach { m -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { ModelRow(hub, m) } } }
-
-/** A model: download it, use it, or delete it. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ModelRow(hub: Hub, m: ModelChoice) {
-    val active = hub.choice.id == m.id
-    val dl = hub.downloads[m.id]
-    val have = hub.isDownloaded(m) && dl == null
-    Text(m.name.removeSuffix(" Instruct"), fontWeight = FontWeight.Medium)
-    if (active && have) Text(if (hub.model == ModelState.Loading) "Loading…" else "In use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-    Note(m.about)
-    hub.fitNote(m)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-    hub.downloadProblems[m.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-    when {
-        dl != null -> {
-            Text("Downloading: ${dl.percent}% of ${mb(dl.total.takeIf { it > 0 } ?: m.bytes)}" + if (dl.paused) " (waiting for the network)" else "", style = MaterialTheme.typography.labelMedium)
+internal fun ModelDownload(hub: Hub) {
+    hub.downloadProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    val missing = Models.all.filter { it.id !in hub.haveModels }
+    if (hub.downloads.size < missing.size) Button(onClick = { hub.download() }) { Text((if (missing.size == 2) "Download both" else "Download ${missing.firstOrNull()?.name}") + " (${mb(missing.sumOf { it.bytes })})") }
+    missing.forEach { m ->
+        hub.downloads[m.id]?.let { dl ->
+            Text("${m.name}: ${dl.percent}% of ${mb(dl.total.takeIf { it > 0 } ?: m.bytes)}" + if (dl.paused) " (waiting for the network)" else "", style = MaterialTheme.typography.labelMedium)
             LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = { hub.cancelDownload(m) }) { Text("Cancel") }
         }
-        have -> FlowRow {
-            if (!active || hub.model is ModelState.Problem) TextButton(onClick = { hub.use(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Use this one") }
-            TextButton(onClick = { hub.deleteModel(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Delete") }
-        }
-        else -> OutlinedButton(onClick = { hub.download(m) }) { Text("Download (${mb(m.bytes)})") }
     }
+    if (hub.downloads.isNotEmpty()) TextButton(onClick = { hub.cancelDownload() }) { Text("Cancel") }
 }
 
 @Composable
@@ -249,12 +246,12 @@ private fun InternetPage(hub: Hub) {
     Card {
         var web by remember { mutableStateOf(hub.store.useWeb) }
         SwitchRow("Look up small things online", web) { web = it; hub.store.useWeb = it }
-        Note("For questions like \"who is…\", news, the weather and money rates, when the phone has internet.")
+        Note("Temperature, market prices, money rates, news and questions like \"who is…\", when the phone has internet. Weather and prices come straight from their source, with the time they were taken; no model ever makes them up.")
     }
     Heading("What is sent")
     Card {
         Note("Only the search words of that question, and every answer shows them:")
-        listOf("Facts" to "Wikipedia", "News" to "Google News", "Weather" to "Open-Meteo, the town's name only", "Money rates" to "Frankfurter, the two currencies only").forEach { (what, where) ->
+        listOf("Facts" to "Wikipedia", "News" to "Google News", "Weather" to "Open-Meteo, the town's name only", "Market prices" to "Yahoo Finance, the name of the index, metal or company", "Money rates" to "Frankfurter, the two currencies only").forEach { (what, where) ->
             Column { Text(what, style = MaterialTheme.typography.bodyMedium); Note(where) }
         }
     }
@@ -271,7 +268,7 @@ private fun LookPage(hub: Hub) = Card { ChoiceList(looks, hub.theme) { hub.choos
 private fun AboutPage(hub: Hub) {
     Card {
         Text("Thunai ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Medium)
-        Note("The AI, your chats, notes and voice stay on this phone. The app uses the internet to download models and voices, to check for updates, and to look up small things if that is on.")
+        Note("The AI, your chats, notes and voice stay on this phone. The models always run on this phone; no cloud AI is used. The app uses the internet to download the models and voices, to check for updates, and to look up small things if that is on.")
     }
     Heading("Made with")
     Card { MADE_WITH.forEach { (what, licence) -> Column { Text(what, style = MaterialTheme.typography.bodyMedium); Note(licence) } } }
@@ -284,7 +281,7 @@ private fun AboutPage(hub: Hub) {
 }
 
 private val MADE_WITH = listOf(
-    "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen2.5 models" to "Apache-2.0", "Llama 3.2 models" to "Llama 3.2 Community License. Built with Llama.", "Phi-4 mini, by Microsoft" to "MIT",
+    "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
     "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT", "Piper voices" to "MIT, from public domain recordings. Kathleen: CC0. Danny: CC-BY-SA 4.0, from Mimic 3.", "Kokoro" to "Apache-2.0",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )
