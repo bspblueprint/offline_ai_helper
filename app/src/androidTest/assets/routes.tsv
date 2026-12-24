@@ -60,3 +60,125 @@ BIG	If a clock runs at 24 MHz, what divider gives 115200 baud?
 BIG	Give me interview questions for an embedded Linux role
 BIG	How do I open a file in vim?
 BIG	What is the command to see the current date in Linux?
+BIG	And what is the past tense of it?
+BIG	Which tense should I use for a finished action?
+BIG	Is it correct to call free twice on the same pointer?
+BIG	Fix the I2C timeout issue on my board
+BIG	Fix the boot problem on the new board
+BIG	What is the correct baud rate for this console?
+BIG	Correct value of pull-up resistor for I2C at 400 kHz
+BIG	Is this register value correct: 0x1F for divider 32
+BIG	Is my understanding right that DMA needs contiguous memory
+BIG	Give me a grammar quiz with five sentences
+BIG	Can you check whether my grammar is improving
+BIG	What is another word for happy in a meeting
+BIG	Fix this device tree node: compatible = "ti,tmp102"
+BIG	Correct this code: int main { return 0 }
+BIG	Correct this: for (i = 0; i < 10; i++ { printf("%d", i); }
+BIG	Is this right: a mutex can be used in an interrupt handler
+BIG	Is this correct: spinlocks can sleep
+BIG	Fix it so that the interrupt is level triggered
+BIG	What are common grammar mistakes in emails
+BIG	Say it once more in simple words please
+BIG	Is the statement right that UDP is faster than TCP
+BIG	Correct me if I am wrong, U-Boot runs from DDR
+BIG	Shorten the boot time of my embedded board
+BIG	Fix this: ls: cannot access '/dev/i2c-1': No such file or directory
+BIG	Rewrite the loop with less memory use and no copying
+BIG	Is this true or is it correct that ARM is little endian
+SMALL	Correct this: I has went to market
+SMALL	Is this sentence correct: He have a car
+SMALL	Is this grammar right: We was waiting for you
+SMALL	Correct my grammar: She don't like coffee
+SMALL	Fix the grammar in this: They is coming tomorrow
+SMALL	Reword: I am busy so I will call later
+SMALL	Correct the spelling: recieve the adress tommorow
+SMALL	Rephrase this sentence: I could not attend because I was sick
+SMALL	Say this better: I am knowing him for five years
+SMALL	Proofread this: Its raining since morning
+SMALL	Correct this sentence: I am not knowing the reason
+SMALL	Can you correct this? He have completed the work
+SMALL	Please check the grammar: She is senior than me
+SMALL	Fix my English: Yesterday I go to the client place
+SMALL	Is this sentence right: I will revert back to you
+SMALL	Reword this sentence: We are facing one small issue
+SMALL	Kindly correct: I am working here from last five years
+SMALL	Correct the grammar in this sentence: One of my friend is coming
+SMALL	Another way to say thank you for your help
+SMALL	Make this sentence shorter: Due to the fact that it was raining we stayed at home
+SMALL	Say this in simple words: The matter is under active consideration
+SMALL	Correct "I did not went there"
+SMALL	Correct this sentence the results was good
+SMALL	Spelling check: The meeting is postponned to tommorow
+SMALL	Rephrase: I don't have time today
+BIG	Fix the build error in my Yocto layer
+BIG	Correct the pinmux for UART2 in the device tree
+BIG	Is it right to sleep inside a spinlock?
+BIG	Is this correct: the SPI clock polarity is set by CPOL
+BIG	Check this register dump: 0x00 0x1F 0x3C
+BIG	Fix this kernel panic: Unable to handle kernel NULL pointer dereference
+BIG	What is the correct way to say sorry to a client?
+BIG	Say this professionally: I cannot do this work alone
+BIG	Correct this and tell me why it is wrong: I has a doubt
+BIG	Rewrite this Makefile rule: all: main.o
+BIG	How do I improve my grammar?
+BIG	Shorten this function: int add(int a, int b) { return a + b; }
+BIG	Which is correct, "in the weekend" or "on the weekend"?
+BIG	Is the grammar in my last message fine?
+BIG	Make this sound better to my manager: I am late again
+BIG	Give the past tense of bring, catch and teach
+BIG	Correct my understanding of virtual memory
+BIG	Is this a good sentence for a resume: I worked on Linux drivers
+BIG	Another way to flash the board without JTAG
+BIG	Fix the time shown by the RTC after reboot
+BIG	Reword this paragraph as a formal notice: Water will not come tomorrow
+BIG	Say hello in French
+BIG	Check my grammar and also translate to Tamil: I am happy
+BIG	Fix it
+BIG	Correct the voltage divider values for 3.3 V
+RULE	Can you open Gmail for me
+RULE	launch YouTube
+RULE	tell me the time please
+RULE	what is the date tomorrow
+RULE	Is my battery low?
+RULE	what is the temperature outside now
+RULE	silver price
+RULE	SENSEX now
+RULE	Reliance share price today
+RULE	1 USD to INR
+SMALL	Correct this: I am agree with you
+SMALL	Correct my sentence: He is knowing Tamil well
+SMALL	Can you fix this sentence: The boards was sent yesterday
+SMALL	Is this correct English: Please do the needful at the earliest
+SMALL	Grammar correction: She didn't told me about it
+SMALL	Please rephrase this: I will come late because my bike has a problem
+SMALL	Say this in a simpler way: We need to ascertain the root cause
+SMALL	Correct this sentence: Neither of them are ready
+SMALL	Fix the tense: Last week I meet him
+SMALL	Reword this in other words: The test is going on
+SMALL	Make it better: I have a doubt in this topic
+SMALL	Correct: Did you went to the office
+BIG	Correct the clock rate in this driver: clk_set_rate is called with 24 MHz
+BIG	Make this mail sound professional: I am on leave tomorrow
+BIG	Rephrase for my manager: I can't finish this today
+BIG	What does "revert back" mean and is it correct?
+BIG	How to say no politely in a meeting?
+BIG	Is it correct that Linux drivers run in kernel space?
+BIG	Why do we say "an hour" and not "a hour"?
+BIG	Check why my program crashes
+BIG	Fix my script, it stops at line 10
+BIG	Write a short self introduction for a meeting
+BIG	Give three better ways to say I don't know
+BIG	What is the use of the ranges property?
+BIG	Explain present perfect tense with examples
+BIG	How to read a GPIO from userspace?
+BIG	Difference between kmalloc and vmalloc
+BIG	Correct this line: gpiod_set_value(led, 1)
+BIG	Rephrase this in a professional way: your patch broke the build
+BIG	Is this right: a 10k resistor in series limits the LED to 20 mA
+BIG	Convert this to passive voice: The team fixed the bug
+BIG	Can you check my English every day?
+BIG	Make a table of common prepositions
+BIG	Write a git command to undo the last commit
+BIG	Summarize what we discussed
+BIG	Say something about device trees

@@ -353,6 +353,7 @@ class OnPhoneTest {
         assertEquals(Models.QWEN.short, hub.messages.last().model)
         inst.runOnMainSync { hub.send("And what is the past tense of it?") }
         until("a follow-up") { hub.messages.size == 5 && !hub.busy }
+        assertEquals("a question about the last answer isn't for the small model", Models.QWEN.short, hub.messages.last().model)
         Log.i("AiHelperTest", "daily: follow-up: ${hub.messages.last().text.replace("\n", " / ")} ${hub.messages.last().stats}")
         watching = false
         Store(app).useWeb = true
