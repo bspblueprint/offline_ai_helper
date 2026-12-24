@@ -1,0 +1,12 @@
+what is the time now
+open youtube
+open whatsapp
+what is the date today
+my i2c sensor does not show in i2cdetect what should i check
+which command shows why a driver did not probe
+how do i write a device tree node for a gpio led
+the kernel panics because it cannot mount the root file system
+who won the cricket match yesterday
+what is the battery level of my phone
+how do i build a custom image with yocto
+explain what the boot loader does before linux starts

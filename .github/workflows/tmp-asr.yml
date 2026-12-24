@@ -1,0 +1,26 @@
+name: Speech speed on ARM
+on:
+  push:
+    branches: [claude/tmp-asr-speed]
+jobs:
+  bench:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo apt-get install -y ffmpeg >/dev/null 2>&1
+          sudo mkdir -p /home/claude/asr; sudo chown -R $USER /home/claude; cp tmp-asr/* /home/claude/asr/; cd /home/claude/asr; mkdir t; mv sent.txt t/
+          R=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          get(){ curl -fsSL --retry 3 $1 | tar xj; }
+          get $R/v2.0.4/sherpa-onnx-v2.0.4-linux-aarch64-shared-cpu.tar.bz2 || get $R/v2.0.4/sherpa-onnx-v2.0.4-linux-aarch64-shared.tar.bz2
+          S=$(ls -d sherpa-onnx-v2.0.4-linux-aarch64*); K=kokoro-int8-multi-lang-v1_0
+          for n in sherpa-onnx-whisper-base.en sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06 sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8 sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27 sherpa-onnx-moonshine-base-en-quantized-2026-02-27 sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8; do get $R/asr-models/$n.tar.bz2; done
+          get $R/tts-models/$K.tar.bz2
+          export LD_LIBRARY_PATH=$PWD/$S/lib
+          i=0; while read -r s <&3; do for v in 31 33 34 16; do $S/bin/sherpa-onnx-offline-tts --kokoro-model=$K/model.int8.onnx --kokoro-voices=$K/voices.bin --kokoro-tokens=$K/tokens.txt --kokoro-lexicon=$K/lexicon-us-en.txt --kokoro-data-dir=$K/espeak-ng-data --num-threads=4 --sid=$v --output-filename=t/raw.wav "$s." >/dev/null 2>&1 </dev/null
+          ffmpeg -nostdin -v error -y -i t/raw.wav -f lavfi -i "anoisesrc=a=0.004:c=pink:r=24000" -filter_complex "[0]adelay=300,apad=pad_dur=0.5[a];[a][1]amix=2:duration=first:normalize=0" -ar 16000 -ac 1 -sample_fmt s16 t/$(printf %02d $i)_$v.wav; done; i=$((i+1)); done 3< t/sent.txt; rm t/raw.wav
+          cp sherpa-onnx-whisper-base.en/test_wavs/0.wav t/real0.wav;  cp sherpa-onnx-whisper-base.en/test_wavs/1.wav t/real1.wav
+          gcc -O2 bench.c -I$S/include -L$S/lib -lsherpa-onnx-c-api -lonnxruntime -o bench -Wl,-rpath,$PWD/$S/lib
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          for T in 1 2 4; do echo "== $T threads"; T=$T bash run.sh; python3 wer.py; done
