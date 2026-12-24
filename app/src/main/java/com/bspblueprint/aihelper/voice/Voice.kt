@@ -64,15 +64,33 @@ class Microphone : Sound {
     override fun stop() { runCatching { rec.stop() }; rec.release() }
 }
 
+/** Brings soft speech up to the loudness the speech detector expects: it misses someone who whispers or holds the phone far away. */
+class Louder {
+    private var peak = 0f
+    fun reset() { peak = 0f }
+
+    fun of(window: FloatArray): FloatArray {
+        val loud = sqrt(window.sumOf { it * it.toDouble() } / window.size).toFloat()
+        // falls slowly, over seconds, so that a pause isn't blown up into noise
+        peak = maxOf(loud, peak * 0.995f)
+        val gain = (WANTED / maxOf(peak, 0.002f)).coerceIn(1f, 20f)
+        return FloatArray(window.size) { (window[it] * gain).coerceIn(-1f, 1f) }
+    }
+
+    private companion object { const val WANTED = 0.08f }
+}
+
 /** Tells speech from other sound with Silero VAD (MIT), which hears soft speech and isn't fooled by a noisy room as a loudness check is. */
 class SpeechDetector(assets: AssetManager) {
     private val vad = Vad(assets, VadModelConfig(SileroVadModelConfig(model = "silero_vad.onnx", threshold = 0.4f, minSilenceDuration = 0.1f, minSpeechDuration = 0.05f, windowSize = WINDOW, maxSpeechDuration = 100f)))
 
-    fun reset() = vad.reset()
+    private val louder = Louder()
+
+    fun reset() { vad.reset(); louder.reset() }
 
     /** Whether there is speech at the end of what it has been given. [window] holds [WINDOW] samples. */
     fun hears(window: FloatArray): Boolean {
-        vad.acceptWaveform(window)
+        vad.acceptWaveform(louder.of(window))
         val now = vad.isSpeechDetected()
         while (!vad.empty()) vad.pop() // the app keeps the sound itself
         return now

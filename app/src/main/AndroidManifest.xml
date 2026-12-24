@@ -3,6 +3,8 @@
 
     <!-- Only to download models and new versions of the app. Questions and notes never leave the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To know whether the phone is online. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only while you hold a spoken question; the words are turned into text on the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android asks before it installs a new version. -->

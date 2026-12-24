@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.Llm
+import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.Voices
 import org.junit.Assert.assertEquals
@@ -110,5 +111,32 @@ class OnPhoneTest {
         assertTrue(p.ready(File(voiceDir, p.key)))
         assertFalse("the old files should be gone", File(old, "base.en-encoder.int8.onnx").exists())
         inst.runOnMainSync { hub.deleteListener() }
+    }
+
+    /** The time in the answer is the phone's, also for a second question much later in the same chat. */
+    @Test fun theModelTellsThePhonesTime() {
+        Llm.init(ctx.applicationInfo.nativeLibraryDir)
+        assertEquals(0, Llm.load(File(dir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").path, 2048, 4))
+        val real = com.bspblueprint.aihelper.phone.Phone(ctx).now()
+        Log.i("AiHelperTest", "this phone: $real")
+        assertTrue(real.model.isNotBlank() && real.battery != null && real.freeStorage!! > 0 && real.freeMemory!! > 0)
+        fun ask(history: List<Msg>, q: String, now: com.bspblueprint.aihelper.phone.PhoneNow): Msg {
+            val sent = q + PhoneFacts.forQuestion(q, now)
+            val sb = StringBuilder()
+            Llm.chat(Prompt.build(history, sent), 60, 0f) { sb.append(it); true }
+            Log.i("AiHelperTest", "asked '$q' at ${PhoneFacts.time(now)}: $sb")
+            return Msg("assistant", sb.toString())
+        }
+        val first = real.copy(time = 1_798_113_600_000, zone = java.util.TimeZone.getTimeZone("Asia/Kolkata"), clock24 = true, battery = 62)
+        val a1 = ask(emptyList(), "What is the time now?", first)
+        assertTrue(a1.text, "17:30" in a1.text || "5:30" in a1.text)
+        val q1 = Msg("user", "What is the time now?", sent = "What is the time now?" + PhoneFacts.forQuestion("What is the time now?", first))
+        val a2 = ask(listOf(q1, a1), "And what is the time now?", first.copy(time = first.time + 95 * 60_000))
+        assertTrue(a2.text, "19:05" in a2.text || "7:05" in a2.text)
+        val a3 = ask(emptyList(), "How much battery is left on my phone?", first)
+        assertTrue(a3.text, "62" in a3.text)
+        val a4 = ask(emptyList(), "What is today's date?", first)
+        assertTrue(a4.text, "24" in a4.text && "December" in a4.text)
+        Llm.unload()
     }
 }
