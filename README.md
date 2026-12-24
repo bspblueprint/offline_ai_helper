@@ -4,13 +4,17 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 
 ## What it does
 
-- **Chats offline** with one small model, Qwen2.5 1.5B Instruct (Q4_K_M, 1.1 GB), run by [llama.cpp](https://github.com/ggml-org/llama.cpp) on the phone's processor. It is downloaded once from Hugging Face, loaded in the background when the app opens, and stays loaded. No API keys and no cloud AI.
+- **Chats offline** with two small models, run by [llama.cpp](https://github.com/ggml-org/llama.cpp) on the phone's processor. Both are downloaded once from Hugging Face, loaded in the background when the app opens, and stay loaded. No API keys and no cloud AI.
+  - LFM2.5 350M (Q4_K_M, 229 MB) answers short grammar fixes and rewordings.
+  - Qwen3.5 2B (Q4_K_M, 1.3 GB, thinking off) answers everything else.
+
+  Each answer shows which one wrote it. Under an answer of LFM2.5, "Ask Qwen3.5" asks the big one again.
 - **Everyday English:** corrects grammar, explains the mistake, and turns a sentence into a professional one.
 - **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. Without internet the app says that they are not available.
-- **A router before the model:** a tiny classifier decides what you want. Opening an app, the time, the date and other phone facts are done at once, without the model. See "The router".
+- **Rules before models:** opening an app, the time, the date and other phone facts are done at once, without a model. See "Which model answers".
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). With Qwen2.5 1.5B on an ARM server it wrote 20% faster and read 12% faster; phones may differ.
 - **Quick to start:** the model reads its short instructions once; later starts take that over from a small file. Opening apps, the time and live numbers work while it is still being loaded.
-- **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings › Model can change the number.
+- **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings › Models can change the number.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
 - **Knows what the phone knows:** a question that can need it carries the phone's date and time, so the model doesn't make them up. Questions about the battery, storage, memory, internet connection, phone model, language or next alarm carry those too. All of it stays on the phone.
 - **Opens apps:** say or type "open YouTube". This doesn't use the model. If the name could mean several apps, or was only half understood, Thunai asks. The list of your apps stays on the phone.
@@ -44,22 +48,15 @@ The six Piper voices were made from public domain recordings, as the MODEL_CARD 
 
 Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. Kathleen and Danny learned American sounds, so they have a list of their own, `words-us.bin`, made by the same script. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
 
-## The router
+## Which model answers
 
-`route/Router.kt` sorts each request into one of six kinds: open an app, phone facts, web lookup, your notes, chat, or hard maths and reasoning. It is a logistic regression over pieces of words (`assets/router.bin`, 229 KB), trained by `tools/router/train.py` with the sentences of `tools/router/data.py`. To teach it something, add sentences there and run the script.
+1. Plain rules (`phone/AppNames.kt`, `phone/PhoneFacts.kt`, `web/WebQuestion.kt`) do apps, time, date, weather and prices without a model.
+2. `route/Route.kt` looks whether the request can be a correction or rewording of one short sentence. If not, Qwen3.5 answers at once.
+3. If it can, LFM2.5 replies with one label, SIMPLE or COMPLEX. Only a clear SIMPLE is answered by LFM2.5.
 
-Tested with 175 other sentences in Indian English, typed, and the same ones spoken by a computer voice and turned into text by the app's speech to text, mistakes included. The test sentences were written by the same hand as the training sentences, so real use will be somewhat worse.
+Step 2 is needed because LFM2.5 350M can't sort requests by itself. On 60 daily questions its label was right for 30 at best, as it says SIMPLE to nearly everything, also to Linux questions. The chance it gives to each label, with the best cut, brought 48.
 
-The comparison below was made with the first 702 training sentences, before everyday topics were added:
-
-| | typed | spoken | file |
-|---|---|---|---|
-| **Word pieces (used)** | 97.1% | 90.3% | 0.2 MB |
-| MobileBERT, trained the way SetFit does | 53.7% | 49.7% | 26 MB |
-| all-MiniLM-L6-v2, the same way | 98.9% | 92.0% | 23 MB |
-| bge-small-en-v1.5, the same way | 99.4% | 89.7% | 34 MB |
-
-With everyday topics added (about 780 sentences) it gets 94.3% of the typed and 86.9% of the spoken ones. It acts only when it is at least 70% sure, which it is for 81% and 73% of them; of those, 100% and 99.2% were right. When it is less sure, the request goes to the ordinary chat model.
+`app/src/test/resources/routes.tsv` holds 62 daily questions with where they belong. The phone test sends them through all three steps.
 
 ## Speech to text
 
@@ -89,4 +86,4 @@ GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Bui
 
 ## Licences
 
-llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 1.5B (Apache-2.0), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
+llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen3.5 2B (Apache-2.0), LFM2.5 350M by Liquid AI (LFM Open License 1.0), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).

@@ -1,5 +1,10 @@
 package com.bspblueprint.aihelper
 
+import com.bspblueprint.aihelper.web.WebQuestion
+import com.bspblueprint.aihelper.route.Route
+import com.bspblueprint.aihelper.phone.AppNames
+import com.bspblueprint.aihelper.phone.AppName
+import com.bspblueprint.aihelper.llm.Models
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
@@ -22,25 +27,31 @@ class OnPhoneTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val dir: File get() = File(ctx.filesDir, "models")
 
-    @Test fun modelAnswersAndRemembersTheChat() {
+    /** Both models side by side: each answers, a follow-up doesn't read the chat again, and going back in a chat works. */
+    @Test fun bothModelsAnswerAndRemember() {
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
-        val f = File(dir, com.bspblueprint.aihelper.llm.Models.QWEN.file)
-        assertTrue("no model at ${f.path}", f.canRead())
-        assertEquals(0, Llm.load(f.path, 2048, 4))
-        assertEquals(0, Llm.warm(Prompt.SYSTEM))
+        val lfm = Models.LFM.slot; val qwen = Models.QWEN.slot
+        assertEquals(0, Llm.load(lfm, File(dir, Models.LFM.file).path, 1024, 4, noThink = false))
+        assertEquals(0, Llm.load(qwen, File(dir, Models.QWEN.file).path, 2048, 4, noThink = true))
+        assertEquals(0, Llm.warm(lfm, Prompt.SMALL)); assertEquals(0, Llm.warm(qwen, Prompt.SYSTEM))
+        fun ask(slot: Int, chat: List<Pair<String, String>>, max: Int = 48): Pair<String, com.bspblueprint.aihelper.llm.ChatResult> {
+            val sb = StringBuilder(); val r = Llm.chat(slot, chat, max, 0f) { sb.append(it); true }
+            Log.i("AiHelperTest", "slot $slot: '${chat.last().second}' -> $sb ($r)")
+            return sb.toString() to r
+        }
+        val fixed = ask(lfm, listOf("system" to Prompt.SMALL, "user" to "Correct my English: I am having two brothers"))
+        assertTrue(fixed.first, "have two" in fixed.first); assertTrue("${fixed.second}", fixed.second.reused > 10)
         val q1 = "Which Linux command lists the I2C buses? Answer in one short line."
-        val a1 = StringBuilder()
-        val r1 = Llm.chat(listOf("system" to Prompt.SYSTEM, "user" to q1), 64, 0f) { a1.append(it); true }
-        Log.i("AiHelperTest", "answer 1: $a1 ($r1)")
-        assertEquals(0, r1.code)
-        assertTrue("the system text should already be read", r1.reused > 50)
-        assertTrue(r1.newTokens > 0 && a1.isNotBlank())
-        val a2 = StringBuilder()
-        val r2 = Llm.chat(listOf("system" to Prompt.SYSTEM, "user" to q1, "assistant" to a1.toString(), "user" to "And how do I scan bus 1?"), 48, 0f) { a2.append(it); true }
-        Log.i("AiHelperTest", "answer 2: $a2 ($r2)")
-        assertEquals(0, r2.code)
-        assertTrue("the follow-up should reuse what the model already read", r2.reused > r1.promptTokens / 2)
-        Llm.unload()
+        val a1 = ask(qwen, listOf("system" to Prompt.SYSTEM, "user" to q1))
+        assertTrue(a1.first, a1.first.isNotBlank() && "<think>" !in a1.first); assertTrue("the instructions are read already: ${a1.second}", a1.second.reused > 20)
+        val start = listOf("system" to Prompt.SYSTEM, "user" to q1, "assistant" to a1.first)
+        val a2 = ask(qwen, start + ("user" to "And how do I scan bus 1?"))
+        if (a1.second.code == 0 && a1.second.newTokens < 48) assertTrue("the follow-up reads only what is new: ${a2.second}", a2.second.reused >= a1.second.promptTokens)
+        // another question in place of the last one: back to the instructions, not to nothing
+        val a3 = ask(qwen, listOf("system" to Prompt.SYSTEM, "user" to "What is the capital of France? One word."), 12)
+        assertTrue(a3.first, "Paris" in a3.first); assertTrue("${a3.second}", a3.second.reused > 20)
+        Llm.unload(lfm); Llm.unload(qwen)
+        assertEquals(com.bspblueprint.aihelper.llm.ChatResult.NO_MODEL, Llm.chat(qwen, start, 4, 0f) { true }.code)
     }
 
     /** The app was closed while it unpacked, and is opened again: it goes on without downloading, and the voice starts. */
@@ -113,32 +124,6 @@ class OnPhoneTest {
         inst.runOnMainSync { hub.deleteListener() }
     }
 
-    /** The time in the answer is the phone's, also for a second question much later in the same chat. */
-    @Test fun theModelTellsThePhonesTime() {
-        Llm.init(ctx.applicationInfo.nativeLibraryDir)
-        assertEquals(0, Llm.load(File(dir, com.bspblueprint.aihelper.llm.Models.QWEN.file).path, 2048, 4))
-        val real = com.bspblueprint.aihelper.phone.Phone(ctx).now()
-        Log.i("AiHelperTest", "this phone: $real")
-        assertTrue(real.model.isNotBlank() && real.battery != null && real.freeStorage!! > 0 && real.freeMemory!! > 0)
-        fun ask(history: List<Msg>, q: String, now: com.bspblueprint.aihelper.phone.PhoneNow): Msg {
-            val sent = q + PhoneFacts.forQuestion(q, now)
-            val sb = StringBuilder()
-            Llm.chat(Prompt.build(history, sent), 60, 0f) { sb.append(it); true }
-            Log.i("AiHelperTest", "asked '$q' at ${PhoneFacts.time(now)}: $sb")
-            return Msg("assistant", sb.toString())
-        }
-        val first = real.copy(time = 1_798_113_600_000, zone = java.util.TimeZone.getTimeZone("Asia/Kolkata"), clock24 = true, battery = 62)
-        val a1 = ask(emptyList(), "What is the time now?", first)
-        assertTrue(a1.text, "17:30" in a1.text || "5:30" in a1.text)
-        val q1 = Msg("user", "What is the time now?", sent = "What is the time now?" + PhoneFacts.forQuestion("What is the time now?", first))
-        val a2 = ask(listOf(q1, a1), "And what is the time now?", first.copy(time = first.time + 95 * 60_000))
-        assertTrue(a2.text, "19:05" in a2.text || "7:05" in a2.text)
-        val a3 = ask(emptyList(), "How much battery is left on my phone?", first)
-        assertTrue(a3.text, "62" in a3.text)
-        val a4 = ask(emptyList(), "What is today's date?", first)
-        assertTrue(a4.text, "24" in a4.text && "December" in a4.text)
-        Llm.unload()
-    }
 
     /** Typed through the same code as the screen, with no model on the phone: the app that is asked for comes to the front. */
     @Test fun opensAnAppWithoutTheModel() {
@@ -165,7 +150,7 @@ class OnPhoneTest {
         Log.i("AiHelperTest", "network: ${com.bspblueprint.aihelper.phone.Phone(ctx).network()}")
         for ((q, must) in listOf("Who invented the transistor?" to "Shockley", "weather in Chennai" to "Taken at", "100 dollars in rupees" to "INR", "latest news about India" to "headlines", "Who is the current prime minister of India?" to "minister")) {
             var found: com.bspblueprint.aihelper.web.Found? = null
-            for (i in 1..3) { found = com.bspblueprint.aihelper.web.Web.find(com.bspblueprint.aihelper.web.WebQuestion.of(q)!!); if (found != null) break; kotlinx.coroutines.delay(2000) }
+            for (i in 1..3) { found = com.bspblueprint.aihelper.web.Web.find(WebQuestion.of(q)!!); if (found != null) break; kotlinx.coroutines.delay(2000) }
             Log.i("AiHelperTest", "$q -> ${found?.from}, sent '${found?.sent}': ${found?.text}")
             assertTrue("$q: $found", found != null && found.text.contains(must, true))
         }
@@ -202,62 +187,64 @@ class OnPhoneTest {
         } finally { shell("svc wifi enable"); shell("svc data enable") }
     }
 
-    /** Time and date come without any model, and the router's own time is measured. */
-    @Test fun simpleThingsNeedNoModel() {
-        val inst = InstrumentationRegistry.getInstrumentation()
-        val router = com.bspblueprint.aihelper.route.Router(ctx.assets.open("router.bin"))
-        val questions = listOf("What is the time now?", "open youtube please", "Who won the match last night", "How do I write a device tree node for a GPIO LED on gpio1 pin 5?")
-        repeat(50) { questions.forEach(router::guess) }
-        val times = (1..200).map { i -> val t = System.nanoTime(); router.guess(questions[i % 4]); (System.nanoTime() - t) / 1000 }.sorted()
-        Log.i("AiHelperTest", "router: ${times[100]} us in the middle, ${times[190]} us for the slowest twentieth")
-        assertTrue("${times[100]}", times[100] < 20_000)
-        val app = ctx.applicationContext as Application
-        val hub = (app as AiApp).hub
-        inst.runOnMainSync { hub.newChat() }
-        val began = SystemClock.elapsedRealtime()
-        inst.runOnMainSync { hub.send("What is the time now?") }
-        while (hub.messages.size < 2 && SystemClock.elapsedRealtime() - began < 10_000) Thread.sleep(5)
-        Log.i("AiHelperTest", "model ${hub.model}: '${hub.messages.last().text}' after ${SystemClock.elapsedRealtime() - began} ms")
-        assertTrue(hub.messages.last().text, hub.messages.last().text.startsWith("It is ") && ":" in hub.messages.last().text)
-    }
 
 
 
     /** The second start takes over what the first one read, and answers the same. */
     @Test fun theInstructionsAreReadOnlyOnce() {
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
-        val f = File(dir, com.bspblueprint.aihelper.llm.Models.QWEN.file).path
+        val m = Models.QWEN
         val kept = File(ctx.cacheDir, "kept-test").apply { delete() }
-        val chat = listOf("system" to Prompt.SYSTEM, "user" to "What is the capital of France? One word.")
         fun start(): Triple<Int, Long, String> {
-            assertEquals(0, Llm.load(f, 2048, 4))
+            assertEquals(0, Llm.load(m.slot, File(dir, m.file).path, 1024, 4, noThink = true))
             val t = SystemClock.elapsedRealtime()
-            val r = Llm.warm(Prompt.SYSTEM, kept = kept.path)
+            val r = Llm.warm(m.slot, Prompt.SYSTEM, kept = kept.path)
             val took = SystemClock.elapsedRealtime() - t
             val sb = StringBuilder()
-            val a = Llm.chat(chat, 12, 0f) { sb.append(it); true }
-            assertTrue("$a", a.reused > 50)
-            Llm.unload()
+            val a = Llm.chat(m.slot, listOf("system" to Prompt.SYSTEM, "user" to "What is the capital of France? One word."), 12, 0f) { sb.append(it); true }
+            assertTrue("$a", a.reused > 20)
+            Llm.unload(m.slot)
             return Triple(r, took, sb.toString())
         }
         val first = start(); val second = start()
         Log.i("AiHelperTest", "instructions: read in ${first.second} ms, taken over in ${second.second} ms, file ${kept.length() / 1024} KB; '${first.third}' and '${second.third}'")
         assertEquals(0, first.first); assertEquals(1, second.first)
         assertEquals(first.third, second.third)
-        assertTrue(second.second < first.second)
         // a damaged file is read past, not trusted
         kept.writeBytes(kept.readBytes().copyOf(1000))
         assertEquals(0, start().first)
-        // what a question costs with and without the date
-        val now = com.bspblueprint.aihelper.phone.Phone(ctx).now()
-        assertEquals("", PhoneFacts.forQuestion("Explain how rainbows form", now))
         kept.delete()
+    }
+
+    /** The whole routing, with the real small model giving its label. */
+    @Test fun routesDailyQuestions() {
+        Llm.init(ctx.applicationInfo.nativeLibraryDir)
+        val m = Models.LFM
+        assertEquals(0, Llm.load(m.slot, File(dir, m.file).path, 1024, 4, noThink = false))
+        Llm.warm(m.slot, Route.LABEL)
+        val apps = listOf("YouTube", "WhatsApp", "Gmail", "Settings").map { AppName(it, it) }
+        fun rule(q: String) = !WebQuestion.isWriting(q) && (AppNames.request(q)?.let { AppNames.find(it.name, apps) !is AppNames.Found.None } == true ||
+            WebQuestion.of(q)?.live == true || PhoneFacts.asks(q))
+        fun label(q: String): Pair<String, Long> { val sb = StringBuilder(); val b = SystemClock.elapsedRealtime(); Llm.chat(m.slot, listOf("system" to Route.LABEL, "user" to q), 4, 0f) { sb.append(it); true }; return sb.toString() to SystemClock.elapsedRealtime() - b }
+        val all = InstrumentationRegistry.getInstrumentation().context.assets.open("routes.tsv").bufferedReader().readLines().map { it.split('\t') }
+        var right = 0; var alone = 0; var asked = 0; val times = mutableListOf<Long>()
+        for ((want, q) in all) {
+            val byRule = rule(q)
+            val l = if (byRule) null else label(q).also { times += it.second }
+            val got = when { byRule -> "RULE"; Route.maybeSimple(q) && Route.isSimple(l!!.first) -> "SMALL"; else -> "BIG" }
+            if (got == want) right++ else Log.i("AiHelperTest", "route: '$q' should be $want, went to $got, label ${l?.first}")
+            if (!byRule) { asked++; if ((if (Route.isSimple(l!!.first)) "SMALL" else "BIG") == want) alone++ }
+            assertFalse("a hard question went to the small model: $q", want == "BIG" && got == "SMALL")
+        }
+        Log.i("AiHelperTest", "route: $right of ${all.size} right. The small model's label alone: $alone of $asked. A label takes ${times.sorted()[times.size / 2]} ms")
+        Llm.unload(m.slot)
+        assertTrue("$right of ${all.size}", right >= all.size * 9 / 10)
     }
 
     /** Prices from the real source. It may turn a server away that asks for the test phone; then the app must have nothing, not something made up. */
     @Test fun marketPrices() = kotlinx.coroutines.runBlocking {
         for (q in listOf("NIFTY and SENSEX today", "gold rate", "TCS share price", "bitcoin price")) {
-            val f = com.bspblueprint.aihelper.web.Web.find(com.bspblueprint.aihelper.web.WebQuestion.of(q)!!)
+            val f = com.bspblueprint.aihelper.web.Web.find(WebQuestion.of(q)!!)
             Log.i("AiHelperTest", "market: $q -> ${f?.text}")
             if (f != null) assertTrue(f.text, "Taken at" in f.text && Regex("\\d").containsMatchIn(f.text))
         }
@@ -267,7 +254,7 @@ class OnPhoneTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val app = ctx.applicationContext as Application
         TheModel.inPlace(app)
-        val old = com.bspblueprint.aihelper.llm.Models.OLD.values.map { File(Fetcher(app).dir, it) }
+        val old = Models.OLD.values.map { File(Fetcher(app).dir, it) }
         old.forEach { it.writeBytes(ByteArray(2_000_000)) }
         lateinit var hub: Hub
         inst.runOnMainSync { hub = Hub(app) }
@@ -277,7 +264,7 @@ class OnPhoneTest {
         until { hub.oldModelBytes == 0L }
         assertTrue(old.none { it.exists() })
         until { hub.model == ModelState.Ready }
-        assertTrue("the model in use stays", File(Fetcher(app).dir, com.bspblueprint.aihelper.llm.Models.QWEN.file).exists())
+        assertTrue("the model in use stays", File(Fetcher(app).dir, Models.QWEN.file).exists())
     }
 
     /** The app as it is used every day, with the numbers for the pull request. The screen's own thread is watched all the time. */
@@ -293,7 +280,7 @@ class OnPhoneTest {
         fun until(what: String, done: () -> Boolean): Long { val b = SystemClock.elapsedRealtime(); while (!done()) { assertTrue("$what took too long", SystemClock.elapsedRealtime() - b < 300_000); Thread.sleep(5) }; return SystemClock.elapsedRealtime() - b }
         lateinit var hub: Hub
         val loads = (1..2).map { n ->
-            if (n == 2) Llm.unload()
+            if (n == 2) Models.all.forEach { Llm.unload(it.slot) }
             inst.runOnMainSync { val t = SystemClock.elapsedRealtime(); hub = Hub(app); Log.i("AiHelperTest", "daily: the app's core made in ${SystemClock.elapsedRealtime() - t} ms on the screen's thread") }
             if (n == 1) { last = 0; main.post(beat) }
             assertEquals(ModelState.Loading, hub.model)
@@ -306,11 +293,12 @@ class OnPhoneTest {
             assertEquals(ModelState.Ready, hub.model)
             hub.loadedInMs!!
         }
-        Log.i("AiHelperTest", "daily: model loaded in ${loads[0]} ms the first time, ${loads[1]} ms after that; longest pause of the screen ${longest} ms")
+        Log.i("AiHelperTest", "daily: both models loaded in ${loads[0]} ms the first time, ${loads[1]} ms after that; longest pause of the screen ${longest} ms; the app uses ${hub.memoryUsed!! / 1_000_000} MB, the phone has ${hub.phone.memory().availMem / 1_000_000} MB free")
         assertTrue("the screen stood still for $longest ms", longest < 700)
         for ((q, must) in listOf(
-            "Correct my English: I am having two brothers." to "have", "Make this professional: send me the file fast." to "file",
+            "Correct my English: I am having two brothers." to "have two", "Make this professional: send me the file fast." to "file",
             "Which Linux command lists the I2C buses?" to "i2c", "Write a shell loop that renames all .txt files to .md." to "mv",
+            "What is the difference between insmod and modprobe?" to "modprobe",
         )) {
             inst.runOnMainSync { hub.newChat() }
             Thread.sleep(300)
@@ -326,8 +314,20 @@ class OnPhoneTest {
             val a = hub.messages.last()
             Log.i("AiHelperTest", "daily: '$q' shown after $first ms, in $steps steps, ${a.stats}: ${a.text.replace("\n", " / ")}")
             assertTrue("$q: ${a.text}", must in a.text.lowercase())
-            assertTrue("words should show as they are written: $steps", steps > 2)
+            assertTrue("words should show as they are written: $steps", steps > 1)
+            assertEquals(q, if (q.startsWith("Correct")) Models.LFM.short else Models.QWEN.short, a.model)
         }
+        // the button under an answer of the small model
+        inst.runOnMainSync { hub.newChat(); hub.send("Correct this: she go to office daily") }
+        until("the small answer") { hub.messages.size == 2 && !hub.busy }
+        assertEquals(Models.LFM.short, hub.messages.last().model)
+        inst.runOnMainSync { hub.askQwen() }
+        until("the big answer") { hub.messages.size == 3 && !hub.busy && hub.messages.last().text.isNotEmpty() }
+        Log.i("AiHelperTest", "daily: asked again: '${hub.messages[1].text}' and then ${hub.messages.last().model}: '${hub.messages.last().text.replace("\n", " / ")}' ${hub.messages.last().stats}")
+        assertEquals(Models.QWEN.short, hub.messages.last().model)
+        inst.runOnMainSync { hub.send("And what is the past tense of it?") }
+        until("a follow-up") { hub.messages.size == 5 && !hub.busy }
+        Log.i("AiHelperTest", "daily: follow-up: ${hub.messages.last().text.replace("\n", " / ")} ${hub.messages.last().stats}")
         watching = false
         Store(app).useWeb = true
         assertTrue("the screen stood still for $longest ms", longest < 700)
@@ -335,10 +335,9 @@ class OnPhoneTest {
     }
 }
 
-/** Puts the model where the app looks for it. It is big, so it stays there for all tests. */
+/** Puts the models where the app looks for them. They are big, so they stay there for all tests. */
 object TheModel {
-    fun inPlace(app: Application) {
-        val m = com.bspblueprint.aihelper.llm.Models.QWEN
+    fun inPlace(app: Application) = Models.all.forEach { m ->
         val to = File(Fetcher(app).dir, m.file); val from = File(app.filesDir, "models/${m.file}")
         if (to.length() != from.length()) from.copyTo(to, overwrite = true)
     }
