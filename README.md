@@ -16,12 +16,29 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
 - **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings can change the number.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
 - **Knows what the phone knows:** each question carries the phone's date and time, so the model doesn't make them up. Questions about the battery, storage, memory, internet connection, phone model, language or next alarm carry those too. All of it stays on the phone.
+- **Opens apps:** say or type "open YouTube". This doesn't use the model. If the name could mean several apps, or was only half understood, Thunai asks. The list of your apps stays on the phone.
+- **Looks up small things** when the phone is online, so that a small model can answer them too: "who is…", news, the weather in a town, and money rates. See "What is sent". It can be switched off in Settings, and without internet nothing changes.
 - **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; the words show while you speak, and it stops when you pause. Parakeet 110M (108 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
 - **Live voice chat:** tap the round button and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. Tap the circle to cut in.
 - **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
 
-Questions, notes and voice never leave the phone. The internet is used only to download models and new versions.
+Chats, notes and voice never leave the phone.
+
+## What is sent
+
+With "Look up small things online" on, and only for a question that `web/WebQuestion.kt` finds fit for it, these words are sent, over HTTPS and without an account or key:
+
+| Question | Goes to | What is sent |
+|---|---|---|
+| Facts ("who invented the transistor") | Wikipedia | the question's search words |
+| News, or facts that change | Google News (and Wikipedia) | the question's search words |
+| Weather | Open-Meteo | the town's name, then its position. Never the phone's own location. |
+| Money rates | Frankfurter | the two currencies, not the amount |
+
+The services also see the phone's internet address, as every website does. Never sent: earlier messages, notes, voice, anything longer than 160 characters or with line breaks, code, links, e-mail addresses or long numbers, and questions with "my", "this" or board work in them, unless they start with "search for". Each answer shows what was sent.
+
+Models, voices and updates come from Hugging Face and GitHub.
 
 ## Voices
 

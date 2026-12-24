@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only to download models and new versions of the app. Questions and notes never leave the phone. -->
+    <!-- To download models and new versions of the app, and to look up small things if that is on in Settings. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To know whether the phone is online. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,8 +11,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Lets the app see the phone's own text-to-speech, its backup voice. -->
+    <!-- Lets the app see the phone's own text-to-speech, its backup voice, and the apps it can open when asked. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>

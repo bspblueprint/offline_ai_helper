@@ -271,7 +271,7 @@ private fun Welcome(hub: Hub) {
         Text(when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("How can I help with your board today?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text("Runs on this phone. Nothing you type or say leaves it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(if (hub.store.useWeb) "The AI runs on this phone. When it looks up a small thing online, the answer shows what was sent." else "Runs on this phone. Nothing you type or say leaves it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(22.dp))
         listOf(
             "My I2C sensor doesn't show in i2cdetect. What should I check?",
@@ -310,6 +310,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?) {
         if (m.text.isEmpty() && writing) TypingDots()
         else Rich(m.text)
         if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (m.web.isNotEmpty()) Text("Looked up online: " + m.web, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (!writing && m.text.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
             SmallAction("Copy") { copy(context, m.text) }
             SmallAction("Share") { share(context, m.text) }
@@ -593,6 +594,13 @@ private fun SettingsPage(hub: Hub) {
         Section("Voice")
         VoiceSettings(hub)
 
+        Section("Internet")
+        var web by remember { mutableStateOf(hub.store.useWeb) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Look up small things online", Modifier.weight(1f)); Switch(checked = web, onCheckedChange = { web = it; hub.store.useWeb = it })
+        }
+        Text(WEB_ABOUT, style = MaterialTheme.typography.labelSmall)
+
         Section("Look")
         Choices(listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark"), hub.theme) { hub.chooseTheme(it) }
 
@@ -600,7 +608,7 @@ private fun SettingsPage(hub: Hub) {
         UpdateRow(hub, context)
 
         Section("About")
-        Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models and check for updates.", style = MaterialTheme.typography.bodySmall)
+        Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models, check for updates and look up small things, if that is on.", style = MaterialTheme.typography.bodySmall)
         Text("Made with: llama.cpp (MIT), KleidiAI (Apache-2.0, BSD-3-Clause), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
         var info by remember { mutableStateOf<String?>(null) }
         TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
@@ -608,6 +616,9 @@ private fun SettingsPage(hub: Hub) {
         Spacer(Modifier.height(24.dp))
     }
 }
+
+private const val WEB_ABOUT = "For questions like \"who is…\", news, weather and money rates. Only the search words of that question are sent: to Wikipedia, Google News, Open-Meteo (weather, the town's name) or Frankfurter (rates). " +
+    "Your chats, notes, voice, logs and location are not sent. As with any website, they see your internet address. Every answer shows what was sent. Without internet, or with this off, everything stays on the phone."
 
 /** Radio buttons side by side. One that doesn't fit, on a narrow screen or with large text, moves whole to the next line. */
 @OptIn(ExperimentalLayoutApi::class)

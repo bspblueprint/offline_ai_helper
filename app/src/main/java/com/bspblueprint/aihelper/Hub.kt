@@ -19,6 +19,9 @@ import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.notes.Hit
 import com.bspblueprint.aihelper.notes.NoteDoc
 import com.bspblueprint.aihelper.notes.Notes
+import com.bspblueprint.aihelper.phone.AppName
+import com.bspblueprint.aihelper.phone.AppNames
+import com.bspblueprint.aihelper.phone.Apps
 import com.bspblueprint.aihelper.phone.Phone
 import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.update.Updater
@@ -37,6 +40,9 @@ import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.VoicePack
 import com.bspblueprint.aihelper.voice.Voices
 import com.bspblueprint.aihelper.voice.sentences
+import com.bspblueprint.aihelper.web.Lookup
+import com.bspblueprint.aihelper.web.Web
+import com.bspblueprint.aihelper.web.WebQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +82,7 @@ class Hub(private val app: Application) {
     val fetcher = Fetcher(app)
     val notes = Notes(app)
     val phone = Phone(app)
+    val apps = Apps(app)
     val chats = Chats(app.filesDir)
     private val scope = MainScope()
     private val main = Handler(Looper.getMainLooper())
@@ -235,9 +242,53 @@ class Hub(private val app: Application) {
 
     fun send(text: String, spoken: Boolean = false) {
         val q = text.trim()
-        if (q.isEmpty() || busy || model != ModelState.Ready) return
+        if (q.isEmpty() || busy) return
         stopSpeaking()
-        answerJob = scope.launch { if (spoken || store.speak) answerAloud(q) else answer(q) }
+        val aloud = spoken || store.speak
+        answerJob = scope.launch {
+            if (act(q, aloud)) return@launch
+            if (model != ModelState.Ready || busy) return@launch
+            if (aloud) answerAloud(q) else answer(q)
+        }
+    }
+
+    // ---------- things done without the model ----------
+
+    /** The apps that were asked about: "Which one, Maps or Google Maps?" */
+    private var whichApp: List<AppName>? = null
+
+    /** Does what [q] asks for, if the app can do that itself. False when it is a question for the model. */
+    private suspend fun act(q: String, aloud: Boolean): Boolean {
+        val asked = whichApp; whichApp = null
+        val chosen = asked?.let { AppNames.answer(q, it) }
+        val request = AppNames.request(q)
+        if (chosen == null && request == null) return false
+        val found = chosen?.let { AppNames.Found.One(it) } ?: withContext(Dispatchers.IO) { AppNames.find(request!!.name, apps.all()) }
+        when (found) {
+            is AppNames.Found.One -> {
+                val opened = apps.open(found.app)
+                // the microphone doesn't work behind another app
+                if (opened && callOn) endCall()
+                reply(q, if (opened) "Opening ${found.app.label}." else "Android didn't let me open ${found.app.label}.", aloud)
+            }
+            is AppNames.Found.Ask -> {
+                whichApp = found.apps
+                val names = found.apps.map { it.label }
+                reply(q, if (names.size == 1) "Do you mean ${names[0]}? Say yes to open it." else "Which one: ${names.dropLast(1).joinToString(", ")} or ${names.last()}?", aloud)
+            }
+            AppNames.Found.None -> if (request?.sure == true) reply(q, "I can't find an app called ${request.name} on this phone.", aloud) else return false
+        }
+        return true
+    }
+
+    /** Puts an answer that didn't need the model in the chat, and says it. In a live chat it waits until it has been said. */
+    private suspend fun reply(q: String, text: String, aloud: Boolean) {
+        messages += Msg("user", q); messages += Msg("assistant", text)
+        val saved = messages.toList()
+        withContext(NonCancellable + Dispatchers.IO) { chats.save(chatId, saved); store.currentChat = chatId }
+        if (!aloud) return
+        speakJob = scope.launch { sayAloud(speaker.sentences(text)) }
+        if (callOn) { callReply = text; callPhase = CallPhase.Speaking; speakJob?.join() }
     }
 
     /** Asks the model and says the answer while it is being written, starting with its first words. */
@@ -265,7 +316,17 @@ class Hub(private val app: Application) {
             val hits = if (inCall) found.take(1) else found
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
             val added = PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() }) + if (inCall) Prompt.SPOKEN else ""
-            val withNotes = Prompt.withNotes(q, hits) + added
+            // small things that a small model can't know are looked up, when the phone is online; the notes come first
+            val lookup = if (store.useWeb && hits.isEmpty()) WebQuestion.of(q) else null
+            val online = lookup != null && withContext(Dispatchers.IO) { phone.network() } != null
+            val web = if (online && lookup != Lookup.WhichPlace) Web.find(lookup!!, brief = inCall) else null
+            web?.let { reply.web = it.from.joinToString(", ") + ". Sent: \u201c${it.sent}\u201d" }
+            val said = web?.direct ?: if (online && lookup == Lookup.WhichPlace) "Which town do you want the weather for? Ask it like this: weather in Chennai." else null
+            if (said != null) {
+                onPiece?.invoke(said); reply.text = said
+                return said to true
+            }
+            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + added
             user.sent = withNotes
             if (hits.isNotEmpty()) { reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()
@@ -338,6 +399,7 @@ class Hub(private val app: Application) {
         if (clean.isEmpty()) { delay(100); return }
         callHeard = clean; callReply = ""
         callPhase = CallPhase.Thinking
+        if (act(clean, aloud = true)) return
         val sb = StringBuilder()
         answerAloud(
             clean, inCall = true,

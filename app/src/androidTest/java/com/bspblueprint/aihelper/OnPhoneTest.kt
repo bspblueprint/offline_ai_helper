@@ -139,4 +139,61 @@ class OnPhoneTest {
         assertTrue(a4.text, "24" in a4.text && "December" in a4.text)
         Llm.unload()
     }
+
+    /** Typed through the same code as the screen, with no model on the phone: the app that is asked for comes to the front. */
+    @Test fun opensAnAppWithoutTheModel() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = ctx.applicationContext as Application
+        // Android lets an app open another one only while it is on the screen itself
+        inst.startActivitySync(android.content.Intent(app, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        val hub = (app as AiApp).hub
+        val names = hub.apps.all()
+        Log.i("AiHelperTest", "apps: ${names.joinToString { it.label }}")
+        assertTrue(names.any { it.label == "Settings" })
+        assertTrue("Thunai doesn't list itself", names.none { it.id == app.packageName })
+        fun front() = inst.uiAutomation.executeShellCommand("dumpsys activity activities").let { fd -> android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().readText() }.lines().firstOrNull { "mResumedActivity" in it }.orEmpty()
+        val began = SystemClock.elapsedRealtime()
+        inst.runOnMainSync { hub.newChat(); hub.send("Please open settings") }
+        while (SystemClock.elapsedRealtime() - began < 15_000 && "settings" !in front().lowercase()) Thread.sleep(100)
+        Log.i("AiHelperTest", "after ${SystemClock.elapsedRealtime() - began} ms at the front: ${front().trim()}; ${hub.messages.last().text}")
+        assertTrue(front(), "com.android.settings" in front())
+        assertEquals("Opening Settings.", hub.messages.last().text)
+    }
+
+    /** The real services, from the test phone. */
+    @Test fun looksThingsUpOnline() = kotlinx.coroutines.runBlocking {
+        Log.i("AiHelperTest", "network: ${com.bspblueprint.aihelper.phone.Phone(ctx).network()}")
+        for ((q, must) in listOf("Who invented the transistor?" to "Shockley", "weather in Chennai" to "Chennai", "100 dollars in rupees" to "INR", "latest news about India" to "headlines", "Who is the current prime minister of India?" to "minister")) {
+            var found: com.bspblueprint.aihelper.web.Found? = null
+            for (i in 1..3) { found = com.bspblueprint.aihelper.web.Web.find(com.bspblueprint.aihelper.web.WebQuestion.of(q)!!); if (found != null) break; kotlinx.coroutines.delay(2000) }
+            Log.i("AiHelperTest", "$q -> ${found?.from}, sent '${found?.sent}': ${found?.text}")
+            assertTrue("$q: $found", found != null && found.text.contains(must, true))
+        }
+    }
+
+    /** With the internet off, a question like that goes to the model at once, and says that nothing was looked up. */
+    @Test fun worksWithTheInternetOff() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        fun shell(c: String) = inst.uiAutomation.executeShellCommand(c).close()
+        val app = ctx.applicationContext as Application
+        val c = com.bspblueprint.aihelper.llm.Models.QWEN_05B
+        Store(app).apply { model = c.id; speak = false; currentChat = null }
+        val file = File(Fetcher(app).dir, c.file)
+        if (!file.exists()) File(dir, c.file).copyTo(file)
+        shell("svc wifi disable"); shell("svc data disable")
+        try {
+            lateinit var hub: Hub
+            inst.runOnMainSync { hub = Hub(app) }
+            val began = SystemClock.elapsedRealtime()
+            while ((hub.model != ModelState.Ready || hub.phone.network() != null) && SystemClock.elapsedRealtime() - began < 120_000) Thread.sleep(100)
+            assertEquals(null, hub.phone.network())
+            inst.runOnMainSync { hub.newChat(); hub.send("What is the capital of France?") }
+            Thread.sleep(300)
+            while (hub.busy && SystemClock.elapsedRealtime() - began < 240_000) Thread.sleep(50)
+            Log.i("AiHelperTest", "offline: ${hub.messages.last().text}")
+            assertTrue(hub.messages.last().text, "Paris" in hub.messages.last().text)
+            assertEquals("", hub.messages.last().web)
+            inst.runOnMainSync { hub.deleteModel(c) }
+        } finally { shell("svc wifi enable"); shell("svc data enable") }
+    }
 }
