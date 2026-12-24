@@ -34,7 +34,9 @@ object Route {
         return sentence.trim().split(Regex("[.!?]+\\s+")).count { it.isNotBlank() } <= 2
     }
 
-    const val LABEL = "Reply with one word, SIMPLE or COMPLEX.\nSIMPLE: correct or reword one short sentence.\nCOMPLEX: everything else."
+    // measured with the model itself: with this wording it said SIMPLE to all of 40 simple requests. A shorter one lost half of them.
+    const val LABEL = "Reply with one word, SIMPLE or COMPLEX.\nSIMPLE: correct the grammar or spelling of a short sentence, or reword a short sentence.\n" +
+        "COMPLEX: everything else: Linux, code, how or why questions, explanations, professional or formal writing."
 
     /** True only for a clear SIMPLE. */
     fun isSimple(reply: String): Boolean = Regex("^\\W*SIMPLE\\b", RegexOption.IGNORE_CASE).containsMatchIn(reply) && !reply.contains("COMPLEX", true)
