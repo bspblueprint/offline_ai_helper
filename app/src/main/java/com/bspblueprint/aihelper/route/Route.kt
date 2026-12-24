@@ -9,29 +9,45 @@ package com.bspblueprint.aihelper.route
 object Route {
     private fun r(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
-    private val asksToFix = r(
-        "\\b(?:correct|correction|fix|grammar|grammer|spelling|punctuation|tense|re-?word|re-?phrase|re-?write|paraphrase|shorten|shorter|simpler|say (?:this|it)|another (?:way|word)|other word|" +
-            "is (?:this|it|the sentence)(?: sentence)? (?:right|correct|ok|okay)|right or wrong|mistakes? in|proof-?read)\\b|^is .{2,60} (?:right|correct)$",
-    )
-    private val needsMore = r(
-        "\\b(?:professional(?:ly)?|formal(?:ly)?|business|corporate|official|polite(?:ly)?|e-?mails?|mail|letter|reply|message to|manager|boss|client|customer|linkedin|resume|report|status update|statement|" +
-            "explain|explanation|why|how|teach|rules?|difference|examples?|lesson|practice|exercise|reasons?|" +
-            "code|script|function|program|command|error|bug|kernel|driver|linux|makefile|python|java|bash|shell|regex|paragraph|essay|article|story|translate|in tamil|in hindi)\\b",
-    )
+    /** The only words that a request to correct or reword may consist of. "Fix the boot problem" and "which tense is it" have others. */
+    private val asking = (
+        "please pls kindly just once can could will you hi hello correct correction fix check proofread reword rephrase rewrite paraphrase shorten make say " +
+            "is are this it that the a an my me for in of to or and any one with if there same following below given short small shorter simpler simple clearer better nicer another other " +
+            "right wrong ok okay correctly properly sentence line grammar grammer grammatically spelling spellings punctuation tense english mistake mistakes error errors way word words"
+        ).split(' ').toSet()
+    private val fixes = r("\\b(?:correct|correction|fix|check|proofread|reword|rephrase|rewrite|paraphrase|shorten|shorter|simpler|clearer|better|nicer|say|spelling|grammar|grammer|tense|right|wrong|ok|okay|mistakes?)\\b")
+    /** What is to be corrected must be named, when nothing sets the sentence apart. "Fix the ..." and "correct me if ..." don't. */
+    private val names = r("\\b(?:this|sentence|grammar|grammer|english|spelling|(?:way|words?) to say)\\b")
+    private val thisOne = r("\\b(?:this|(?:way|words?) to say)\\b")
+    private val aboutWords = r("\\b(?:sentence|grammar|grammer|grammatically|english|spelling|punctuation|tense)\\b")
+    private val isIt = r("^(?:please )?(?:is|are)\\b|\\b(?:right|wrong|ok|okay)\\b")
+    private val someone = r("\\b(?:i|we|you|he|she|they|my|our|your|his|her|their|me|us|him|them|myself)\\b")
+    private val code = Regex("[{}<>;=|\\\\\\[\\]`$]|\\b0x|\\w\\(|/\\w+/")
+    private val word = Regex("[A-Za-z0-9'’-]+")
 
-    /** Whether [question] can be a request to correct or reword one short sentence. What stands after a colon or in quotes is that sentence, and may be about anything. */
+    /**
+     * Whether [question] can be a request to correct or reword one short sentence: it begins with nothing but words that ask for that, and
+     * then comes an ordinary sentence. In doubt it isn't: the big model can do this too, the small one can do nothing else.
+     */
     fun maybeSimple(question: String): Boolean {
         val q = question.trim()
-        if (q.length > 220 || '\n' in q || "`" in q) return false
-        val colon = q.indexOf(':').takeIf { it in 3..60 } ?: q.indexOf(',').takeIf { it in 3..40 && asksToFix.containsMatchIn(q.take(it)) }
-        val quoted = Regex("[\"“”][^\"“”]{2,}[\"“”]").find(q)
-        val asking = when { colon != null -> q.take(colon); quoted != null -> q.removeRange(quoted.range); else -> q }
-        val sentence = when { colon != null -> q.substring(colon + 1); quoted != null -> quoted.value; else -> q }
-        if (!asksToFix.containsMatchIn(asking.trim().trimEnd('?', '.', ' ')) || needsMore.containsMatchIn(asking)) return false
-        // "make this shorter" is about something said before, which only the big model has read
-        if (sentence.trim().split(Regex("\\s+")).size < if (colon != null || quoted != null) 1 else 5) return false
+        if (q.length > 220 || '\n' in q) return false
+        val words = word.findAll(q).toList()
+        val run = words.takeWhile { it.value.lowercase() in asking }
+        if (run.isEmpty()) return false
+        // the request ends at the first mark after its words, or where other words begin
+        val mark = Regex("[:,?\"“]| [-–] ").find(q)?.range?.first?.takeIf { it > 2 && it <= run.last().range.last + 3 }
+        // other words before a colon ask for something else: "say this professionally: ..."
+        if (mark == null && q.indexOf(':') in 0..60) return false
+        val end = mark ?: (run.last().range.last + 1)
+        val request = q.take(end); val sentence = q.drop(end).trim(':', ',', '?', '"', '“', '”', ' ', '-', '–')
+        if (!fixes.containsMatchIn(request) || mark == null && !thisOne.containsMatchIn(request) || mark != null && q[mark] == ',' && !names.containsMatchIn(request)) return false
+        if (code.containsMatchIn(sentence)) return false
+        // "is this right: a mutex can sleep" may ask about the fact, not the words
+        if (isIt.containsMatchIn(request) && !aboutWords.containsMatchIn(request) && !someone.containsMatchIn(sentence)) return false
+        if (word.findAll(sentence).count() < 3) return false
         // more than two sentences are a text
-        return sentence.trim().split(Regex("[.!?]+\\s+")).count { it.isNotBlank() } <= 2
+        return sentence.split(Regex("[.!?]+\\s+")).count { it.isNotBlank() } <= 2
     }
 
     private fun ask(q: String) = "Request: $q\nReply SIMPLE or COMPLEX."
