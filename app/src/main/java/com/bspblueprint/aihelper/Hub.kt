@@ -124,7 +124,7 @@ class Hub(private val app: Application) {
     /** The model that is loaded, or being loaded: the picked one, or with Auto the one for everyday questions. */
     var choice by mutableStateOf(Models.byId(store.model)); private set
     private fun onPhone() = Models.all.filter(::isDownloaded)
-    private fun everyday() = Fit.everyday(Models.byId(store.model), onPhone())
+    private fun everyday() = Fit.everyday(Models.byId(store.model), onPhone(), autoThreads)
     private fun modelFile(c: ModelChoice = choice) = File(fetcher.dir, c.file)
 
 
@@ -220,9 +220,20 @@ class Hub(private val app: Application) {
         readAhead()
     }
 
+    /** The model reads its instructions once, not at every start: what it made of them is kept in a small file for each model. */
+    private fun warm(f: File) {
+        val dir = File(app.cacheDir, "read").apply { mkdirs() }
+        val name = "${f.name}-${f.length()}-${Prompt.SYSTEM.hashCode()}-${BuildConfig.VERSION_CODE}"
+        // those of older versions of the app don't fit any more
+        dir.listFiles()?.forEach { if (!it.name.contains("-${Prompt.SYSTEM.hashCode()}-${BuildConfig.VERSION_CODE}")) it.delete() }
+        val began = SystemClock.elapsedRealtime()
+        val r = Llm.warm(Prompt.SYSTEM, kept = File(dir, name).path)
+        Log.i("AiHelper", "instructions ${if (r == 1) "taken over" else "read ($r)"} in ${SystemClock.elapsedRealtime() - began} ms")
+    }
+
     private suspend fun load(f: File) {
         model = ModelState.Loading
-        val r = withContext(Dispatchers.Default) { Llm.load(f.path, CONTEXT, threads()).also { if (it == 0) Llm.warm(Prompt.SYSTEM) } }
+        val r = withContext(Dispatchers.Default) { Llm.load(f.path, CONTEXT, threads()).also { if (it == 0) warm(f) } }
         model = when (r) {
             0 -> ModelState.Ready
             1 -> ModelState.Problem("The model file couldn't be read. Delete it and download it again.")

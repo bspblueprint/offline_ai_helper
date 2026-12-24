@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <exception>
 #include <mutex>
 #include <string>
@@ -16,7 +17,6 @@
 #include <android/log.h>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "AiHelper", __VA_ARGS__)
 #else
-#include <cstdio>
 #define LOG(...) (fprintf(stderr, __VA_ARGS__), fputc('\n', stderr))
 #endif
 
@@ -211,8 +211,9 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv 
     return 0;
 }
 
-// Reads the system text ahead of time, so the first question only has to read the question. 0 when done.
-JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jint slot, jbyteArray jsystem) {
+// Reads the system text ahead of time, so the first question only has to read the question. What it has read is kept in the file
+// jkept, so that the next start takes it from there. 0 when done, 1 when it came from the file.
+JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jint slot, jbyteArray jsystem, jstring jkept) {
     std::lock_guard<std::mutex> hold(g_lock);
     g = &g_slots[slot];
     g_stop = false;
@@ -226,9 +227,28 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv 
     size_t keep = 0;
     while (keep < g->seen.size() && keep < tokens.size() && g->seen[keep] == tokens[keep]) keep++;
     if (keep == tokens.size()) return 0;
+    const std::string kept = jstr(env, jkept);
+    if (keep == 0 && !kept.empty()) {
+        std::vector<llama_token> had(tokens.size() + 1);
+        size_t n = 0;
+        try {
+            if (llama_state_seq_load_file(g->ctx, kept.c_str(), 0, had.data(), had.size(), &n) > 0 && n == tokens.size() && std::equal(tokens.begin(), tokens.end(), had.begin())) {
+                g->seen = tokens;
+                return 1;
+            }
+        } catch (const std::exception &e) { LOG("kept text not used: %s", e.what()); }
+        forget_chat();
+    }
     llama_memory_seq_rm(llama_get_memory(g->ctx), 0, (llama_pos) keep, -1);
     g->seen.resize(keep);
     if (!read_tokens(tokens, keep)) { forget_chat(); return -3; }
+    if (!kept.empty()) {
+        // written under another name first, so that a file cut short is never read
+        const std::string part = kept + ".part";
+        try {
+            if (llama_state_seq_save_file(g->ctx, part.c_str(), 0, tokens.data(), tokens.size()) > 0) std::rename(part.c_str(), kept.c_str());
+        } catch (const std::exception &e) { LOG("text not kept: %s", e.what()); }
+    }
     return 0;
 }
 

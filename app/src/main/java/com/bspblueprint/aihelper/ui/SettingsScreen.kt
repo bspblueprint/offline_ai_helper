@@ -202,7 +202,7 @@ private fun ModelsPage(hub: Hub) {
     Card {
         SwitchRow("Auto", hub.auto) { on -> if (!hub.busy) { if (on) hub.useAuto() else hub.use(hub.choice) } }
         Note("Thunai chooses the model for each question. A small one stays loaded and answers fast. For hard maths and reasoning a bigger one takes over, if it is on this phone, not too heavy for it, and enough memory is free. Pick a model yourself and it answers everything.")
-        if (hub.auto && have.none(Fit::isSmall)) Text("Download a small model too, such as Qwen2.5 1.5B, so that the app starts fast.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        if (hub.auto && have.none(Fit::isSmall)) Text("Download a small model too, so that the app starts fast. Best for this phone: ${Fit.quick(hub.autoThreads).name.removeSuffix(" Instruct")}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
     if (have.isNotEmpty()) { Heading("On this phone"); have.forEach { Card { ModelRow(hub, it) } } }
     if (more.isNotEmpty()) { Heading("Get more"); more.forEach { Card { ModelRow(hub, it) } } }
@@ -229,6 +229,7 @@ private fun ModelRow(hub: Hub, m: ModelChoice) {
     Text(m.name.removeSuffix(" Instruct"), fontWeight = FontWeight.Medium)
     if (active && have) Text(if (hub.model == ModelState.Loading) "Loading…" else if (hub.auto) "Loaded by Auto" else "In use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     Note(m.about)
+    if (m == Fit.quick(hub.autoThreads)) Text("Recommended for this phone", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     hub.fitNote(m)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     hub.downloadProblems[m.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     when {

@@ -86,6 +86,8 @@ class RouterTest {
         assertEquals("nothing else there", Models.PHI_4_MINI, Fit.everyday(Models.QWEN_15B, listOf(Models.PHI_4_MINI)))
         assertEquals(Models.QWEN_05B, Fit.everyday(Models.PHI_4_MINI, listOf(Models.PHI_4_MINI, Models.LLAMA_3B, Models.QWEN_05B)))
         assertNull(Fit.everyday(Models.QWEN_15B, emptyList()))
+        assertEquals("the quicker one with 2 fast cores", Models.LLAMA_1B, Fit.everyday(Models.PHI_4_MINI, all, fastCores = 2))
+        assertEquals("but not over a small one that was picked", Models.QWEN_15B, Fit.everyday(Models.QWEN_15B, all, fastCores = 2))
     }
 
     @Test fun autoLeavesOutAModelThatIsTooHeavy() {

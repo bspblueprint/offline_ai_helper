@@ -17,7 +17,7 @@ data class PhoneNow(
 
 /**
  * Puts what the phone knows next to a question, because the model itself has no clock and would make a time up.
- * The date and time go with every question; the rest only when the question is about it, since every word costs reading time.
+ * Each fact goes only with a question that can need it, because every extra word costs a slow phone reading time before each answer.
  */
 object PhoneFacts {
     enum class About(words: String) {
@@ -74,10 +74,16 @@ object PhoneFacts {
         }
     }
 
-    /** The lines that go after a question, as the model reads them. */
+    private val needsTime = Regex(
+        "\\b(?:times?|clock|dates?|days?|today|tonight|tomorrow|yesterday|now|currently|current|latest|recent|weeks?|weekend|months?|years?|hours?|minutes?|morning|afternoon|evening|night|when|old|age|ago|since|until|till|born|" +
+            "birthday|anniversary|deadline|schedule|calendar|plan|next|last|season|festival|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b", RegexOption.IGNORE_CASE,
+    )
+
+    /** The lines that go after a question, as the model reads them. Empty when the question needs nothing from the phone. */
     fun forQuestion(question: String, now: PhoneNow): String {
-        val more = about(question).joinToString("") { " " + say(now, it) }
-        return "\n\n(From my phone, right now: it is ${time(now)} on ${date(now)}, ${zone(now)}.$more)"
+        val more = about(question).map { say(now, it) }
+        val all = listOfNotNull(if (needsTime.containsMatchIn(question)) "it is ${time(now)} on ${date(now)}, ${zone(now)}." else null) + more
+        return if (all.isEmpty()) "" else "\n\n(From my phone, right now: ${all.joinToString(" ")})"
     }
 
     private fun gb(bytes: Long) = String.format(Locale.ENGLISH, "%.1f GB", bytes / 1e9)

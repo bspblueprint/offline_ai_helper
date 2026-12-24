@@ -32,7 +32,7 @@ object Llm {
 
     private external fun nativeInit(libDir: String)
     private external fun nativeLoad(slot: Int, path: String, nCtx: Int, nThreads: Int): Int
-    private external fun nativeWarm(slot: Int, system: ByteArray): Int
+    private external fun nativeWarm(slot: Int, system: ByteArray, kept: String): Int
     private external fun nativeStop()
     private external fun nativeCancelLoad()
     private external fun nativeUnload(slot: Int)
@@ -54,8 +54,8 @@ object Llm {
         return r
     }
 
-    /** Reads the system text ahead of the first question. Slow: run it off the main thread. */
-    fun warm(system: String, slot: Int = EVERYDAY): Int = nativeWarm(slot, system.toByteArray(Charsets.UTF_8))
+    /** Reads the system text ahead of the first question, or takes over what was kept in [kept] when it was read before (1 then). Slow: run it off the main thread. */
+    fun warm(system: String, slot: Int = EVERYDAY, kept: String = ""): Int = nativeWarm(slot, system.toByteArray(Charsets.UTF_8), kept)
 
     fun unload(slot: Int = EVERYDAY) { nativeUnload(slot); paths.set(slot, null) }
     fun stop() = nativeStop()

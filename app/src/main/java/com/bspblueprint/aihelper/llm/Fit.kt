@@ -24,14 +24,19 @@ object Fit {
      * The model that Auto keeps loaded for everyday questions: [picked], if it is a small one, or else the best small one on the phone. A big one
      * only when there is nothing else, because it takes long to load. Null when there is none at all.
      */
-    fun everyday(picked: ModelChoice, onPhone: List<ModelChoice>): ModelChoice? {
+    fun everyday(picked: ModelChoice, onPhone: List<ModelChoice>, fastCores: Int = 4): ModelChoice? {
         val small = onPhone.filter(::isSmall)
-        return picked.takeIf { it in small } ?: SMALL.firstOrNull { it in small } ?: onPhone.minByOrNull { it.bytes }
+        return picked.takeIf { it in small } ?: small(fastCores).firstOrNull { it in small } ?: onPhone.minByOrNull { it.bytes }
     }
 
     fun isSmall(m: ModelChoice) = m.bytes < 1_500_000_000
 
-    private val SMALL = listOf(Models.QWEN_15B, Models.LLAMA_1B, Models.CODER_15B, Models.QWEN_05B)
+    /** On a phone with few fast cores the 1B comes first: it is a good quarter smaller, and so quicker, than the 1.5B. */
+    private fun small(fastCores: Int) =
+        if (fastCores <= 2) listOf(Models.LLAMA_1B, Models.QWEN_15B, Models.CODER_15B, Models.QWEN_05B) else listOf(Models.QWEN_15B, Models.LLAMA_1B, Models.CODER_15B, Models.QWEN_05B)
+
+    /** The model to get for quick answers on this phone. */
+    fun quick(fastCores: Int): ModelChoice = small(fastCores).first()
 
     /**
      * The model for a hard question, or null when the everyday one should answer it: the strongest that is on the phone, clearly bigger than

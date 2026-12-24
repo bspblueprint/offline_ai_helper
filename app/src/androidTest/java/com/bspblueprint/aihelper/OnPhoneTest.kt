@@ -276,4 +276,35 @@ class OnPhoneTest {
         inst.runOnMainSync { hub.deleteModel(small) }
         assertEquals(ModelState.Missing, hub.model)
     }
+
+    /** The second start takes over what the first one read, and answers the same. */
+    @Test fun theInstructionsAreReadOnlyOnce() {
+        Llm.init(ctx.applicationInfo.nativeLibraryDir)
+        val f = File(dir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").path
+        val kept = File(ctx.cacheDir, "kept-test").apply { delete() }
+        val chat = listOf("system" to Prompt.SYSTEM, "user" to "What is the capital of France? One word.")
+        fun start(): Triple<Int, Long, String> {
+            assertEquals(0, Llm.load(f, 2048, 4))
+            val t = SystemClock.elapsedRealtime()
+            val r = Llm.warm(Prompt.SYSTEM, kept = kept.path)
+            val took = SystemClock.elapsedRealtime() - t
+            val sb = StringBuilder()
+            val a = Llm.chat(chat, 12, 0f) { sb.append(it); true }
+            assertTrue("$a", a.reused > 50)
+            Llm.unload()
+            return Triple(r, took, sb.toString())
+        }
+        val first = start(); val second = start()
+        Log.i("AiHelperTest", "instructions: read in ${first.second} ms, taken over in ${second.second} ms, file ${kept.length() / 1024} KB; '${first.third}' and '${second.third}'")
+        assertEquals(0, first.first); assertEquals(1, second.first)
+        assertEquals(first.third, second.third)
+        assertTrue(second.second < first.second)
+        // a damaged file is read past, not trusted
+        kept.writeBytes(kept.readBytes().copyOf(1000))
+        assertEquals(0, start().first)
+        // what a question costs with and without the date
+        val now = com.bspblueprint.aihelper.phone.Phone(ctx).now()
+        assertEquals("", PhoneFacts.forQuestion("Explain how rainbows form", now))
+        kept.delete()
+    }
 }
