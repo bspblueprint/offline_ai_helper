@@ -16,9 +16,9 @@ class VoiceChoice(val id: String, val name: String, val about: String, val engin
 object Voices {
     private const val FROM = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
 
-    private fun piper(id: String, name: String, about: String, file: String, bytes: Long, readTo: Long, model: Long, card: Long) = VoiceChoice(
+    private fun piper(id: String, name: String, about: String, file: String, bytes: Long, readTo: Long, model: Long, card: Long, tokens: Long = 940L) = VoiceChoice(
         id, name, about, Engine.Piper,
-        VoicePack("piper-$id", "Voice ($name)", "$FROM/vits-piper-$file.tar.bz2", bytes, readTo, mapOf("$file.onnx" to model, "tokens.txt" to 940L, "MODEL_CARD" to card)),
+        VoicePack("piper-$id", "Voice ($name)", "$FROM/vits-piper-$file.tar.bz2", bytes, readTo, mapOf("$file.onnx" to model, "tokens.txt" to tokens, "MODEL_CARD" to card)),
     )
 
     val CORI = piper("cori", "Cori", "UK, woman", "en_GB-cori-medium", 67_257_412, 67_257_412, 63_531_507, 474)
@@ -34,11 +34,20 @@ object Voices {
         piper("john", "John", "US, man", "en_US-john-medium", 67_249_181, 60_235_776, 63_152_970, 498),
         piper("bryce", "Bryce", "US, man", "en_US-bryce-medium", 67_278_133, 67_278_133, 63_152_970, 405),
     )
+    /**
+     * Lighter voices with a plainer sound (16 kHz instead of 22): about a quarter less work. Kathleen's recordings are CC0, Danny's come from
+     * the Mimic 3 voices (CC-BY-SA 4.0). Both were trained on from the Ryan voice, whose recordings are for non-commercial use, so take
+     * them out before selling the app.
+     */
+    val fast = listOf(
+        piper("kathleen", "Kathleen", "US, woman. Lighter.", "en_US-kathleen-low", 67_118_360, 67_118_360, 63_052_430, 281, tokens = 763),
+        piper("danny", "Danny", "US, man. Lighter.", "en_US-danny-low", 67_107_780, 67_107_780, 63_052_430, 275, tokens = 763),
+    )
     val kokoro = listOf(
         kokoro("heart", "Heart", "US, woman", 3), kokoro("emma", "Emma", "UK, woman", 21), kokoro("michael", "Michael", "US, man", 16),
         kokoro("george", "George", "UK, man", 26), kokoro("nicole", "Nicole", "US, woman, soft", 6),
     )
-    val all = piper + PHONE + kokoro
+    val all = piper + fast + PHONE + kokoro
 
     /** To change the voice that new installs start with, change this line. */
     val DEFAULT = CORI

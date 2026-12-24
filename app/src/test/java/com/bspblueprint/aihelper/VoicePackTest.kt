@@ -87,4 +87,9 @@ class VoicePackTest {
         val e = assertThrows(java.io.IOException::class.java) { pack.unpack(archive, dir) }
         assertFalse(e is DamagedPack)
     }
+
+    @Test fun everyVoiceHasASample() {
+        val dir = listOf(File("src/main/assets/samples"), File("app/src/main/assets/samples")).first { it.isDirectory }
+        com.bspblueprint.aihelper.voice.Voices.all.filter { it.pack != null }.forEach { assertTrue(it.id, File(dir, "${it.id}.ogg").length() in 5_000..40_000) }
+    }
 }

@@ -226,4 +226,40 @@ class VoiceOnPhoneTest {
         assertTrue(part, part.isNotEmpty() && "arguments" !in part.lowercase())
         l.release()
     }
+
+    /** The two lighter voices say every word, with less work than the main one. */
+    @Test fun theLighterVoicesAreClearAndNeedLessWork() = runBlocking {
+        val said = "Check the kernel log first, then measure the clock and the voltage of the sensor. Finally restart the board."
+        val listener = Listener(File(dir, "parakeet"), 2, app.assets)
+        val loads = (listOf(Voices.CORI) + Voices.fast).map { v ->
+            val s = SherpaSpeaker.make(app, v, files(v))
+            s.synth("Hello.")
+            val runs = (1..5).map {
+                val began = SystemClock.elapsedRealtime()
+                val (samples, rate) = s.synth(said)
+                ((SystemClock.elapsedRealtime() - began).toDouble() / (samples.size * 1000L / rate)) to to16k(samples, rate)
+            }
+            SherpaSpeaker.release(s)
+            val load = runs.map { it.first }.sorted()[2]
+            val heard = listener.transcribe(runs[0].second)
+            log("${v.name}: %.3f s of work for 1 s of speech; heard: $heard".format(load))
+            if (v != Voices.CORI) assertTrue("${v.name}: $heard", listOf("check", "log", "clock", "board").count { it in heard.lowercase() } >= 3)
+            load
+        }
+        listener.release()
+        assertTrue("work: $loads", loads.drop(1).all { it < loads[0] })
+    }
+
+    @Test fun samplesPlay() {
+        lateinit var hub: Hub
+        inst.runOnMainSync { hub = Hub(app) }
+        Voices.all.filter { it.pack != null }.forEach { v ->
+            inst.runOnMainSync { hub.sample(v) }
+            assertEquals(v.id, hub.sampling)
+        }
+        inst.runOnMainSync { hub.sample(Voices.fast[0]) }
+        waitFor("the sample ends by itself", 15) { hub.sampling == null }
+        inst.runOnMainSync { hub.sample(Voices.CORI); hub.sample(Voices.CORI) }
+        assertEquals("a second tap stops it", null, hub.sampling)
+    }
 }

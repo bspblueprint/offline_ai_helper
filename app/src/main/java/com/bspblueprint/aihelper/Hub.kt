@@ -1,6 +1,8 @@
 package com.bspblueprint.aihelper
 
 import android.app.Application
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -731,10 +733,39 @@ class Hub(private val app: Application) {
         speakJob = scope.launch { speaker.let { sayAloud(it.sentences(text)) } }
     }
 
+    /** The voice whose sample is being played, by its id. */
+    var sampling by mutableStateOf<String?>(null); private set
+    private var player: MediaPlayer? = null
+
+    /** Plays how [v] sounds, from a short recording in the app, so it needs no download. Android's own voice speaks it itself. */
+    fun sample(v: VoiceChoice) {
+        val again = sampling == v.id
+        stopSpeaking()
+        if (again) return
+        if (v.engine == Engine.Phone) {
+            sampling = v.id
+            speakJob = scope.launch {
+                try { phoneSpeaker.sayStream(phoneSpeaker.sentences(SAMPLE)) } catch (e: VoiceFailed) { speakerNote = NO_PHONE_VOICE } finally { if (sampling == v.id) sampling = null }
+            }
+            return
+        }
+        player = try {
+            MediaPlayer().apply {
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                app.assets.openFd("samples/${v.id}.ogg").use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                setOnCompletionListener { endSample() }
+                prepare(); start()
+                sampling = v.id
+            }
+        } catch (e: IOException) { Log.w("AiHelper", "sample ${v.id}", e); null }
+    }
+
+    private fun endSample() { player?.release(); player = null; sampling = null }
+
     /** How hard the voice had to work for the last thing it said: seconds of work for a second of speech. */
     fun speakerLoad(): Float? = sherpa?.last?.load
 
-    private fun quiet() { sherpa?.stop(); phoneSpeaker.stop() }
+    private fun quiet() { sherpa?.stop(); phoneSpeaker.stop(); endSample() }
 
     fun stopSpeaking() { quiet(); speakJob?.cancel(); speaking = false }
 
@@ -788,6 +819,7 @@ class Hub(private val app: Application) {
         const val TEMPERATURE = 0.3f
         /** Space left free on the phone when the voice is unpacked. */
         private const val SPARE_SPACE = 50_000_000L
+        private const val SAMPLE = "Hello. Check the kernel log first, then measure the clock."
         private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one in the phone's settings under text-to-speech, or get one of the voices here."
     }
 }

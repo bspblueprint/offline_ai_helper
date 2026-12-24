@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -21,9 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.aihelper.Hub
+import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.voice.VoiceChoice
 import com.bspblueprint.aihelper.voice.VoiceFiles
@@ -45,8 +50,14 @@ internal fun VoicePage(hub: Hub) {
         SwitchRow("Read every answer aloud", speak) { speak = it; hub.store.speak = it }
         Note("Answers to spoken questions are always read aloud. English only for now.")
     }
-    Heading("Choose a voice")
-    Card { Voices.piper.forEach { VoiceRow(hub, it) }; VoiceRow(hub, Voices.PHONE) }
+    Heading("Fuller sound")
+    Card { Voices.piper.forEach { VoiceRow(hub, it) } }
+    Heading("Faster, plainer sound")
+    Card {
+        Voices.fast.forEach { VoiceRow(hub, it) }
+        VoiceRow(hub, Voices.PHONE)
+    }
+    Note("Tap the triangle to hear a voice before you get it.")
     var more by remember { mutableStateOf(Voices.kokoro.any { it.id == hub.speakerChoice.id }) }
     TextButton(onClick = { more = !more }) { Text(if (more) "Hide the Kokoro voices" else "More voices: Kokoro (slow)") }
     if (more) {
@@ -90,6 +101,10 @@ private fun VoiceRow(hub: Hub, v: VoiceChoice) {
     val picked = hub.speakerChoice.id == v.id
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
         ChoiceRow(v.name, v.about, picked, enabled = getting == null, onPick = { hub.pickVoice(v) }) {
+            val playing = hub.sampling == v.id
+            IconButton(onClick = { hub.sample(v) }) {
+                Icon(painterResource(if (playing) R.drawable.ic_stop else R.drawable.ic_play), contentDescription = if (playing) "Stop" else "Hear ${v.name}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            }
             when {
                 getting != null -> TextButton(onClick = { hub.cancelVoice(v) }) { Text("Cancel") }
                 !have -> OutlinedButton(onClick = { hub.getVoice(v) }) { Text("Get (${mb(v.pack!!.bytes)})") }
@@ -105,13 +120,13 @@ private fun VoiceRow(hub: Hub, v: VoiceChoice) {
 @Composable
 internal fun ChoiceRow(name: String, about: String, picked: Boolean, enabled: Boolean, onPick: () -> Unit, button: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val beside = maxWidth / LocalDensity.current.fontScale >= 270.dp
+        val beside = maxWidth / LocalDensity.current.fontScale >= 320.dp
         Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = picked, enabled = enabled || picked, onClick = onPick)
             Column(Modifier.weight(1f)) {
                 Text(name)
                 Text(about, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!beside) button()
+                if (!beside) Row(verticalAlignment = Alignment.CenterVertically) { button() }
             }
             if (beside) button()
         }

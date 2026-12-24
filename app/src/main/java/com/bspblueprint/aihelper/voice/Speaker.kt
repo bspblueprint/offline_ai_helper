@@ -82,6 +82,8 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
     private val words: Set<String> = if (choice.engine == Engine.Piper) emptySet() else
         File(dir, "lexicon-us-en.txt").useLines { lines -> lines.mapNotNull { it.substringBefore(' ').lowercase().takeIf(String::isNotEmpty) }.toHashSet() }
     private val rate = tts.sampleRate()
+    /** The sounds this voice knows. The lighter voices know fewer signs. */
+    private val signs: Set<String> = if (choice.engine == Engine.Piper) File(dir, "tokens.txt").readLines().map { it.substringBeforeLast(' ') }.toSet() else emptySet()
 
     private class Run { @Volatile var stopped = false; @Volatile var track: AudioTrack? = null }
     @Volatile private var run: Run? = null
@@ -94,7 +96,7 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
     /** The sound of one sentence. */
     private fun make(sentence: String): FloatArray {
         if (phonemes == null) return tts.generate(sentence, choice.speaker, 1f).samples
-        val sounds = phonemes.sentence(sentence)
+        val sounds = phonemes.sentence(sentence).map { if (it == 'g' && "g" !in signs) 'ɡ' else it }.filter { it.toString() in signs }.joinToString("")
         if (sounds.isEmpty()) return FloatArray(0)
         val made = tts.generateWithConfig(sentence, GenerationConfig(sid = choice.speaker, phonemeCodepoints = arrayOf(sounds.codePoints().toArray()))).samples
         if (made.isEmpty()) error("no sound for: $sentence")
