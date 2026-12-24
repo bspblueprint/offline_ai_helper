@@ -185,10 +185,12 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
             Thread({ runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }; work.run() }, "voice")
         }.asCoroutineDispatcher()
 
-        private var phonemes: Phonemes? = null
+        /** One word list at a time: each takes 5 MB of memory. */
+        private var phonemes: Pair<Boolean, Phonemes>? = null
 
         suspend fun make(context: Context, choice: VoiceChoice, dir: File, threads: Int = 2): SherpaSpeaker = withContext(voiceThread) {
-            val p = if (choice.engine == Engine.Piper) phonemes ?: Phonemes(Words(context.assets.open("words.bin"))).also { phonemes = it } else null
+            val p = if (choice.engine == Engine.Piper) phonemes?.takeIf { it.first == choice.american }?.second
+                ?: Phonemes(Words(context.assets.open(if (choice.american) "words-us.bin" else "words.bin")), choice.american).also { phonemes = choice.american to it } else null
             SherpaSpeaker(choice, dir, threads, p).also { if (!isActive) it.tts.release() } // another voice was picked meanwhile
         }
 

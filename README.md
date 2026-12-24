@@ -47,7 +47,7 @@ Models, voices and updates come from Hugging Face and GitHub.
 
 The six Piper voices were made from public domain recordings, as the MODEL_CARD in each download says. Kathleen (CC0 recordings) and Danny (CC-BY-SA 4.0) were trained on from the Ryan voice, whose recordings are for non-commercial use: take these two out before selling the app. Many other Piper voices don't allow every use, so check that card before adding one. To add a voice, add a line to `voice/Voices.kt`; to change the voice new installs start with, change `DEFAULT` there. A new voice also needs a sample, `app/src/main/assets/samples/<id>.ogg`.
 
-Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
+Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. Kathleen and Danny learned American sounds, so they have a list of their own, `words-us.bin`, made by the same script. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
 
 ## The router
 
