@@ -43,8 +43,8 @@ class Words(packed: InputStream) {
  * have is built from its parts (devices = device + s, bootloader = boot + loader), spelled out, or read by simple rules.
  * Kept free of Android so it can be tested on a computer.
  */
-class Phonemes(private val words: (String) -> String?) {
-    constructor(list: Words) : this(list::get)
+class Phonemes(private val american: Boolean = false, private val words: (String) -> String?) {
+    constructor(list: Words, american: Boolean = false) : this(american, list::get)
 
     private class Said(val sounds: String, val endsInR: Boolean, val pause: String = "")
 
@@ -70,8 +70,11 @@ class Phonemes(private val words: (String) -> String?) {
             }).append(w.pause)
             if (next != null) out.append(' ')
         }
-        return out.toString()
+        return if (american) fromBritish(out.toString()) else out.toString()
     }
+
+    /** The rules and the small words below are British. An American voice never learned these sounds, and says "lick" for "log" with them. */
+    private fun fromBritish(s: String) = s.replace("əʊ", "oʊ").replace("ɒ", "ɑː").replace("eə", "ɛɹ").replace("ɪə", "ɪɹ").replace(BRITISH_A, "æ")
 
     /** One written word as one or more spoken ones: its sounds, and whether it is written with an r at the end. */
     private fun parts(core: String): List<Pair<String, Boolean>> {
@@ -194,6 +197,7 @@ class Phonemes(private val words: (String) -> String?) {
             "the" to THE, "a" to "ɐ", "an" to "ɐn", "to" to "tə", "for" to "fə", "and" to "and", "of" to "ɒv", "on" to "ˌɒn", "i" to "aɪ",
             "i'm" to "aɪm", "i'll" to "aɪl", "i've" to "aɪv", "your" to "jɔː", "you're" to "jɔː", "or" to "ɔː",
         )
+        val BRITISH_A = Regex("a(?![ɪʊ])")
         val LETTERS = mapOf(
             'a' to "eɪ", 'b' to "biː", 'c' to "siː", 'd' to "diː", 'e' to "iː", 'f' to "ɛf", 'g' to "dʒiː", 'h' to "eɪtʃ", 'i' to "aɪ", 'j' to "dʒeɪ",
             'k' to "keɪ", 'l' to "ɛl", 'm' to "ɛm", 'n' to "ɛn", 'o' to "əʊ", 'p' to "piː", 'q' to "kjuː", 'r' to "ɑː", 's' to "ɛs", 't' to "tiː",

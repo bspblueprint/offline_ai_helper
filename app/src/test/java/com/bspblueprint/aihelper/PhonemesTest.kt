@@ -70,4 +70,16 @@ class PhonemesTest {
         Voices.piper.forEach { v -> assertTrue(v.model, v.pack!!.url.endsWith("vits-piper-${v.model.removeSuffix(".onnx")}.tar.bz2")) }
         assertEquals(Voices.DEFAULT, Voices.byId("gone"))
     }
+
+    /** Kathleen and Danny never learned the British o of "log": with it they say "lick". */
+    @Test fun americanVoicesGetAmericanSounds() {
+        val us = File("src/main/assets/words-us.bin")
+        GZIPInputStream(us.inputStream()).bufferedReader().forEachLine { l -> val s = l.substringAfter('\t'); assertTrue(l, s.all { it in known } && 'ɒ' !in s && "əʊ" !in s && 'g' !in s) }
+        val a = Phonemes(Words(us.inputStream()), american = true)
+        assertEquals("lˈɔːɡ", a.sentence("log"))
+        assertEquals("bˈoːɹd", a.sentence("board"))
+        val s = a.sentence("The U-Boot log of the devtmpfs zorgon is on COM4, or in nonvolatile memory near you.")
+        assertTrue(s, 'ɒ' !in s && "əʊ" !in s && Regex("a(?![ɪʊ])").find(s) == null)
+        assertTrue("lˈɒɡ" in p.sentence("log"))
+    }
 }
