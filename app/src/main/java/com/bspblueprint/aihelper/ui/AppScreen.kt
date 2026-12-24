@@ -95,7 +95,6 @@ import com.bspblueprint.aihelper.Msg
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.update.UpdateState
-import com.bspblueprint.aihelper.voice.VoiceFiles
 import java.text.DateFormat
 import java.util.Date
 
@@ -249,7 +248,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
             itemsIndexed(hub.messages, key = { i, _ -> "${hub.chatId}-$i" }) { i, m ->
                 Box(Modifier.animateItem()) {
                     if (m.role == "user") UserMessage(m)
-                    else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.voice == VoiceState.Ready) ({ hub.speak(m.text) }) else null)
+                    else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.speakingAs != null) ({ hub.speak(m.text) }) else null)
                 }
             }
         }
@@ -506,7 +505,7 @@ private fun ModelList(hub: Hub) {
     }
 }
 
-private fun mb(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${bytes / 1_000_000} MB"
+internal fun mb(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${bytes / 1_000_000} MB"
 
 // ---------------- past chats ----------------
 
@@ -581,30 +580,7 @@ private fun SettingsPage(hub: Hub) {
         GpuSettings(hub)
 
         Section("Voice")
-        Text("Speak your question and hear the answer, all offline. Whisper base.en turns speech into text, and Kokoro reads answers aloud. English only for now.", style = MaterialTheme.typography.bodyMedium)
-        when (val v = hub.voice) {
-            VoiceState.Off -> Button(onClick = { hub.enableVoice() }) { Text("Download voice (about ${VoiceFiles.WHISPER_MB + VoiceFiles.KOKORO_MB} MB)") }
-            is VoiceState.Downloading -> { Text("Downloading voice: ${v.percent}%" + if (v.paused) " (waiting for the network)" else ""); LinearProgressIndicator(progress = { v.percent / 100f }, modifier = Modifier.fillMaxWidth()) }
-            is VoiceState.Unpacking -> { Text("Unpacking the voice: ${v.percent}%. Keep the app open."); LinearProgressIndicator(progress = { v.percent / 100f }, modifier = Modifier.fillMaxWidth()) }
-            VoiceState.Loading -> Text("Starting the voice…")
-            is VoiceState.Problem -> { Text(v.message, color = MaterialTheme.colorScheme.error); Button(onClick = { hub.enableVoice() }) { Text("Try again") } }
-            VoiceState.Ready -> {
-                var speak by remember { mutableStateOf(hub.store.speak) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Read every answer aloud", Modifier.weight(1f)); Switch(checked = speak, onCheckedChange = { speak = it; hub.store.speak = it })
-                }
-                Text("Answers to spoken questions are always read aloud.", style = MaterialTheme.typography.labelSmall)
-                Text("Voice", fontWeight = FontWeight.Medium)
-                var picked by remember { mutableStateOf(hub.store.voice) }
-                VoiceFiles.voices.forEach { (id, name) ->
-                    Row(Modifier.fillMaxWidth().clickable { picked = id; hub.store.voice = id }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = picked == id, onClick = { picked = id; hub.store.voice = id }); Text(name, Modifier.weight(1f))
-                        TextButton(onClick = { picked = id; hub.store.voice = id; hub.speak("Hello Karuna. Run dmesg and check the I2C bus.") }) { Text("Try") }
-                    }
-                }
-                OutlinedButton(onClick = { hub.deleteVoice() }) { Text("Delete the voice files") }
-            }
-        }
+        VoiceSettings(hub)
 
         Section("Look")
         Row(verticalAlignment = Alignment.CenterVertically) {

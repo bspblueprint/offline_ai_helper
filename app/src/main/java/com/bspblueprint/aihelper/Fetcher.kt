@@ -19,14 +19,14 @@ class Fetcher(private val context: Context) {
 
     val dir: File get() = (context.getExternalFilesDir("models") ?: File(context.filesDir, "models")).apply { mkdirs() }
 
-    fun start(url: String, fileName: String, title: String): Long {
+    fun start(url: String, fileName: String, title: String, wifiOnly: Boolean = false): Long {
         File(dir, fileName).delete()
         val req = DownloadManager.Request(Uri.parse(url))
             .setTitle(title)
             .setDescription("For offline use")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(context, "models", fileName)
-            .setAllowedOverMetered(true)
+            .setAllowedOverMetered(!wifiOnly)
             .setAllowedOverRoaming(false)
         return dm.enqueue(req)
     }

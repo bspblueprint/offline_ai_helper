@@ -12,8 +12,11 @@ When debugging, give the next one or two checks, the most likely cause first.
 Never invent register addresses, bit fields, values, file paths or kernel options. If you are not sure, say so and say which log, file or datasheet would settle it.
 When notes from the user's files are given, answer from them first and name the file you used."""
 
-    /** Added in a live voice chat, where answers are heard, not read. */
-    const val SPOKEN = "\nThis is a live spoken conversation: answer in two to four short sentences, like talking. Use no lists, tables or code unless asked."
+    /**
+     * Added to each question in a live voice chat, where answers are heard, not read. It goes with the question and not in the system
+     * text: a changed system text makes the model read the whole chat again, which takes a phone many seconds.
+     */
+    const val SPOKEN = "\n\n(We are talking aloud: answer in two to four short sentences. No lists, tables or code unless I ask.)"
 
     /** About how many characters of earlier messages the model can keep in view next to a new question. */
     const val HISTORY_CHARS = 6000
@@ -25,19 +28,18 @@ When notes from the user's files are given, answer from them first and name the 
         return "Notes from my files that may help:\n$notes\n\nMy question: $question"
     }
 
-    /** The chat as the model reads it: the system text, as many earlier messages as fit, then the new question. */
+    /**
+     * The chat as the model reads it: the system text, as many earlier messages as fit, then the new question.
+     * A chat that is too long loses its oldest messages half a [historyChars] at a time. Dropping one with every question would change
+     * the start of the text each time, and the model would have to read everything again before each answer.
+     */
     fun build(history: List<Msg>, newQuestion: String, historyChars: Int = HISTORY_CHARS, system: String = SYSTEM): List<Pair<String, String>> {
-        val kept = ArrayDeque<Pair<String, String>>()
-        var used = 0
-        for (m in history.asReversed()) {
-            val t = (m.sent ?: m.text).trim()
-            if (t.isEmpty()) continue
-            if (used + t.length > historyChars) break
-            used += t.length
-            kept.addFirst(m.role to t)
-        }
+        val said = history.map { it.role to (it.sent ?: it.text).trim() }.filter { it.second.isNotEmpty() }
+        val block = historyChars / 2
+        val over = said.sumOf { it.second.length } - historyChars
+        var drop = if (over > 0) (over + block - 1) / block * block else 0
         // a chat starts with a question
-        while (kept.isNotEmpty() && kept.first().first != "user") kept.removeFirst()
+        val kept = said.dropWhile { m -> (drop > 0).also { drop -= m.second.length } }.dropWhile { it.first != "user" }
         return listOf("system" to system) + kept + ("user" to newQuestion)
     }
 }

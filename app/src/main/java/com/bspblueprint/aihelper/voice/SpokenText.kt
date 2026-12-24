@@ -1,10 +1,16 @@
 package com.bspblueprint.aihelper.voice
 
-/** Turns a written answer into words Kokoro can say. Kept free of Android so it can be tested on a computer. */
+/** Turns a written answer into sentences a voice can say. Kept free of Android so it can be tested on a computer. */
 object SpokenText {
     private val ones = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
-    /** Sentences to speak, in order. Code is not read out; [known] says which words Kokoro's dictionary has. */
+    private val units = mapOf(
+        "V" to "volts", "mV" to "millivolts", "mA" to "milliamps", "A" to "amps", "Hz" to "hertz", "kHz" to "kilohertz", "MHz" to "megahertz", "GHz" to "gigahertz",
+        "KB" to "kilobytes", "MB" to "megabytes", "GB" to "gigabytes", "ms" to "milliseconds", "us" to "microseconds", "%" to "percent",
+    )
+    private val UNIT = Regex("\\b([0-9]+(?:\\.[0-9]+)?)(?: ?(mV|mA|kHz|MHz|GHz|Hz|KB|MB|GB|ms)|(us|V|A|%))(?![A-Za-z0-9])")
+
+    /** Sentences to speak, in order. Code is not read out. [known] says which words the voice can read by itself; the others are split up or spelled. */
     fun sentences(answer: String, known: (String) -> Boolean): List<String> {
         var codeSaid = false
         val parts = mutableListOf<String>()
@@ -22,6 +28,8 @@ object SpokenText {
             .replace(Regex("(?m)^\\s*(\\d+)[.)]\\s+"), "$1. ")
             .replace(Regex("[*_~|>]+"), " ")
             .replace(Regex("https?://\\S+"), "the link on the screen")
+            .replace(Regex("\\be\\.g\\.,?"), "for example").replace(Regex("\\bi\\.e\\.,?"), "that is")
+            .replace(UNIT) { it.groupValues[1] + " " + units.getValue(it.groupValues[2] + it.groupValues[3]) }
         return Regex("(?<=[.!?:])\\s+|\\n+").split(text)
             .map { s -> s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ") { word(it, known) }.trim() }
             .filter { s -> s.any { it.isLetterOrDigit() } }
@@ -61,13 +69,15 @@ object SpokenText {
 }
 
 /**
- * Turns an answer that is still being written into sentences to say, as soon as each one is whole,
- * so a live voice chat can start speaking before the model has finished. Code is not read out.
+ * Turns an answer that is still being written into sentences to say, as soon as each one is whole, so the voice can start
+ * before the model has finished. The very first words don't wait for a whole sentence: a few words up to a comma are enough,
+ * because that is what someone waiting in silence hears first. Code is not read out.
  */
 class SpeechFeed(private val known: (String) -> Boolean) {
     private val pending = StringBuilder()
     private var inCode = false
     private var codeSaid = false
+    private var started = false
 
     fun feed(piece: String): List<String> { pending.append(piece); return take(false) }
     fun finish(): List<String> = take(true)
@@ -86,10 +96,19 @@ class SpeechFeed(private val known: (String) -> Boolean) {
                 if (!codeSaid) { out += "I've put the command on the screen."; codeSaid = true }
                 pending.delete(0, fence + 3); inCode = true; continue
             }
-            val cut = if (all) s.length else (Regex("[.!?:]\\s|\\n").findAll(s).lastOrNull()?.range?.last?.plus(1) ?: 0)
+            val cut = if (all) s.length else (Regex("[.!?:]\\s|\\n").findAll(s).lastOrNull()?.range?.last?.plus(1) ?: if (started) 0 else firstWords(s))
             if (cut > 0) { out += SpokenText.sentences(s.substring(0, cut), known); pending.delete(0, cut) }
             break
         }
+        if (out.isNotEmpty()) started = true
         return out
+    }
+
+    /** Where the first few words can end: at a comma after four words, or before a joining word once there are nine. */
+    private fun firstWords(s: String): Int {
+        if (s.count { it == '`' } % 2 == 1) return 0
+        fun words(end: Int) = s.substring(0, end).split(Regex("\\s+")).count { it.isNotEmpty() }
+        Regex("[,;]\\s").findAll(s).firstOrNull { words(it.range.first) >= 4 }?.let { return it.range.last + 1 }
+        return Regex("\\s(?=(and|or|but|because|which|that|so|to|with|if|when)\\s)").findAll(s).firstOrNull { words(it.range.first) >= 9 }?.let { it.range.last + 1 } ?: 0
     }
 }

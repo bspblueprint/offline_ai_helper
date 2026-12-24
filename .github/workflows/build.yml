@@ -130,6 +130,11 @@ jobs:
         with:
           name: Thunai-phone-test
           path: phone
+      - name: The main voice
+        run: |
+          mkdir -p models/piper-cori models/packs
+          curl -fsSL --retry 3 -o models/packs/piper-cori.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-cori-medium.tar.bz2
+          tar xjf models/packs/piper-cori.tar.bz2 -C models/piper-cori --strip-components=1 --wildcards '*/*.onnx' '*/tokens.txt' '*/MODEL_CARD'
       - name: Models
         run: |
           mkdir -p models
@@ -168,3 +173,6 @@ jobs:
           adb shell am instrument -w ${{ matrix.only }} com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -120
           grep -q "^OK (" result.txt
+      - name: What the tests measured
+        if: always()
+        run: adb logcat -d -s AiHelperTest | cut -c1-600
