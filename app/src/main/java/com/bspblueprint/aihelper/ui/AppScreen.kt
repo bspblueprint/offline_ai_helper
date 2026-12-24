@@ -488,6 +488,7 @@ private fun ModelCard(hub: Hub) {
 }
 
 /** Every model the app offers: download it, use it, or delete it. Only one is in memory at a time. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelList(hub: Hub) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -509,7 +510,7 @@ private fun ModelList(hub: Hub) {
                         LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
                         TextButton(onClick = { hub.cancelDownload(m) }) { Text("Cancel") }
                     }
-                    have -> Row {
+                    have -> FlowRow {
                         if (!active || hub.model is ModelState.Problem) TextButton(onClick = { hub.use(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Use this one") }
                         TextButton(onClick = { hub.deleteModel(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Delete") }
                     }

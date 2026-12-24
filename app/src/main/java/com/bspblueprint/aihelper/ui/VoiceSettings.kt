@@ -2,6 +2,7 @@ package com.bspblueprint.aihelper.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.voice.VoiceChoice
@@ -85,12 +88,7 @@ private fun VoiceRow(hub: Hub, v: VoiceChoice) {
     val getting = v.pack?.let { hub.voiceDownloads[it.key] }
     val picked = hub.speakerChoice.id == v.id
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = getting == null) { hub.pickVoice(v) }, verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = picked, enabled = getting == null || picked, onClick = { hub.pickVoice(v) })
-            Column(Modifier.weight(1f)) {
-                Text(v.name)
-                Text(v.about, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        val button: @Composable () -> Unit = {
             when {
                 getting != null -> TextButton(onClick = { hub.cancelVoice(v) }) { Text("Cancel") }
                 !have -> OutlinedButton(onClick = { hub.getVoice(v) }) { Text("Get (${mb(v.pack!!.bytes)})") }
@@ -98,7 +96,25 @@ private fun VoiceRow(hub: Hub, v: VoiceChoice) {
                 v.pack != null -> TextButton(onClick = { hub.deleteVoice(v) }) { Text("Delete") }
             }
         }
+        ChoiceRow(v.name, v.about, picked, enabled = getting == null, onPick = { hub.pickVoice(v) }, button = button)
         if (getting != null && picked) Fetch(getting, onRetry = { hub.getVoice(v) }, onNow = { hub.getVoice(v) })
+    }
+}
+
+/** A radio button with a name, a line about it, and a button at the end. With large text the button goes under the text, which would otherwise be squeezed. */
+@Composable
+internal fun ChoiceRow(name: String, about: String, picked: Boolean, enabled: Boolean, onPick: () -> Unit, button: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val beside = maxWidth / LocalDensity.current.fontScale >= 270.dp
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = picked, enabled = enabled || picked, onClick = onPick)
+            Column(Modifier.weight(1f)) {
+                Text(name)
+                Text(about, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!beside) button()
+            }
+            if (beside) button()
+        }
     }
 }
 
