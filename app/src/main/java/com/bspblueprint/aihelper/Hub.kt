@@ -40,6 +40,9 @@ import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.VoicePack
 import com.bspblueprint.aihelper.voice.Voices
 import com.bspblueprint.aihelper.voice.sentences
+import com.bspblueprint.aihelper.web.Lookup
+import com.bspblueprint.aihelper.web.Web
+import com.bspblueprint.aihelper.web.WebQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -313,7 +316,17 @@ class Hub(private val app: Application) {
             val hits = if (inCall) found.take(1) else found
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
             val added = PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() }) + if (inCall) Prompt.SPOKEN else ""
-            val withNotes = Prompt.withNotes(q, hits) + added
+            // small things that a small model can't know are looked up, when the phone is online; the notes come first
+            val lookup = if (store.useWeb && hits.isEmpty()) WebQuestion.of(q) else null
+            val online = lookup != null && withContext(Dispatchers.IO) { phone.network() } != null
+            val web = if (online && lookup != Lookup.WhichPlace) Web.find(lookup!!, brief = inCall) else null
+            web?.let { reply.web = it.from.joinToString(", ") + ". Sent: \u201c${it.sent}\u201d" }
+            val said = web?.direct ?: if (online && lookup == Lookup.WhichPlace) "Which town do you want the weather for? Ask it like this: weather in Chennai." else null
+            if (said != null) {
+                onPiece?.invoke(said); reply.text = said
+                return said to true
+            }
+            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + added
             user.sent = withNotes
             if (hits.isNotEmpty()) { reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()

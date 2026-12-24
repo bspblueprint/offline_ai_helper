@@ -1,0 +1,87 @@
+package com.bspblueprint.aihelper.web
+
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** What was found. [direct] is a full answer that doesn't need the model; otherwise the model answers from [text]. */
+data class Found(val text: String, val from: List<String>, val sent: String, val direct: String? = null)
+
+/** The addresses that are asked, and what is taken from their answers. No network here, so it can be tested. */
+object WebAnswers {
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    fun wikipedia(words: String) = "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrsearch=${enc(words)}&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exlimit=3"
+    fun news(words: String) = "https://news.google.com/rss/search?q=${enc(words)}&hl=en-IN&gl=IN&ceid=IN:en"
+    fun place(name: String) = "https://geocoding-api.open-meteo.com/v1/search?name=${enc(name)}&count=1&language=en"
+    fun weather(lat: Double, lon: Double) = "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f".format(Locale.ENGLISH, lat, lon) +
+        "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2"
+    fun rate(from: String, to: String) = "https://api.frankfurter.dev/v1/latest?base=$from&symbols=$to"
+
+    /** The words for an encyclopedia, which has no page for "current" or "yesterday". */
+    fun forWikipedia(words: String) = words.replace(Regex("\\b(?:current|currently|latest|recent|now|today|yesterday|new|still|this (?:week|month|year))\\b", RegexOption.IGNORE_CASE), " ").replace(Regex("\\s+"), " ").trim().ifEmpty { words }
+
+    /** From a page's introduction: its first sentence, and those that fit the question best, in their order. */
+    fun fitting(text: String, words: String, max: Int): String {
+        val all = text.split(Regex("(?<=[a-z0-9)\\]\"]\\.)\\s+(?=[A-Z])"))
+        val roots = words.lowercase().split(Regex("\\W+")).filter { it.length > 3 && it !in setOf("when", "where", "which", "what", "whose", "many", "much", "does", "tell", "about") }.map { it.take(6).removeSuffix("ed").removeSuffix("e") }
+        val dated = Regex("\\b(?:when|year|won|died|born)\\b", RegexOption.IGNORE_CASE).containsMatchIn(words)
+        val common = roots.associateWith { r -> all.count { r in it.lowercase() } }
+        fun score(s: String): Double { val l = s.lowercase(); return roots.filter { it in l }.sumOf { 1.0 / common.getValue(it) } + (if (Regex("\\b(?:current|incumbent)").containsMatchIn(l)) 0.5 else 0.0) + (if (dated && Regex("\\b[12]\\d{3}\\b").containsMatchIn(l)) 0.3 else 0.0) }
+        val picked = sortedSetOf(0); var room = max - all[0].length
+        for (i in all.indices.drop(1).sortedByDescending { score(all[it]) }) if (score(all[i]) > 0 && all[i].length < room) { picked += i; room -= all[i].length + 1 }
+        // what is left goes to the sentences that follow the first
+        for (i in all.indices) if (i !in picked && all[i].length < room) { picked += i; room -= all[i].length + 1 }
+        return shorten(picked.joinToString(" ") { all[it] }, max)
+    }
+
+    /** Titles and what their pages say about the question, best first. */
+    fun readWikipedia(json: String, max: Int, words: String = ""): List<Pair<String, String>> {
+        val pages = JSONObject(json).optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+        return (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index", 99) }
+            .map { it.getString("title") to fitting(it.optString("extract").replace(Regex("\\s+"), " ").trim(), words, max) }
+            .filter { (_, t) -> t.length > 40 && "may refer to" !in t.take(200) }
+    }
+
+    /** The newest headlines with their day and paper. */
+    fun readNews(xml: String, count: Int): List<String> = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml).take(count).mapNotNull { m ->
+        fun tag(n: String) = Regex("<$n[^>]*>(.*?)</$n>", RegexOption.DOT_MATCHES_ALL).find(m.value)?.groupValues?.get(1)?.let(::plain)
+        val day = tag("pubDate")?.split(' ')?.drop(1)?.take(3)?.joinToString(" ")
+        tag("title")?.let { t -> (if (day.isNullOrEmpty()) "" else "$day: ") + shorten(t, 180) }
+    }.toList()
+
+    private fun plain(s: String) = s.removePrefix("<![CDATA[").removeSuffix("]]>").replace(Regex("<[^>]+>"), "")
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&nbsp;", " ").replace("&amp;", "&").trim()
+
+    data class Place(val name: String, val lat: Double, val lon: Double)
+
+    fun readPlace(json: String): Place? = JSONObject(json).optJSONArray("results")?.optJSONObject(0)?.let { o ->
+        Place(listOf(o.getString("name"), o.optString("country")).filter { it.isNotEmpty() }.joinToString(", "), o.getDouble("latitude"), o.getDouble("longitude"))
+    }
+
+    fun readWeather(json: String, place: String): String {
+        val o = JSONObject(json); val now = o.getJSONObject("current"); val days = o.getJSONObject("daily")
+        fun day(i: Int): String {
+            val rain = days.getJSONArray("precipitation_probability_max").optInt(i, -1)
+            return "${sky(days.getJSONArray("weather_code").getInt(i))}, ${days.getJSONArray("temperature_2m_min").getDouble(i).roundToInt()} to ${days.getJSONArray("temperature_2m_max").getDouble(i).roundToInt()} °C" + if (rain >= 0) ", $rain% chance of rain" else ""
+        }
+        return "In $place it is ${now.getDouble("temperature_2m").roundToInt()} °C now, ${sky(now.getInt("weather_code"))}, with ${now.getInt("relative_humidity_2m")}% humidity. Today: ${day(0)}. Tomorrow: ${day(1)}."
+    }
+
+    fun readRate(json: String, l: Lookup.Money): String {
+        val o = JSONObject(json); val rate = o.getJSONObject("rates").getDouble(l.to)
+        fun f(v: Double) = String.format(Locale.ENGLISH, if (v < 0.1) "%.4f" else if (v % 1.0 == 0.0) "%,.0f" else "%,.2f", v)
+        return "${f(l.amount)} ${l.from} is ${f(l.amount * rate)} ${l.to}. The rate is the European Central Bank's of ${o.getString("date")}."
+    }
+
+    private fun sky(code: Int) = when (code) {
+        0 -> "clear"; 1, 2 -> "partly cloudy"; 3 -> "cloudy"; 45, 48 -> "foggy"; in 51..57 -> "drizzle"; in 61..67 -> "rain"; in 71..77 -> "snow"; in 80..82 -> "showers"; in 95..99 -> "thunderstorms"; else -> "mixed"
+    }
+
+    /** Cuts at the end of a sentence when there is one. */
+    private fun shorten(s: String, max: Int): String {
+        if (s.length <= max) return s
+        val cut = s.take(max); val end = cut.lastIndexOf(". ")
+        return if (end > max / 2) cut.take(end + 1) else cut.substringBeforeLast(' ') + "…"
+    }
+}

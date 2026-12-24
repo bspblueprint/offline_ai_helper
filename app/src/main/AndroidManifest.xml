@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only to download models and new versions of the app. Questions and notes never leave the phone. -->
+    <!-- To download models and new versions of the app, and to look up small things if that is on in Settings. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To know whether the phone is online. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

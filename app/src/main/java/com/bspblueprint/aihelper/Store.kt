@@ -18,6 +18,10 @@ class Store(context: Context) {
     var useNotes: Boolean
         get() = p.getBoolean("useNotes", true)
         set(v) = p.edit().putBoolean("useNotes", v).apply()
+    /** Look small things up online when the phone has internet. */
+    var useWeb: Boolean
+        get() = p.getBoolean("useWeb", true)
+        set(v) = p.edit().putBoolean("useWeb", v).apply()
     /** Read answers aloud. */
     var speak: Boolean
         get() = p.getBoolean("speak", false)
