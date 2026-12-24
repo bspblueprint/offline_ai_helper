@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,8 +52,9 @@ fun CallScreen(hub: Hub) {
     val spin by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(3000)), label = "spin")
     val level by animateFloatAsState((hub.micLevel * 10f).coerceIn(0f, 1f), tween(120), label = "level")
     val accent = MaterialTheme.colorScheme.primary
-    val bg = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxSize().background(bg).clickable(remember { MutableInteractionSource() }, null) {}) {
+    // A Surface, not a plain box: this screen lies over the rest of the app, and only a Surface gives text without a
+    // colour of its own the theme's colour. Without one that text is black, which can't be read on the dark theme.
+    Surface(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {}, color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Live chat · offline", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
