@@ -401,6 +401,7 @@ private fun VoiceLine(hub: Hub) {
         hub.listening -> "Listening… tap ■ when you're done, or just pause."
         hub.transcribing -> "Turning your words into text…"
         hub.speaking -> "Speaking… tap ■ to stop."
+        hub.loadingBig -> "A hard one: loading the bigger model…"
         else -> null
     } ?: return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

@@ -65,6 +65,13 @@ object AppNames {
         return Found.None
     }
 
+    /** The app whose whole name is somewhere in [text], the longest when there are several: "I want to use Google Maps, open it". */
+    fun namedIn(text: String, apps: List<AppName>): AppName? {
+        val said = " " + text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim() + " "
+        return apps.filter { a -> val l = a.label.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim(); l.length > 2 && " $l " in said }
+            .groupBy { it.label.length }.maxByOrNull { it.key }?.value?.singleOrNull()
+    }
+
     private val yes = Regex("^(?:yes|yeah|yep|ya|yup|ok|okay|sure|correct|right|aama|ama|haan|open it|that one)\\b.*", RegexOption.IGNORE_CASE)
     private val places = listOf("first|1st|one|1", "second|2nd|two|2", "third|3rd|three|3", "fourth|4th|four|4")
 

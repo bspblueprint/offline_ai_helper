@@ -17,4 +17,15 @@ object Fit {
             else -> null
         }
     }
+
+    /**
+     * The model for a hard question, or null when the everyday one should answer it: the strongest that is on the phone, clearly bigger than
+     * [everyday], and that fits in [free] memory while the everyday one stays loaded. What is [loaded] already has its memory.
+     */
+    fun bigger(everyday: ModelChoice, onPhone: List<ModelChoice>, free: Long, loaded: ModelChoice?): ModelChoice? =
+        STRONGEST.firstOrNull { it in onPhone && it.bytes > everyday.bytes * 3 / 2 && (it == loaded || needs(it.bytes) + SPARE < free) }
+
+    private val STRONGEST = listOf(Models.PHI_4_MINI, Models.LLAMA_3B)
+    /** Left over for Android, so that it doesn't close other apps or this one. */
+    private const val SPARE = 500_000_000L
 }
