@@ -11,9 +11,9 @@ class Store(context: Context) {
     var model: String
         get() = p.getString("model", Models.QWEN_15B.id) ?: Models.QWEN_15B.id
         set(v) = p.edit().putString("model", v).apply()
-    /** How many processor cores write the answer. Phones like the Realme X have 2 fast ones and 6 slow ones. */
+    /** How many processor cores write the answer. 0 picks the phone's fast ones. */
     var threads: Int
-        get() = p.getInt("threads", 4)
+        get() = p.getInt("threads", 0)
         set(v) = p.edit().putInt("threads", v).apply()
     var useNotes: Boolean
         get() = p.getBoolean("useNotes", true)

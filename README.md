@@ -12,7 +12,8 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
   - Llama 3.2 3B Instruct (about 2 GB): the strongest, about half as fast.
 
   Several can be kept; one is in memory at a time. Pick it from the message box at any time; the chat stays.
-- **GPU option, off by default:** Settings can run the model on the phone's graphics chip through Vulkan, and has a speed test that compares it with the processor on your own phone. It needs Vulkan 1.2, so phones on Android 11 or older stay on the processor. If the GPU can't start, can't load the model or closes the app, Thunai goes back to the processor and says so. On many phones the processor is faster: a Pixel 9 Pro, with the same chip as the Pixel 9a, was [measured](https://llamadart.leehack.com/docs/platforms/known-platform-issues) writing 2.4 tokens a second on the GPU and 18.9 on the processor.
+- **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). With Qwen2.5 1.5B on an ARM server it wrote 20% faster and read 12% faster; phones may differ.
+- **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings can change the number.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
 - **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; it stops when you pause. Whisper base.en (209 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
 - **Live voice chat:** tap the round button and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. Tap the circle to cut in.
@@ -33,7 +34,7 @@ A model this small is useful for common commands and first checks, but it makes 
 
 ## Building
 
-GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models, and the GPU option on a test Android 15 phone whose GPU is made in software.
+GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models.
 
 ## Licences
 

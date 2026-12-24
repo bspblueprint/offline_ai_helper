@@ -31,8 +31,6 @@ jobs:
       - name: Android build tools
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.31.6" "ndk;27.2.12479018" > /dev/null
-          # llama.cpp builds its shader compiler with the same ninja
-          echo "$ANDROID_HOME/cmake/3.31.6/bin" >> "$GITHUB_PATH"
 
       - name: Speech library
         run: tools/get-libs.sh
@@ -80,7 +78,6 @@ jobs:
           unzip -l out/*.apk | grep "lib/" || true
           # the phone picks the fastest of these CPU builds of llama.cpp when it starts
           unzip -l out/*.apk | grep -q "lib/arm64-v8a/libggml-cpu" || { echo "::error title=Missing CPU builds::The APK has no llama.cpp CPU builds for phones."; exit 1; }
-          unzip -l out/*.apk | grep -q "lib/arm64-v8a/libthunai-gpu.so" || { echo "::error title=Missing GPU part::The APK has no GPU part."; exit 1; }
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs out/*.apk | head -3
 
       - uses: actions/upload-artifact@v4
@@ -111,16 +108,8 @@ jobs:
           gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Thunai $v" --notes "$note"
 
   # Installs the app on a blank Android 11 phone, gives it real models, and checks that it answers, speaks and listens.
-  # A second, newer phone runs only the GPU tests: Android 11 has no Vulkan 1.2, which the GPU needs.
   phone:
-    name: phone (Android ${{ matrix.android }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { android: 11, api: 30, gpu: swiftshader_indirect, only: "" }
-          # lavapipe: SwiftShader lacks 16-bit storage, which llama.cpp needs
-          - { android: 15, api: 35, gpu: lavapipe, only: "-e class com.bspblueprint.aihelper.GpuOnPhoneTest" }
+    name: phone (Android 11)
     needs: build
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -139,28 +128,26 @@ jobs:
         run: |
           mkdir -p models
           curl -fsSL --retry 3 -o models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
-          [ -z "${{ matrix.only }}" ] || exit 0
           mkdir -p models/kokoro models/whisper models/packs
           curl -fsSL --retry 3 -o models/packs/kokoro.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2
           tar xjf models/packs/kokoro.tar.bz2 -C models/kokoro --strip-components=1 --wildcards '*/model.int8.onnx' '*/voices.bin' '*/tokens.txt' '*/lexicon-us-en.txt'
           curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
           tar xjf models/packs/whisper.tar.bz2 -C models/whisper --strip-components=1 --wildcards '*/base.en-encoder.int8.onnx' '*/base.en-decoder.int8.onnx' '*/base.en-tokens.txt'
           find models -type f | xargs ls -l
-      - name: Start Android ${{ matrix.android }}
+      - name: Start Android 11
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
-          image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          image="system-images;android-30;google_apis;x86_64"
           yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
           echo no | avdmanager create avd -n phone -k "$image" -d pixel_4 --force
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=6G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
-          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} > emulator.log 2>&1 &
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          grep -iE "vulkan|gpu|lavapipe" emulator.log | head -30 || true
       - name: Run the tests on the phone
         run: |
           adb install -r phone/app.apk
@@ -170,7 +157,7 @@ jobs:
           adb shell chmod -R a+rX /data/local/tmp/models
           adb shell run-as com.bspblueprint.aihelper sh -c "'mkdir -p files && rm -rf files/models && cp -r /data/local/tmp/models files/models && ls -lR files/models'"
           adb logcat -c
-          adb shell am instrument -w ${{ matrix.only }} com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -120
           grep -q "^OK (" result.txt
       - name: What the tests measured
