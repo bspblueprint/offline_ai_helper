@@ -1,0 +1,60 @@
+package com.bspblueprint.aihelper.phone
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/** What the phone knows about itself at one moment. Null where it doesn't say. */
+data class PhoneNow(
+    val time: Long, val zone: TimeZone, val clock24: Boolean,
+    val battery: Int? = null, val charging: Boolean = false,
+    val freeStorage: Long? = null, val storage: Long? = null, val freeMemory: Long? = null, val memory: Long? = null,
+    /** "Wi-Fi", "mobile data", "another network", or null when there is no internet. */
+    val network: String? = null,
+    val model: String = "", val android: String = "", val language: String = "", val alarm: Long? = null,
+)
+
+/**
+ * Puts what the phone knows next to a question, because the model itself has no clock and would make a time up.
+ * The date and time go with every question; the rest only when the question is about it, since every word costs reading time.
+ */
+object PhoneFacts {
+    enum class About(words: String) {
+        Battery("battery|charg(e|ed|ing|er)|power left"),
+        Storage("storage|disk space|free space|space left|(phone|internal) memory|how much space"),
+        Memory("ram|free memory|memory (is )?(free|left|used|available)"),
+        Network("internet|online|offline|wi-?fi|mobile data|network|connected"),
+        Phone("(my|this|which|what) (phone|mobile|device|handset)|phone (model|name)|android version|version of android|(which|what) android"),
+        Language("(phone|system|my) language"),
+        Alarm("alarm|wake me|wake up"),
+    ;
+        val asked = Regex("\\b($words)\\b", RegexOption.IGNORE_CASE)
+    }
+
+    fun about(question: String): Set<About> = About.entries.filter { it.asked.containsMatchIn(question) }.toSet()
+
+    private fun format(now: PhoneNow, pattern: String, at: Long = now.time) = SimpleDateFormat(pattern, Locale.ENGLISH).apply { timeZone = now.zone }.format(Date(at))
+
+    fun time(now: PhoneNow, at: Long = now.time) = format(now, if (now.clock24) "HH:mm" else "h:mm a", at).uppercase()
+    fun date(now: PhoneNow, at: Long = now.time) = format(now, "EEEE, d MMMM yyyy", at)
+    fun zone(now: PhoneNow): String = now.zone.getDisplayName(now.zone.inDaylightTime(Date(now.time)), TimeZone.LONG, Locale.ENGLISH)
+
+    fun say(now: PhoneNow, a: About): String = when (a) {
+        About.Battery -> now.battery?.let { "The battery is at $it%" + if (now.charging) " and charging." else ", not charging." } ?: "The phone doesn't tell its battery level."
+        About.Storage -> if (now.freeStorage == null || now.storage == null) "The phone doesn't tell its free storage." else "Free storage: ${gb(now.freeStorage)} of ${gb(now.storage)}."
+        About.Memory -> if (now.freeMemory == null || now.memory == null) "The phone doesn't tell its free memory." else "Free memory (RAM): ${gb(now.freeMemory)} of ${gb(now.memory)}."
+        About.Network -> if (now.network == null) "The phone has no internet now." else "The phone is online over ${now.network}."
+        About.Phone -> "This phone is a ${now.model} with Android ${now.android}."
+        About.Language -> "The phone's language is ${now.language}."
+        About.Alarm -> now.alarm?.let { "The next alarm is at ${time(now, it)} on ${date(now, it)}." } ?: "No alarm is set."
+    }
+
+    /** The lines that go after a question, as the model reads them. */
+    fun forQuestion(question: String, now: PhoneNow): String {
+        val more = about(question).joinToString("") { " " + say(now, it) }
+        return "\n\n(From my phone, right now: it is ${time(now)} on ${date(now)}, ${zone(now)}.$more)"
+    }
+
+    private fun gb(bytes: Long) = String.format(Locale.ENGLISH, "%.1f GB", bytes / 1e9)
+}

@@ -10,7 +10,8 @@ Answer briefly and practically.
 When a command helps, put each command in a ```sh code block and say in one line what it shows.
 When debugging, give the next one or two checks, the most likely cause first.
 Never invent register addresses, bit fields, values, file paths or kernel options. If you are not sure, say so and say which log, file or datasheet would settle it.
-When notes from the user's files are given, answer from them first and name the file you used."""
+When notes from the user's files are given, answer from them first and name the file you used.
+You have no clock and can't see the phone. What the phone knows, like the time, comes in brackets after a question: use the newest one, and only when the question needs it."""
 
     /**
      * Added to each question in a live voice chat, where answers are heard, not read. It goes with the question and not in the system

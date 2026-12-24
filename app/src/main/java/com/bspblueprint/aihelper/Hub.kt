@@ -19,6 +19,8 @@ import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.notes.Hit
 import com.bspblueprint.aihelper.notes.NoteDoc
 import com.bspblueprint.aihelper.notes.Notes
+import com.bspblueprint.aihelper.phone.Phone
+import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.DamagedPack
 import com.bspblueprint.aihelper.voice.Engine
@@ -73,6 +75,7 @@ class Hub(private val app: Application) {
     val store = Store(app)
     val fetcher = Fetcher(app)
     val notes = Notes(app)
+    val phone = Phone(app)
     val chats = Chats(app.filesDir)
     private val scope = MainScope()
     private val main = Handler(Looper.getMainLooper())
@@ -260,9 +263,11 @@ class Hub(private val app: Application) {
             val found: List<Hit> = if (store.useNotes) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
             // someone who is waiting in a live chat gets the best part of the notes; reading three takes the model three times as long
             val hits = if (inCall) found.take(1) else found
-            val withNotes = Prompt.withNotes(q, hits) + if (inCall) Prompt.SPOKEN else ""
-            if (inCall) user.sent = withNotes
-            if (hits.isNotEmpty()) { user.sent = withNotes; reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
+            // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
+            val added = PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() }) + if (inCall) Prompt.SPOKEN else ""
+            val withNotes = Prompt.withNotes(q, hits) + added
+            user.sent = withNotes
+            if (hits.isNotEmpty()) { reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()
             var shown = 0L
             val onText: (String) -> Boolean = { piece ->
@@ -278,8 +283,8 @@ class Hub(private val app: Application) {
             var r = ask(Prompt.build(history, withNotes, system = system))
             if (r.code == ChatResult.TOO_LONG) r = ask(Prompt.build(emptyList(), withNotes, system = system))
             if (r.code == ChatResult.TOO_LONG && hits.isNotEmpty()) {
-                user.sent = null; reply.sources = emptyList()
-                r = ask(Prompt.build(emptyList(), q, system = system))
+                user.sent = q + added; reply.sources = emptyList()
+                r = ask(Prompt.build(emptyList(), q + added, system = system))
             }
             main.removeCallbacksAndMessages(null)
             reply.text = written.toString().trim().ifEmpty {
