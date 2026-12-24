@@ -37,8 +37,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,9 +63,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -93,13 +88,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bspblueprint.aihelper.R
-import com.bspblueprint.aihelper.BuildConfig
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.Msg
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.llm.Models
-import com.bspblueprint.aihelper.update.UpdateState
 import java.text.DateFormat
 import java.util.Date
 
@@ -111,9 +104,13 @@ fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -
         var page by rememberSaveable { mutableStateOf(Page.Chat) }
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
-        BackHandler(page != Page.Chat) { page = Page.Chat }
+        // which page of Settings is open; null is the list of them
+        var part by rememberSaveable { mutableStateOf<SettingsPart?>(null) }
+        val back: () -> Unit = { if (page == Page.Settings && part != null) part = null else page = Page.Chat }
+        val settings: (SettingsPart?) -> Unit = { part = it; page = Page.Settings }
+        BackHandler(page != Page.Chat) { back() }
         BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-        val go: (Page) -> Unit = { p -> page = p; scope.launch { drawer.close() } }
+        val go: (Page) -> Unit = { p -> page = p; part = null; scope.launch { drawer.close() } }
         Box(Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawer,
@@ -123,13 +120,13 @@ fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                     if (page == Page.Chat) ChatTopBar(hub, onMenu = { scope.launch { drawer.open() } })
-                    else PageTopBar(when (page) { Page.Chats -> "Chats"; Page.Notes -> "Notes"; else -> "Settings" }) { page = Page.Chat }
+                    else PageTopBar(when (page) { Page.Chats -> "Chats"; Page.Notes -> "Notes"; else -> part?.title ?: "Settings" }, back)
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            Page.Chat -> ChatPage(hub, onMic, onCall, openSettings = { page = Page.Settings })
+                            Page.Chat -> ChatPage(hub, onMic, onCall, openSettings = settings)
                             Page.Chats -> ChatsPage(hub) { page = Page.Chat }
                             Page.Notes -> NotesPage(hub, onPickNotes)
-                            Page.Settings -> SettingsPage(hub)
+                            Page.Settings -> SettingsScreen(hub, part) { part = it }
                         }
                     }
                 }
@@ -238,7 +235,7 @@ private fun shortName(name: String) = name.removeSuffix(" Instruct")
 // ---------------- chat ----------------
 
 @Composable
-private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: () -> Unit) {
+private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     val list = rememberLazyListState()
     val last = hub.messages.lastOrNull()?.text?.length ?: 0
     LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
@@ -414,7 +411,7 @@ private fun VoiceLine(hub: Hub) {
 
 /** A rounded box for the question: the model picker, the microphone, live chat and send live inside it. */
 @Composable
-private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: () -> Unit) {
+private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val ready = hub.model == ModelState.Ready
     val voiceReady = hub.voice == VoiceState.Ready
@@ -432,17 +429,17 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ModelChip(hub, onManage = openSettings)
+                ModelChip(hub, onManage = { openSettings(SettingsPart.Models) })
                 Spacer(Modifier.weight(1f))
                 val busyVoice = hub.listening || hub.speaking
                 when {
                     hub.busy || busyVoice -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
                     text.isNotBlank() -> RoundButton("↑", filled = true, enabled = ready) { hub.send(text); text = "" }
                     else -> {
-                        MicButton(enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings() }
+                        MicButton(enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
                         Spacer(Modifier.width(4.dp))
                         // live voice chat
-                        RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings() }
+                        RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings(SettingsPart.Speech) }
                     }
                 }
             }
@@ -484,40 +481,6 @@ private fun ModelCard(hub: Hub) {
                     ModelList(hub)
                 }
                 ModelState.Ready -> {}
-            }
-        }
-    }
-}
-
-/** Every model the app offers: download it, use it, or delete it. Only one is in memory at a time. */
-@Composable
-private fun ModelList(hub: Hub) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Models.all.forEach { m ->
-            val active = hub.choice.id == m.id
-            val dl = hub.downloads[m.id]
-            val have = hub.isDownloaded(m) && dl == null
-            Column(Modifier.fillMaxWidth()) {
-                Text(m.name + when {
-                    active && hub.model == ModelState.Ready -> "  · in use"
-                    active && hub.model == ModelState.Loading -> "  · loading"
-                    else -> ""
-                }, fontWeight = FontWeight.Medium)
-                Text(m.about, style = MaterialTheme.typography.labelSmall)
-                hub.fitNote(m)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-                hub.downloadProblems[m.id]?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
-                when {
-                    dl != null -> {
-                        Text("Downloading: ${dl.percent}% of ${mb(dl.total.takeIf { it > 0 } ?: m.bytes)}" + if (dl.paused) " (waiting for the network)" else "", style = MaterialTheme.typography.labelMedium)
-                        LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                        TextButton(onClick = { hub.cancelDownload(m) }) { Text("Cancel") }
-                    }
-                    have -> Row {
-                        if (!active || hub.model is ModelState.Problem) TextButton(onClick = { hub.use(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Use this one") }
-                        TextButton(onClick = { hub.deleteModel(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Delete") }
-                    }
-                    else -> OutlinedButton(onClick = { hub.download(m) }) { Text("Download (${mb(m.bytes)})") }
-                }
             }
         }
     }
@@ -575,87 +538,5 @@ private fun NotesPage(hub: Hub, onPickNotes: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-// ---------------- settings ----------------
-
-@Composable
-private fun SettingsPage(hub: Hub) {
-    val context = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Section("Models")
-        Text("Storage holds many models, but only one is in memory at a time. Switching takes a few seconds.", style = MaterialTheme.typography.bodySmall)
-        ModelList(hub)
-        Text("Processor cores for answers", fontWeight = FontWeight.Medium)
-        var threads by remember { mutableStateOf(hub.store.threads) }
-        Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto (${hub.autoThreads})" else "$it" }, threads) { threads = it; hub.setThreads(it) }
-        Text("Auto uses this phone's fast cores. Try 2 if the phone gets hot.", style = MaterialTheme.typography.labelSmall)
-
-        Section("Voice")
-        VoiceSettings(hub)
-
-        Section("Internet")
-        var web by remember { mutableStateOf(hub.store.useWeb) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Look up small things online", Modifier.weight(1f)); Switch(checked = web, onCheckedChange = { web = it; hub.store.useWeb = it })
-        }
-        Text(WEB_ABOUT, style = MaterialTheme.typography.labelSmall)
-
-        Section("Look")
-        Choices(listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark"), hub.theme) { hub.chooseTheme(it) }
-
-        Section("App updates")
-        UpdateRow(hub, context)
-
-        Section("About")
-        Text("Thunai ${BuildConfig.VERSION_NAME}. Everything runs on this phone; the app uses the internet only to download models, check for updates and look up small things, if that is on.", style = MaterialTheme.typography.bodySmall)
-        Text("Made with: llama.cpp (MIT), KleidiAI (Apache-2.0, BSD-3-Clause), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License; Built with Llama), Phi-4 mini by Microsoft (MIT), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).", style = MaterialTheme.typography.labelSmall)
-        var info by remember { mutableStateOf<String?>(null) }
-        TextButton(onClick = { info = hub.systemInfo() }) { Text("Show processor features") }
-        info?.let { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-private const val WEB_ABOUT = "For questions like \"who is…\", news, weather and money rates. Only the search words of that question are sent: to Wikipedia, Google News, Open-Meteo (weather, the town's name) or Frankfurter (rates). " +
-    "Your chats, notes, voice, logs and location are not sent. As with any website, they see your internet address. Every answer shows what was sent. Without internet, or with this off, everything stays on the phone."
-
-/** Radio buttons side by side. One that doesn't fit, on a narrow screen or with large text, moves whole to the next line. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth()) {
-        options.forEach { (value, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = selected == value, onClick = { onPick(value) }); Text(label, Modifier.padding(end = 8.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Section(title: String) {
-    Spacer(Modifier.height(6.dp))
-    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    HorizontalDivider()
-}
-
-@Composable
-private fun UpdateRow(hub: Hub, context: Context) {
-    val u = hub.updater
-    when (val s = u.state) {
-        UpdateState.Idle -> OutlinedButton(onClick = { u.check() }) { Text("Check for a new version") }
-        UpdateState.Checking -> Text("Checking GitHub…")
-        UpdateState.Newest -> { Text("This is the newest version."); OutlinedButton(onClick = { u.check() }) { Text("Check again") } }
-        is UpdateState.Found -> {
-            Text("Version ${s.release.name} is ready" + if (s.release.size > 0) " (${mb(s.release.size)})." else ".")
-            Button(onClick = { if (u.allowed()) u.install(s.release) else context.startActivity(u.allowIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) {
-                Text(if (u.allowed()) "Download and install" else "Allow installing updates")
-            }
-        }
-        is UpdateState.Getting -> { Text("Downloading ${s.release.name}: ${s.percent}%"); LinearProgressIndicator(progress = { s.percent / 100f }, modifier = Modifier.fillMaxWidth()) }
-        is UpdateState.Asking -> Text("Android will ask you to install it.")
-        is UpdateState.Problem -> { Text(s.message, color = MaterialTheme.colorScheme.error); OutlinedButton(onClick = { u.check() }) { Text("Try again") } }
     }
 }

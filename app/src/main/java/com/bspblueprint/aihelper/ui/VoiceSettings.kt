@@ -2,6 +2,7 @@ package com.bspblueprint.aihelper.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,7 +11,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,7 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.voice.VoiceChoice
@@ -29,58 +31,56 @@ import com.bspblueprint.aihelper.voice.Voices
 
 private const val TRY = "Hello Karuna. Run dmesg, then check the I2C bus. The sensor should answer at address 48."
 
-/** The voice part of Settings: which voice reads answers aloud, and speech to text for spoken questions. */
+/** Which voice reads answers aloud. */
 @Composable
-internal fun VoiceSettings(hub: Hub) {
-    Text("Hear the answers, and speak your questions, all offline. English only for now.", style = MaterialTheme.typography.bodyMedium)
-
-    Text("Voice", fontWeight = FontWeight.Medium)
-    Text(
-        hub.speakingAs?.let { "Speaking now: $it" } ?: if (hub.speakerNote == null) "Starting the voice…" else "No voice yet",
-        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-    )
-    hub.speakerNote?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
-    // how the voice does on this very phone, once it has said something
-    if (!hub.speaking) hub.speakerLoad()?.let { load ->
-        Text(
-            "On this phone it takes %.1f s to make 1 s of speech.".format(load) + if (load > 0.9f) " That is too slow, so it will get stuck. Pick a Piper voice or the phone's own." else "",
-            style = MaterialTheme.typography.labelSmall,
-        )
+internal fun VoicePage(hub: Hub) {
+    Card {
+        Text(hub.speakingAs?.let { "Speaking now: $it" } ?: if (hub.speakerNote == null) "Starting the voice…" else "No voice yet", fontWeight = FontWeight.Medium)
+        hub.speakerNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        // how the voice does on this very phone, once it has said something
+        if (!hub.speaking) hub.speakerLoad()?.let { load ->
+            Note("On this phone it takes %.2f s to make 1 s of speech.".format(load) + if (load > 0.9f) " That is too slow, so it will get stuck. Pick a Piper voice or the phone's own." else "")
+        }
+        var speak by remember { mutableStateOf(hub.store.speak) }
+        SwitchRow("Read every answer aloud", speak) { speak = it; hub.store.speak = it }
+        Note("Answers to spoken questions are always read aloud. English only for now.")
     }
-    Voices.piper.forEach { VoiceRow(hub, it) }
-    VoiceRow(hub, Voices.PHONE)
-
+    Heading("Choose a voice")
+    Card { Voices.piper.forEach { VoiceRow(hub, it) }; VoiceRow(hub, Voices.PHONE) }
     var more by remember { mutableStateOf(Voices.kokoro.any { it.id == hub.speakerChoice.id }) }
     TextButton(onClick = { more = !more }) { Text(if (more) "Hide the Kokoro voices" else "More voices: Kokoro (slow)") }
     if (more) {
-        Text("Kokoro needs a very fast phone. On others it gets stuck between sentences. The five voices share one download.", style = MaterialTheme.typography.labelSmall)
-        Voices.kokoro.forEach { VoiceRow(hub, it) }
+        Card { Voices.kokoro.forEach { VoiceRow(hub, it) } }
+        Note("Kokoro needs a very fast phone. On others it gets stuck between sentences. The five voices share one download.")
     }
+}
 
-    var speak by remember { mutableStateOf(hub.store.speak) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Read every answer aloud", Modifier.weight(1f)); Switch(checked = speak, onCheckedChange = { speak = it; hub.store.speak = it })
-    }
-    Text("Answers to spoken questions are always read aloud.", style = MaterialTheme.typography.labelSmall)
-
-    Text("Speech to text", fontWeight = FontWeight.Medium)
-    when (val v = hub.voice) {
-        VoiceState.Off -> {
-            Text("Needed for the microphone and the live chat. Your words are turned into text on this phone.", style = MaterialTheme.typography.labelSmall)
-            val voiceToo = hub.speakerChoice.pack?.takeIf { !hub.isOnPhone(hub.speakerChoice) && hub.voiceDownloads[it.key] == null }
-            Button(onClick = { hub.enableVoice() }) { Text("Download (${mb(VoiceFiles.parakeet.bytes + (voiceToo?.bytes ?: 0))}${if (voiceToo != null) " with ${hub.speakerChoice.name}'s voice" else ""})") }
+/** Turning spoken questions into text. */
+@Composable
+internal fun SpeechPage(hub: Hub) {
+    Card {
+        Text("Speak your questions", fontWeight = FontWeight.Medium)
+        Note("Needed for the microphone and the live chat. Your words are turned into text on this phone, without internet. English only for now.")
+        when (val v = hub.voice) {
+            VoiceState.Off -> {
+                val voiceToo = hub.speakerChoice.pack?.takeIf { !hub.isOnPhone(hub.speakerChoice) && hub.voiceDownloads[it.key] == null }
+                Button(onClick = { hub.enableVoice() }) { Text("Download (${mb(VoiceFiles.parakeet.bytes + (voiceToo?.bytes ?: 0))}${if (voiceToo != null) " with ${hub.speakerChoice.name}'s voice" else ""})") }
+            }
+            VoiceState.Loading -> Text("Starting…")
+            VoiceState.Ready -> {
+                Text(if (hub.oldListener) "On this phone (Whisper, the slower one)" else "On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { hub.deleteListener() }) { Text("Delete") }
+            }
+            else -> Fetch(v, onRetry = { hub.enableVoice() })
         }
-        VoiceState.Loading -> Text("Starting…")
-        VoiceState.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (hub.oldListener) "On this phone (Whisper, the slower one)" else "On this phone", Modifier.weight(1f)); TextButton(onClick = { hub.deleteListener() }) { Text("Delete") }
-        }
-        else -> Fetch(v, onRetry = { hub.enableVoice() })
     }
     hub.newListener?.let {
-        Text("A faster speech to text (${mb(VoiceFiles.parakeet.bytes)}) replaces it once it has been downloaded over Wi-Fi.", style = MaterialTheme.typography.labelSmall)
-        Fetch(it, onRetry = { hub.getNewListener() }, onNow = { hub.getNewListener() })
+        Card {
+            Text("A faster one is on its way", fontWeight = FontWeight.Medium)
+            Note("It is ${mb(VoiceFiles.parakeet.bytes)} and replaces Whisper once it has been downloaded over Wi-Fi.")
+            Fetch(it, onRetry = { hub.getNewListener() }, onNow = { hub.getNewListener() })
+        }
     }
-    Text("Voices made with Piper (MIT) from public domain recordings; the word list comes from Kokoro (Apache-2.0).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -89,12 +89,7 @@ private fun VoiceRow(hub: Hub, v: VoiceChoice) {
     val getting = v.pack?.let { hub.voiceDownloads[it.key] }
     val picked = hub.speakerChoice.id == v.id
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = getting == null) { hub.pickVoice(v) }, verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = picked, enabled = getting == null || picked, onClick = { hub.pickVoice(v) })
-            Column(Modifier.weight(1f)) {
-                Text(v.name)
-                Text(v.about, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        ChoiceRow(v.name, v.about, picked, enabled = getting == null, onPick = { hub.pickVoice(v) }) {
             when {
                 getting != null -> TextButton(onClick = { hub.cancelVoice(v) }) { Text("Cancel") }
                 !have -> OutlinedButton(onClick = { hub.getVoice(v) }) { Text("Get (${mb(v.pack!!.bytes)})") }
@@ -103,6 +98,23 @@ private fun VoiceRow(hub: Hub, v: VoiceChoice) {
             }
         }
         if (getting != null && picked) Fetch(getting, onRetry = { hub.getVoice(v) }, onNow = { hub.getVoice(v) })
+    }
+}
+
+/** A radio button with a name, a line about it, and a button at the end. With large text the button goes under the text, which would otherwise be squeezed. */
+@Composable
+internal fun ChoiceRow(name: String, about: String, picked: Boolean, enabled: Boolean, onPick: () -> Unit, button: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val beside = maxWidth / LocalDensity.current.fontScale >= 270.dp
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = picked, enabled = enabled || picked, onClick = onPick)
+            Column(Modifier.weight(1f)) {
+                Text(name)
+                Text(about, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!beside) button()
+            }
+            if (beside) button()
+        }
     }
 }
 
