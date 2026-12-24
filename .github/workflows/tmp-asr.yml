@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: |
-          sudo apt-get install -y ffmpeg >/dev/null 2>&1
+          sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg
           sudo mkdir -p /home/claude/asr; sudo chown -R $USER /home/claude; cp tmp-asr/* /home/claude/asr/; cd /home/claude/asr; mkdir t; mv sent.txt t/
           R=https://github.com/k2-fsa/sherpa-onnx/releases/download
           get(){ curl -fsSL --retry 3 $1 | tar xj; }
