@@ -140,22 +140,60 @@ class Hub(private val app: Application) {
         downloadProblem = null
         Models.all.filter { it.id !in haveModels && downloads[it.id] == null }.forEach { m ->
             downloads[m.id] = Fetching(0, m.bytes, false, null, false)
-            scope.launch {
-                val id = withContext(Dispatchers.IO) { File(fetcher.dir, m.file + ".part").delete(); fetcher.start(m.url, m.file + ".part", "${m.name} model") }
-                store.setDownloadId(m.id, id)
-                watch(m, id)
-            }
+            split(m)
         }
+    }
+
+    /** True while a model comes in parts. */
+    val splitting get() = splits.isNotEmpty()
+    private val splits = mutableStateMapOf<String, Job>()
+    private fun splitFile(m: ModelChoice) = File(fetcher.dir, m.file + ".split")
+
+    /** Downloads [m] over several connections at once, or goes on with that. */
+    private fun split(m: ModelChoice) {
+        val file = splitFile(m)
+        splits[m.id] = scope.launch {
+            try {
+                leaving.remove(m.id)?.join()
+                SplitDownload(m.url, file, if (m.bytes > 500_000_000) 8 else 4, fetcher::awaitNetwork) { p ->
+                    main.post { if (splits[m.id]?.isActive == true) downloads[m.id] = Fetching(p.done, p.total, false, null, p.waiting && p.speed == 0L, p.speed, p.parts, p.checking) }
+                }.run()
+                arrived(m, file)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                Log.w("AiHelper", "download ${m.id}", e)
+                downloads.remove(m.id)
+                downloadProblem = "${m.name}: " + ((e as? DownloadStopped)?.message ?: "The download stopped (${e.message}). Try again.")
+            } finally { if (splits[m.id] === coroutineContext[Job]) splits.remove(m.id) }
+        }
+        keepDownloading()
+    }
+
+    /** Lets a running model download go on when the app isn't on the screen. Android allows that to begin only while it is. */
+    fun keepDownloading() { if (splitting) DownloadService.start(app) }
+
+    /** Takes a model that has come completely into use. */
+    private suspend fun arrived(m: ModelChoice, file: File) {
+        val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeGguf(file) && file.renameTo(fileOf(m))).also { if (!it) SplitDownload.delete(file) } }
+        downloads.remove(m.id)
+        if (ok) { haveModels = haveModels + m.id; if (haveModels.size == Models.all.size) startModels() }
+        else downloadProblem = "The downloaded file of ${m.name} isn't a model. Download it again."
     }
 
     fun cancelDownload() {
         Models.all.filter { downloads[it.id] != null }.forEach { m ->
             watchers.remove(m.id)?.cancel(); downloads.remove(m.id)
             val id = store.downloadId(m.id); store.setDownloadId(m.id, -1)
-            scope.launch(Dispatchers.IO) { fetcher.cancel(id); File(fetcher.dir, m.file + ".part").delete() }
+            val job = splits.remove(m.id)
+            job?.cancel()
+            // not before it has stopped writing
+            leaving[m.id] = scope.launch(Dispatchers.IO) { job?.join(); fetcher.cancel(id); File(fetcher.dir, m.file + ".part").delete(); SplitDownload.delete(splitFile(m)) }
         }
     }
 
+    /** Cancelled downloads that are still being cleaned up. */
+    private val leaving = mutableMapOf<String, Job>()
+
+    /** A download that an older version of the app began with Android's download service. */
     private fun watch(m: ModelChoice, id: Long) {
         watchers[m.id]?.cancel()
         watchers[m.id] = scope.launch {
@@ -171,13 +209,7 @@ class Hub(private val app: Application) {
                 delay(700)
             }
             store.setDownloadId(m.id, -1)
-            val ok = withContext(Dispatchers.IO) {
-                val part = File(fetcher.dir, m.file + ".part")
-                (Fetcher.looksLikeGguf(part) && part.renameTo(fileOf(m))).also { if (!it) part.delete() }
-            }
-            downloads.remove(m.id)
-            if (ok) { haveModels = haveModels + m.id; if (haveModels.size == Models.all.size) startModels() }
-            else downloadProblem = "The downloaded file of ${m.name} isn't a model. Download it again."
+            arrived(m, File(fetcher.dir, m.file + ".part"))
         }
     }
 
@@ -928,6 +960,8 @@ class Hub(private val app: Application) {
         Models.all.forEach { m -> store.downloadId(m.id).takeIf { it >= 0 }?.let { downloads[m.id] = Fetching(0, m.bytes, false, null, false); watch(m, it) } }
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
         if (haveModels.size == Models.all.size) model = ModelState.Loading
+        // a download in parts goes on where it was when the app was closed
+        Models.all.filter { it.id !in haveModels && downloads[it.id] == null && SplitDownload.begun(splitFile(it)) }.forEach { m -> downloads[m.id] = Fetching(0, m.bytes, false, null, false); split(m) }
         val last = chatId
         val open = scope.launch {
             val old = withContext(Dispatchers.IO) { chats.load(last) }

@@ -41,7 +41,7 @@ class SettingsPicturesTest {
     @Test fun everyPageOpensAndCanBeRead() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val hub = (app as AiApp).hub
-        val dir = File(app.filesDir, "pictures").apply { deleteRecursively(); mkdirs() }
+        val dir = File(app.filesDir, "pictures").apply { mkdirs() }
         var part by mutableStateOf<SettingsPart?>(null)
         var look by mutableStateOf("light")
         var text by mutableStateOf(1f)
