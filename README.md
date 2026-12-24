@@ -14,7 +14,7 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
 
   Several can be kept; one is in memory at a time. Pick it from the message box at any time; the chat stays.
 - **A router before the model:** a tiny classifier decides what you want. Opening an app, the time, the date and other phone facts are done at once, without the model. See "The router".
-- **A bigger model for hard questions:** the model you pick answers everyday questions and stays loaded. For maths and reasoning, Phi-4 mini or Llama 3.2 3B takes over, if you have downloaded one and the phone has memory for both. This can be switched off.
+- **Auto:** Thunai chooses the model for each question. A small one stays loaded and answers fast; for hard maths and reasoning, Phi-4 mini or Llama 3.2 3B takes over, if you have downloaded one, it isn't too heavy for the phone, and enough memory is free. Pick a model yourself in the message box and it answers everything.
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). With Qwen2.5 1.5B on an ARM server it wrote 20% faster and read 12% faster; phones may differ.
 - **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings › Models and downloads can change the number.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.

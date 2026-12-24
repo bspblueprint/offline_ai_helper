@@ -31,6 +31,7 @@ struct Slot {
 Slot g_slots[2];
 Slot *g = &g_slots[0];  // the one in use; changed only while g_lock is held
 std::atomic<bool> g_stop{false};
+std::atomic<bool> g_cancel_load{false};
 std::mutex g_lock;
 bool g_backends = false;
 // The threads that do the sums. They are made once for each load and kept: making new ones for every word costs time, and a
@@ -189,6 +190,8 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv 
     free_all();
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
+    g_cancel_load = false;
+    mp.progress_callback = [](float, void *) { return !g_cancel_load.load(); };
     try {
         g->model = llama_model_load_from_file(jstr(env, path).c_str(), mp);
         if (!g->model) return 1;
@@ -230,6 +233,8 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv 
 }
 
 JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeStop(JNIEnv *, jobject) { g_stop = true; }
+
+JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeCancelLoad(JNIEnv *, jobject) { g_cancel_load = true; }
 
 JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeUnload(JNIEnv *, jobject, jint slot) {
     // the bigger model is unloaded in the background, which must not cut off an answer of the other one

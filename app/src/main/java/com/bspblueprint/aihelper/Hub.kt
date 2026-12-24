@@ -119,7 +119,12 @@ class Hub(private val app: Application) {
     private var hearing: Hearing? = null
     private var listener: Listener? = null
 
-    val choice: ModelChoice get() = Models.byId(store.model)
+    /** True when the app chooses the model for each question. */
+    var auto by mutableStateOf(store.auto); private set
+    /** The model that is loaded, or being loaded: the picked one, or with Auto the one for everyday questions. */
+    var choice by mutableStateOf(Models.byId(store.model)); private set
+    private fun onPhone() = Models.all.filter(::isDownloaded)
+    private fun everyday() = Fit.everyday(Models.byId(store.model), onPhone())
     private fun modelFile(c: ModelChoice = choice) = File(fetcher.dir, c.file)
 
 
@@ -136,7 +141,8 @@ class Hub(private val app: Application) {
 
     private fun resumeModels() {
         Models.all.forEach { c -> store.downloadId(c.id).takeIf { it >= 0 }?.let { watch(c, it) } }
-        val c = choice
+        val c = if (auto) everyday() ?: choice else choice
+        choice = c
         model = if (isDownloaded(c)) ModelState.Loading.also { modelJob = scope.launch { load(modelFile(c)) } } else ModelState.Missing
         readAhead()
     }
@@ -178,16 +184,34 @@ class Hub(private val app: Application) {
             downloads.remove(c.id)
             if (!ok) { part.delete(); downloadProblems[c.id] = "The downloaded file isn't a model. Download it again."; return@launch }
             // the first model downloaded, or the one picked, starts at once
-            if (c.id == store.model || model == ModelState.Missing) use(c)
+            if (auto) { while (busy) delay(300); if (model == ModelState.Missing || everyday() != choice) useAuto() }
+            else if (c.id == store.model || model == ModelState.Missing) use(c)
         }
     }
 
     /** Makes [c] the model that answers. Switching takes a few seconds. */
     fun use(c: ModelChoice) {
         if (busy) return
-        freeBig()
+        store.auto = false; auto = false
         store.model = c.id
+        start(c)
+    }
+
+    /** Lets the app choose: a small model stays loaded, and a bigger one answers hard questions if the phone can run it. */
+    fun useAuto() {
+        if (busy) return
+        store.auto = true; auto = true
+        val c = everyday() ?: choice
+        if (c == choice && (model == ModelState.Ready || model == ModelState.Loading)) return
+        start(c)
+    }
+
+    private fun start(c: ModelChoice) {
+        freeBig()
+        choice = c
         modelJob?.cancel()
+        // someone who switches while a big model is still loading doesn't have to wait for it
+        Llm.cancelLoad()
         aheadJob?.cancel()
         // loading frees the old model first; that waits for the words being read, so it isn't done here on the main thread
         Llm.stop()
@@ -216,14 +240,16 @@ class Hub(private val app: Application) {
     fun setThreads(n: Int) {
         if (n == store.threads) return
         store.threads = n
-        if (model == ModelState.Ready && !busy) use(choice)
+        if (model == ModelState.Ready && !busy) start(choice)
     }
 
     fun deleteModel(c: ModelChoice) {
         if (busy) return
-        if (c.id == store.model) { modelJob?.cancel(); Llm.unload(); model = ModelState.Missing }
         if (c == bigChoice) freeBig()
         modelFile(c).delete()
+        if (c != choice) return
+        val next = if (auto) everyday() else null
+        if (next != null) start(next) else { modelJob?.cancel(); Llm.unload(); model = ModelState.Missing }
     }
 
     private val phoneMemory by lazy { phone.memory().totalMem }
@@ -255,15 +281,22 @@ class Hub(private val app: Application) {
 
     fun send(text: String, spoken: Boolean = false) {
         val q = text.trim()
-        if (q.isEmpty() || busy) return
+        if (q.isEmpty() || busy || waiting != null) return
         stopSpeaking()
         val aloud = spoken || store.speak
         answerJob = scope.launch {
             if (act(q, aloud)) return@launch
+            if (model == ModelState.Loading) {
+                waiting = q
+                try { while (model == ModelState.Loading) delay(100) } finally { waiting = null }
+            }
             if (model != ModelState.Ready || busy) return@launch
             if (aloud) answerAloud(q) else answer(q)
         }
     }
+
+    /** A question that was asked while the model was still being loaded. */
+    var waiting by mutableStateOf<String?>(null); private set
 
     // ---------- things done without the model ----------
 
@@ -416,9 +449,9 @@ class Hub(private val app: Application) {
     /** Loads the bigger model beside the everyday one, if there is one on the phone and memory for both. Null when the everyday one should answer. */
     private suspend fun bigModel(): ModelChoice? {
         bigRest?.cancel()
-        if (!store.bigForHard) return null
+        if (!auto) return null
         val loaded = bigChoice
-        val c = Fit.bigger(choice, Models.all.filter(::isDownloaded), phone.memory().availMem, loaded)
+        val c = Fit.bigger(choice, onPhone(), phone.memory().availMem, loaded, autoThreads)
         if (c != null && c != loaded) {
             loadingBig = true
             val r = try { withContext(Dispatchers.Default) { if (loaded != null) Llm.unload(Llm.BIG); Llm.load(modelFile(c).path, CONTEXT, threads(), Llm.BIG) } } finally { loadingBig = false }
@@ -489,7 +522,7 @@ class Hub(private val app: Application) {
         speaking = false
     }
 
-    fun stop() { Llm.stop(); stopSpeaking(); hearing?.stop() }
+    fun stop() { if (waiting != null) answerJob?.cancel(); Llm.stop(); stopSpeaking(); hearing?.stop() }
 
     fun newChat() {
         if (busy) return

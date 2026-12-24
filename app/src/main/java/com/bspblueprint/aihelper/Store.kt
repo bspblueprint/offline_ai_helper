@@ -15,10 +15,10 @@ class Store(context: Context) {
     var threads: Int
         get() = p.getInt("threads", 0)
         set(v) = p.edit().putInt("threads", v).apply()
-    /** Let a bigger model answer hard questions. Off: the picked model answers everything. */
-    var bigForHard: Boolean
-        get() = p.getBoolean("bigForHard", true)
-        set(v) = p.edit().putBoolean("bigForHard", v).apply()
+    /** Auto: the app chooses the model for each question. Off: [model] answers everything. */
+    var auto: Boolean
+        get() = p.getBoolean("autoModel", true)
+        set(v) = p.edit().putBoolean("autoModel", v).apply()
     var useNotes: Boolean
         get() = p.getBoolean("useNotes", true)
         set(v) = p.edit().putBoolean("useNotes", v).apply()

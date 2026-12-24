@@ -70,4 +70,21 @@ class RouterTest {
         assertEquals("already loaded", Models.LLAMA_3B, Fit.bigger(small, listOf(small, Models.LLAMA_3B), 1_000_000_000, Models.LLAMA_3B))
         assertNull("a big one is the everyday one", Fit.bigger(Models.PHI_4_MINI, both, 6_000_000_000, null))
     }
+
+    @Test fun autoKeepsASmallModelLoaded() {
+        val all = Models.all
+        assertEquals("Phi was picked before", Models.QWEN_15B, Fit.everyday(Models.PHI_4_MINI, all))
+        assertEquals("a small one that was picked stays", Models.LLAMA_1B, Fit.everyday(Models.LLAMA_1B, all))
+        assertEquals("nothing else there", Models.PHI_4_MINI, Fit.everyday(Models.QWEN_15B, listOf(Models.PHI_4_MINI)))
+        assertEquals(Models.QWEN_05B, Fit.everyday(Models.PHI_4_MINI, listOf(Models.PHI_4_MINI, Models.LLAMA_3B, Models.QWEN_05B)))
+        assertNull(Fit.everyday(Models.QWEN_15B, emptyList()))
+    }
+
+    @Test fun autoLeavesOutAModelThatIsTooHeavy() {
+        val all = Models.all
+        // 2 fast cores, as in a Realme X; 4, as in a Pixel 9a
+        assertEquals(Models.LLAMA_3B, Fit.bigger(Models.QWEN_15B, all, 6_000_000_000, null, fastCores = 2))
+        assertNull(Fit.bigger(Models.QWEN_15B, listOf(Models.QWEN_15B, Models.PHI_4_MINI), 6_000_000_000, null, fastCores = 2))
+        assertEquals(Models.PHI_4_MINI, Fit.bigger(Models.QWEN_15B, all, 6_000_000_000, null, fastCores = 4))
+    }
 }

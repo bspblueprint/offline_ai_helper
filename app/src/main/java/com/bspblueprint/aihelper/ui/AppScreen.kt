@@ -187,24 +187,34 @@ private fun ModelChip(hub: Hub, onManage: () -> Unit) {
             Modifier.clip(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(shortName(hub.choice.name) + if (hub.model == ModelState.Loading) " · loading" else "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text((if (hub.auto) "Auto" else shortName(hub.choice.name)) + if (hub.model == ModelState.Loading) " · loading" else "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(" ⌄", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = {
+                    Column(Modifier.widthIn(max = 260.dp)) {
+                        Text("Auto" + if (hub.auto) "  ✓" else "", fontWeight = FontWeight.Medium)
+                        Text(if (hub.auto) "Chooses for each question · ${shortName(hub.choice.name)} is loaded" else "Chooses the model for each question", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                enabled = !hub.busy, onClick = { open = false; hub.useAuto() },
+            )
+            HorizontalDivider()
             Models.all.forEach { m ->
                 val have = hub.isDownloaded(m)
                 val dl = hub.downloads[m.id]
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(shortName(m.name) + if (m.id == hub.choice.id) "  ✓" else "", fontWeight = FontWeight.Medium)
+                            Text(shortName(m.name) + if (!hub.auto && m.id == hub.choice.id) "  ✓" else "", fontWeight = FontWeight.Medium)
                             Text(
                                 when { dl != null -> "Downloading ${dl.percent}%"; have -> "On this phone · ${mb(m.bytes)}"; else -> "Tap to download · ${mb(m.bytes)}" },
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     },
-                    enabled = dl == null && !hub.busy && hub.model != ModelState.Loading,
+                    enabled = dl == null && !hub.busy,
                     onClick = { open = false; if (have) hub.use(m) else hub.download(m) },
                 )
             }
@@ -401,6 +411,7 @@ private fun VoiceLine(hub: Hub) {
         hub.listening -> "Listening… tap ■ when you're done, or just pause."
         hub.transcribing -> "Turning your words into text…"
         hub.speaking -> "Speaking… tap ■ to stop."
+        hub.waiting != null -> "Your question waits until the model is loaded: ${hub.waiting}"
         hub.loadingBig -> "A hard one: loading the bigger model…"
         else -> null
     } ?: return
@@ -415,6 +426,8 @@ private fun VoiceLine(hub: Hub) {
 private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val ready = hub.model == ModelState.Ready
+    // while a model loads, things that need no model work already, and a question waits for it
+    val canAsk = (ready || hub.model == ModelState.Loading) && hub.waiting == null
     val voiceReady = hub.voice == VoiceState.Ready
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(24.dp),
@@ -422,9 +435,9 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     ) {
         Column(Modifier.padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                if (text.isEmpty()) Text(if (ready) "Ask about Linux, BSP, a log…" else "Download a model to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (text.isEmpty()) Text(if (canAsk || ready) "Ask about Linux, BSP, a log…" else "Download a model to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicTextField(
-                    value = text, onValueChange = { text = it }, enabled = ready, maxLines = 6,
+                    value = text, onValueChange = { text = it }, enabled = canAsk || ready, maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.fillMaxWidth(),
                 )
@@ -434,10 +447,10 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 Spacer(Modifier.weight(1f))
                 val busyVoice = hub.listening || hub.speaking
                 when {
-                    hub.busy || busyVoice -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
-                    text.isNotBlank() -> RoundButton("↑", filled = true, enabled = ready) { hub.send(text); text = "" }
+                    hub.busy || busyVoice || hub.waiting != null -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
+                    text.isNotBlank() -> RoundButton("↑", filled = true, enabled = canAsk) { hub.send(text); text = "" }
                     else -> {
-                        MicButton(enabled = ready && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
+                        MicButton(enabled = canAsk && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
                         Spacer(Modifier.width(4.dp))
                         // live voice chat
                         RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings(SettingsPart.Speech) }

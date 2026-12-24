@@ -235,4 +235,45 @@ class OnPhoneTest {
         assertEquals("nothing is loaded there any more", com.bspblueprint.aihelper.llm.ChatResult.NO_MODEL, Llm.chat(chat, 4, 0f, Llm.BIG) { true }.code)
         Llm.unload()
     }
+
+    /**
+     * As on a phone where Phi-4 mini was picked: Auto starts with the small model, a question can be asked while it loads, and the choice can be
+     * changed both ways in the middle of loading. The big file here is the small model under Phi's name.
+     */
+    @Test fun autoStartsWithTheSmallModel() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = ctx.applicationContext as Application
+        val small = com.bspblueprint.aihelper.llm.Models.QWEN_05B; val phi = com.bspblueprint.aihelper.llm.Models.PHI_4_MINI
+        val store = Store(app).apply { model = phi.id; auto = true; speak = false; currentChat = null }
+        val files = listOf(small, phi).map { File(Fetcher(app).dir, it.file) }
+        files.forEach { if (!it.exists()) File(dir, small.file).copyTo(it) }
+        fun until(what: String, done: () -> Boolean) {
+            val began = SystemClock.elapsedRealtime()
+            while (!done()) { assertTrue("$what took too long", SystemClock.elapsedRealtime() - began < 120_000); Thread.sleep(10) }
+            Log.i("AiHelperTest", "auto: $what after ${SystemClock.elapsedRealtime() - began} ms")
+        }
+        lateinit var hub: Hub
+        inst.runOnMainSync { hub = Hub(app); hub.newChat() }
+        assertEquals(small, hub.choice); assertEquals(ModelState.Loading, hub.model)
+        inst.runOnMainSync { hub.send("What is the time now?") }
+        until("the time, while the model loads") { hub.messages.size == 2 }
+        assertTrue(hub.messages.last().text.startsWith("It is "))
+        inst.runOnMainSync { hub.send("Name one colour of the rainbow.") }
+        until("a question that waited") { hub.messages.size == 4 && !hub.busy }
+        assertTrue(hub.messages.last().text.isNotBlank() && hub.messages.last().model == "Qwen2.5 0.5B")
+        // picked by hand, then back to Auto before it has been loaded
+        inst.runOnMainSync { hub.use(phi) }
+        assertEquals(phi, hub.choice); assertFalse(store.auto)
+        inst.runOnMainSync { hub.useAuto() }
+        assertEquals(small, hub.choice); assertTrue(store.auto)
+        until("back to the small one") { hub.model == ModelState.Ready }
+        inst.runOnMainSync { hub.use(phi) }
+        until("the picked one") { hub.model == ModelState.Ready }
+        assertEquals(phi, hub.choice)
+        inst.runOnMainSync { hub.deleteModel(phi); hub.useAuto() }
+        until("auto again") { hub.model == ModelState.Ready }
+        assertEquals(small, hub.choice)
+        inst.runOnMainSync { hub.deleteModel(small) }
+        assertEquals(ModelState.Missing, hub.model)
+    }
 }

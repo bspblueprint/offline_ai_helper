@@ -55,6 +55,7 @@ import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.VoiceState
+import com.bspblueprint.aihelper.llm.Fit
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.update.UpdateState
@@ -96,7 +97,7 @@ private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
     SettingsPart.Models -> when {
         hub.downloads.isNotEmpty() -> "Downloading ${hub.downloads.values.first().percent}%"
         hub.model == ModelState.Missing -> "No model yet"
-        else -> hub.choice.name.removeSuffix(" Instruct")
+        else -> (if (hub.auto) "Auto · " else "") + hub.choice.name.removeSuffix(" Instruct")
     }
     SettingsPart.Voice -> hub.speakingAs ?: hub.speakerChoice.name
     SettingsPart.Speech -> when (val v = hub.voice) {
@@ -198,14 +199,14 @@ internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T
 @Composable
 private fun ModelsPage(hub: Hub) {
     val (have, more) = Models.all.partition { hub.isDownloaded(it) && hub.downloads[it.id] == null }
+    Card {
+        SwitchRow("Auto", hub.auto) { on -> if (!hub.busy) { if (on) hub.useAuto() else hub.use(hub.choice) } }
+        Note("Thunai chooses the model for each question. A small one stays loaded and answers fast. For hard maths and reasoning a bigger one takes over, if it is on this phone, not too heavy for it, and enough memory is free. Pick a model yourself and it answers everything.")
+        if (hub.auto && have.none(Fit::isSmall)) Text("Download a small model too, such as Qwen2.5 1.5B, so that the app starts fast.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
     if (have.isNotEmpty()) { Heading("On this phone"); have.forEach { Card { ModelRow(hub, it) } } }
     if (more.isNotEmpty()) { Heading("Get more"); more.forEach { Card { ModelRow(hub, it) } } }
     Note("You can keep several models. One is in memory at a time; switching takes a few seconds.")
-    Card {
-        var big by remember { mutableStateOf(hub.store.bigForHard) }
-        SwitchRow("Bigger model for hard questions", big) { big = it; hub.store.bigForHard = it; if (!it) hub.freeBig() }
-        Note("The model you pick answers everything else and stays loaded. For maths and reasoning, Phi-4 mini or Llama 3.2 3B takes over, if you have downloaded one and enough memory is free. Off: the model you pick answers everything.")
-    }
     Heading("Processor cores for answers")
     Card {
         var threads by remember { mutableStateOf(hub.store.threads) }
@@ -226,7 +227,7 @@ private fun ModelRow(hub: Hub, m: ModelChoice) {
     val dl = hub.downloads[m.id]
     val have = hub.isDownloaded(m) && dl == null
     Text(m.name.removeSuffix(" Instruct"), fontWeight = FontWeight.Medium)
-    if (active && have) Text(if (hub.model == ModelState.Loading) "Loading…" else "In use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    if (active && have) Text(if (hub.model == ModelState.Loading) "Loading…" else if (hub.auto) "Loaded by Auto" else "In use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     Note(m.about)
     hub.fitNote(m)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     hub.downloadProblems[m.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -237,7 +238,7 @@ private fun ModelRow(hub: Hub, m: ModelChoice) {
             TextButton(onClick = { hub.cancelDownload(m) }) { Text("Cancel") }
         }
         have -> FlowRow {
-            if (!active || hub.model is ModelState.Problem) TextButton(onClick = { hub.use(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Use this one") }
+            if (!active || hub.auto || hub.model is ModelState.Problem) TextButton(onClick = { hub.use(m) }, enabled = !hub.busy) { Text("Use this one") }
             TextButton(onClick = { hub.deleteModel(m) }, enabled = !hub.busy && hub.model != ModelState.Loading) { Text("Delete") }
         }
         else -> OutlinedButton(onClick = { hub.download(m) }) { Text("Download (${mb(m.bytes)})") }

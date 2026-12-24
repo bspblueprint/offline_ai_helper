@@ -34,6 +34,7 @@ object Llm {
     private external fun nativeLoad(slot: Int, path: String, nCtx: Int, nThreads: Int): Int
     private external fun nativeWarm(slot: Int, system: ByteArray): Int
     private external fun nativeStop()
+    private external fun nativeCancelLoad()
     private external fun nativeUnload(slot: Int)
     private external fun nativeSystemInfo(): String
     private external fun nativeChat(slot: Int, roles: Array<String>, texts: Array<ByteArray>, maxNew: Int, temp: Float, callback: Pieces): LongArray
@@ -58,6 +59,8 @@ object Llm {
 
     fun unload(slot: Int = EVERYDAY) { nativeUnload(slot); paths.set(slot, null) }
     fun stop() = nativeStop()
+    /** Gives up a model that is being loaded, so that another one can be loaded at once. */
+    fun cancelLoad() = nativeCancelLoad()
     fun systemInfo(): String = nativeSystemInfo()
 
     /** Writes the next answer of a chat. Slow: run it off the main thread. */
