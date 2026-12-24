@@ -168,3 +168,13 @@ jobs:
       - name: What the tests measured
         if: always()
         run: adb logcat -d -s AiHelperTest | cut -c1-600
+      - name: Pictures of the screens
+        if: always()
+        run: |
+          mkdir -p pictures
+          for f in $(adb shell run-as com.bspblueprint.aihelper ls files/pictures | tr -d '\r'); do adb exec-out run-as com.bspblueprint.aihelper cat "files/pictures/$f" > "pictures/$f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pictures
+          path: pictures
