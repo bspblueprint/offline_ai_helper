@@ -14,14 +14,4 @@ class CoresTest {
         assertEquals(4, Cores.count(emptyList()))
     }
 
-    @Test fun saysWhatToExpectOfABigModel() {
-        val gb8 = 7_800_000_000L
-        fun note(m: com.bspblueprint.aihelper.llm.ModelChoice, memory: Long, cores: Int) = com.bspblueprint.aihelper.llm.Fit.note(m.bytes, memory, cores)
-        val m = com.bspblueprint.aihelper.llm.Models
-        assertEquals(null, note(m.QWEN_15B, gb8, 2)); assertEquals(null, note(m.LLAMA_1B, gb8, 4))
-        // a Realme X has 2 fast cores, a Pixel 9a has 4; both have 8 GB
-        assertEquals(true, note(m.PHI_4_MINI, gb8, 2)!!.startsWith("Heavy for this phone"))
-        assertEquals(true, note(m.PHI_4_MINI, gb8, 4)!!.startsWith("Runs on this phone, but tight"))
-        assertEquals(true, note(m.PHI_4_MINI, 3_900_000_000L, 4)!!.startsWith("Not for this phone"))
-    }
 }

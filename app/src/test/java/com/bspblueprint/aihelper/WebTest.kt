@@ -55,6 +55,6 @@ class WebTest {
         assertNull(WebAnswers.readPlace("""{"generationtime_ms":0.5}"""))
         val w = """{"current":{"temperature_2m":27.6,"relative_humidity_2m":80,"weather_code":2,"wind_speed_10m":9},"daily":{"weather_code":[61,0],"temperature_2m_max":[29.2,30],"temperature_2m_min":[23,22.6],"precipitation_probability_max":[70,null]}}"""
         assertEquals("In Chennai it is 28 °C now, partly cloudy, with 80% humidity. Today: rain, 23 to 29 °C, 70% chance of rain. Tomorrow: clear, 23 to 30 °C.", WebAnswers.readWeather(w, "Chennai"))
-        assertEquals("100 USD is 8,950.00 INR. The rate is the European Central Bank's of 2026-12-24.".replace("8,950.00", "8,950"), WebAnswers.readRate("""{"date":"2026-12-24","rates":{"INR":89.5}}""", Lookup.Money(100.0, "USD", "INR")))
+        assertEquals("100 USD is 8,950.00 INR. The rate is the European Central Bank's, taken on 2026-12-24.".replace("8,950.00", "8,950"), WebAnswers.readRate("""{"date":"2026-12-24","rates":{"INR":89.5}}""", Lookup.Money(100.0, "USD", "INR")))
     }
 }

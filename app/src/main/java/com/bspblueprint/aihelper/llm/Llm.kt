@@ -23,7 +23,7 @@ data class ChatResult(val code: Int, val promptTokens: Int, val reused: Int, val
     }
 }
 
-/** The small language model, run by llama.cpp on the phone's processor. Everything stays on the phone. */
+/** The two language models, run by llama.cpp on the phone's processor. Everything stays on the phone. */
 @Keep
 object Llm {
     init {
@@ -31,37 +31,36 @@ object Llm {
     }
 
     private external fun nativeInit(libDir: String)
-    private external fun nativeLoad(slot: Int, path: String, nCtx: Int, nThreads: Int): Int
-    private external fun nativeWarm(slot: Int, system: ByteArray): Int
+    private external fun nativeLoad(slot: Int, path: String, nCtx: Int, nThreads: Int, noThink: Boolean): Int
+    private external fun nativeWarm(slot: Int, roles: Array<String>, texts: Array<ByteArray>, kept: String): Int
     private external fun nativeStop()
+    private external fun nativeProgress(): Float
     private external fun nativeUnload(slot: Int)
     private external fun nativeSystemInfo(): String
     private external fun nativeChat(slot: Int, roles: Array<String>, texts: Array<ByteArray>, maxNew: Int, temp: Float, callback: Pieces): LongArray
 
-    /** The model for everyday questions, and the place beside it for a bigger one. */
-    const val EVERYDAY = 0
-    const val BIG = 1
-
-    private val paths = java.util.concurrent.atomic.AtomicReferenceArray<String?>(2)
-    fun loadedPath(slot: Int = EVERYDAY): String? = paths.get(slot)
     fun init(nativeLibDir: String) = nativeInit(nativeLibDir)
 
     /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory. Slow: run it off the main thread. */
-    fun load(path: String, contextTokens: Int, threads: Int, slot: Int = EVERYDAY): Int {
-        val r = nativeLoad(slot, path, contextTokens, threads)
-        paths.set(slot, if (r == 0) path else null)
-        return r
-    }
+    fun load(slot: Int, path: String, contextTokens: Int, threads: Int, noThink: Boolean): Int = nativeLoad(slot, path, contextTokens, threads, noThink)
 
-    /** Reads the system text ahead of the first question. Slow: run it off the main thread. */
-    fun warm(system: String, slot: Int = EVERYDAY): Int = nativeWarm(slot, system.toByteArray(Charsets.UTF_8))
+    /**
+     * Reads what every question begins with ahead of the first one: the instructions, and examples if there are any. Or takes over what was
+     * kept in [kept] when it was read before (1 then). Slow: run it off the main thread.
+     */
+    fun warm(slot: Int, start: List<Pair<String, String>>, kept: String = ""): Int =
+        nativeWarm(slot, start.map { it.first }.toTypedArray(), start.map { it.second.toByteArray(Charsets.UTF_8) }.toTypedArray(), kept)
 
-    fun unload(slot: Int = EVERYDAY) { nativeUnload(slot); paths.set(slot, null) }
+    fun warm(slot: Int, system: String, kept: String = ""): Int = warm(slot, listOf("system" to system), kept)
+
+    fun unload(slot: Int) = nativeUnload(slot)
     fun stop() = nativeStop()
+    /** How much of the model that is being loaded has been loaded, from 0 to 1. */
+    fun progress(): Float = nativeProgress()
     fun systemInfo(): String = nativeSystemInfo()
 
-    /** Writes the next answer of a chat. Slow: run it off the main thread. */
-    fun chat(messages: List<Pair<String, String>>, maxNew: Int, temp: Float, slot: Int = EVERYDAY, onText: (String) -> Boolean): ChatResult {
+    /** Writes the next answer of a chat, or with [maxNew] 0 only reads the chat. Slow: run it off the main thread. */
+    fun chat(slot: Int, messages: List<Pair<String, String>>, maxNew: Int, temp: Float, onText: (String) -> Boolean): ChatResult {
         val r = nativeChat(
             slot,
             messages.map { it.first }.toTypedArray(),

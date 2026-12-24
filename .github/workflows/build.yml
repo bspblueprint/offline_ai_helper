@@ -113,7 +113,7 @@ jobs:
     needs: build
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -131,10 +131,9 @@ jobs:
       - name: Models
         run: |
           mkdir -p models
-          curl -fsSL --retry 3 -o models/qwen2.5-0.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
-          mkdir -p models/kokoro models/whisper models/packs
-          curl -fsSL --retry 3 -o models/packs/kokoro.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2
-          tar xjf models/packs/kokoro.tar.bz2 -C models/kokoro --strip-components=1 --wildcards '*/model.int8.onnx' '*/voices.bin' '*/tokens.txt' '*/lexicon-us-en.txt'
+          curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
+          curl -fsSL --retry 3 -o models/Qwen3.5-2B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
+          mkdir -p models/whisper models/packs
           curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
           tar xjf models/packs/whisper.tar.bz2 -C models/whisper --strip-components=1 --wildcards '*/base.en-encoder.int8.onnx' '*/base.en-decoder.int8.onnx' '*/base.en-tokens.txt'
           mkdir -p models/parakeet
@@ -152,7 +151,7 @@ jobs:
           image="system-images;android-30;google_apis;x86_64"
           yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
           echo no | avdmanager create avd -n phone -k "$image" -d pixel_4 --force
-          printf 'hw.ramSize=6144\ndisk.dataPartition.size=6G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          printf 'hw.ramSize=7168\ndisk.dataPartition.size=12G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
@@ -165,6 +164,7 @@ jobs:
           adb push models /data/local/tmp/
           adb shell chmod -R a+rX /data/local/tmp/models
           adb shell run-as com.bspblueprint.aihelper sh -c "'mkdir -p files && rm -rf files/models && cp -r /data/local/tmp/models files/models && ls -lR files/models'"
+          adb shell rm -rf /data/local/tmp/models
           adb logcat -c
           adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -120

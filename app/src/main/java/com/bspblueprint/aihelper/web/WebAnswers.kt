@@ -65,13 +65,19 @@ object WebAnswers {
             val rain = days.getJSONArray("precipitation_probability_max").optInt(i, -1)
             return "${sky(days.getJSONArray("weather_code").getInt(i))}, ${days.getJSONArray("temperature_2m_min").getDouble(i).roundToInt()} to ${days.getJSONArray("temperature_2m_max").getDouble(i).roundToInt()} °C" + if (rain >= 0) ", $rain% chance of rain" else ""
         }
-        return "In $place it is ${now.getDouble("temperature_2m").roundToInt()} °C now, ${sky(now.getInt("weather_code"))}, with ${now.getInt("relative_humidity_2m")}% humidity. Today: ${day(0)}. Tomorrow: ${day(1)}."
+        return "In $place it is ${now.getDouble("temperature_2m").roundToInt()} °C now, ${sky(now.getInt("weather_code"))}, with ${now.getInt("relative_humidity_2m")}% humidity. Today: ${day(0)}. Tomorrow: ${day(1)}." + taken(now.optString("time"))
     }
+
+    /** The town's own time of the measurement, "2026-12-24T21:30". */
+    private fun taken(time: String): String = runCatching {
+        val at = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ENGLISH).parse(time)!!
+        " Taken at " + java.text.SimpleDateFormat("h:mm a, d MMMM", Locale.ENGLISH).format(at).replace("am", "AM").replace("pm", "PM") + "."
+    }.getOrDefault("")
 
     fun readRate(json: String, l: Lookup.Money): String {
         val o = JSONObject(json); val rate = o.getJSONObject("rates").getDouble(l.to)
         fun f(v: Double) = String.format(Locale.ENGLISH, if (v < 0.1) "%.4f" else if (v % 1.0 == 0.0) "%,.0f" else "%,.2f", v)
-        return "${f(l.amount)} ${l.from} is ${f(l.amount * rate)} ${l.to}. The rate is the European Central Bank's of ${o.getString("date")}."
+        return "${f(l.amount)} ${l.from} is ${f(l.amount * rate)} ${l.to}. The rate is the European Central Bank's, taken on ${o.getString("date")}."
     }
 
     private fun sky(code: Int) = when (code) {

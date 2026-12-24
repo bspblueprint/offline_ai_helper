@@ -26,7 +26,9 @@ class PhoneFactsTest {
         assertEquals(setOf(About.Storage), PhoneFacts.about("How much storage is free?"))
         assertEquals(setOf(About.Alarm), PhoneFacts.about("When is my next alarm?"))
         assertEquals(setOf(About.Phone), PhoneFacts.about("Which phone is this"))
-        assertTrue(PhoneFacts.forQuestion("battery level?", now).contains("62%, not charging"))
+        assertEquals("\n\n(From my phone, right now: The battery is at 62%, not charging.)", PhoneFacts.forQuestion("battery level?", now))
+        listOf("Explain how the internet works", "Write a poem about rain", "What is a device tree?").filter { PhoneFacts.about(it).isEmpty() }.forEach { assertEquals(it, "", PhoneFacts.forQuestion(it, now)) }
+        listOf("How old is someone born in 1989?", "Plan my week", "When is Pongal?", "How many days until Friday?").forEach { assertTrue(it, "24 December 2026" in PhoneFacts.forQuestion(it, now)) }
         assertEquals("Free storage: 20.5 GB of 128.0 GB.", PhoneFacts.say(now, About.Storage))
         assertEquals("The phone has no internet now.", PhoneFacts.say(now, About.Network))
         assertEquals("No alarm is set.", PhoneFacts.say(now, About.Alarm))

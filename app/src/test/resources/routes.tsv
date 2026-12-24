@@ -1,0 +1,62 @@
+RULE	Open YouTube
+RULE	please open WhatsApp
+RULE	Gmail open pannu
+RULE	Open settings da
+RULE	What is the time now?
+RULE	time enna
+RULE	What is today's date?
+RULE	Which day is it today?
+RULE	how much battery is left
+RULE	temperature in Chennai
+RULE	What is the weather today?
+RULE	NIFTY today
+RULE	gold rate today
+RULE	TCS share price
+RULE	dollar rate today
+SMALL	Correct this: He do not know the answer
+SMALL	Correct my English: Myself Karuna, working as engineer
+SMALL	Fix the grammar: The team have complete the testing
+SMALL	Is this correct: I am here since morning
+SMALL	Please correct the sentence, I didn't got your mail
+SMALL	Correct this sentence: The driver are failing on boot
+SMALL	Reword this: I will do it by today evening
+SMALL	Say this in a better way: The board is not getting power
+SMALL	Fix spelling: enviroment varible is not definied
+SMALL	Grammar check: Each of the boards have a serial number
+SMALL	Correct the tense: I have finished it yesterday
+SMALL	Make this shorter: At this point in time we are not able to find the cause
+SMALL	Another way to say I agree with you
+SMALL	Correct it: Why you are not coming to office
+SMALL	Rephrase this: Can you explain me this again
+BIG	Rephrase professionally: this code is very bad, who wrote it
+BIG	Make this professional: I am waiting for your answer since two days
+BIG	Rewrite this as a formal email to the customer: fix will come next week
+BIG	Convert to a professional statement: I have no time for this work
+BIG	Write a polite reply to my manager saying the task will be late
+BIG	Make this message professional: bro send logs fast
+BIG	Give me a professional status update: tested on two boards, one failed
+BIG	How do I check which driver is bound to a device?
+BIG	What is the difference between a platform driver and an I2C driver?
+BIG	Write a kernel module that prints hello
+BIG	How do I enable debug messages with dynamic debug?
+BIG	Explain the boot flow from ROM code to Linux
+BIG	My board hangs at "Starting kernel". What should I check?
+BIG	Write a C function to set bit 5 of a register
+BIG	Which command shows free memory in Linux?
+BIG	How to add a systemd service in Yocto?
+BIG	What does -EPROBE_DEFER mean?
+BIG	Write a Python script to parse a log file
+BIG	Explain cache coherency in simple words
+BIG	Fix this code: for i in range(10) print(i)
+BIG	Why is this wrong: I have went there
+BIG	Explain the grammar rule for a and an
+BIG	Teach me ten business English phrases
+BIG	What is the difference between "affect" and "effect"?
+BIG	Correct this and explain the mistakes: He go to school yesterday
+BIG	How can I improve my pronunciation?
+BIG	Make it shorter
+BIG	Translate this to Tamil: The meeting is at five
+BIG	If a clock runs at 24 MHz, what divider gives 115200 baud?
+BIG	Give me interview questions for an embedded Linux role
+BIG	How do I open a file in vim?
+BIG	What is the command to see the current date in Linux?
