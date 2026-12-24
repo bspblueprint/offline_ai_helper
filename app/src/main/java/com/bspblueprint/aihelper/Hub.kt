@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bspblueprint.aihelper.llm.ChatResult
+import com.bspblueprint.aihelper.llm.Cores
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
