@@ -7,10 +7,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.Models
+import com.bspblueprint.aihelper.voice.Hearing
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.PhoneSpeaker
 import com.bspblueprint.aihelper.voice.Said
 import com.bspblueprint.aihelper.voice.SherpaSpeaker
+import com.bspblueprint.aihelper.voice.Sound
 import com.bspblueprint.aihelper.voice.SpeechFeed
 import com.bspblueprint.aihelper.voice.VoiceChoice
 import com.bspblueprint.aihelper.voice.Voices
@@ -41,17 +43,17 @@ class VoiceOnPhoneTest {
 
     private fun files(v: VoiceChoice) = File(dir, v.pack!!.key)
 
-    @Test fun piperSpeaksAndWhisperHearsIt() = runBlocking {
+    @Test fun piperSpeaksAndTheAppHearsIt() = runBlocking {
         val speaker = SherpaSpeaker.make(app, Voices.CORI, files(Voices.CORI))
         speaker.synth("Hello.")
         val began = SystemClock.elapsedRealtime()
         val (samples, rate) = speaker.synth("Check the kernel log for the sensor. The devices are listed in the config.")
         log("piper made ${samples.size * 1000L / rate} ms of speech in ${SystemClock.elapsedRealtime() - began} ms")
         SherpaSpeaker.release(speaker)
-        // Whisper takes 16 kHz
+        // speech to text takes 16 kHz
         val n = (samples.size.toLong() * 16000 / rate).toInt()
         val at16 = FloatArray(n + 16000) { i -> if (i >= n) 0f else { val x = i.toDouble() * rate / 16000; val j = x.toInt(); val t = (x - j).toFloat(); samples[j] * (1 - t) + samples[minOf(j + 1, samples.size - 1)] * t } }
-        val listener = Listener(File(dir, "whisper"), 2)
+        val listener = Listener(File(dir, "parakeet"), 2, app.assets)
         val heard = listener.transcribe(at16).lowercase()
         listener.release()
         log("heard: $heard")
@@ -166,5 +168,62 @@ class VoiceOnPhoneTest {
             phone.sayStream(phone.sentences("Check the kernel log. Then check the clock.")) { heard = true }
             assertTrue(heard)
         }
+    }
+
+    /** A recording that arrives as fast as a microphone gives it. After its end comes a faint hiss. */
+    private class Tape(private val speech: FloatArray) : Sound {
+        private var at = 0; private var t0 = 0L
+        private val hiss = java.util.Random(1)
+        override fun start() { t0 = SystemClock.elapsedRealtime() }
+        override fun read(into: ShortArray): Int {
+            val due = t0 + (at + into.size) / 16
+            (due - SystemClock.elapsedRealtime()).let { if (it > 0) Thread.sleep(it) }
+            for (i in into.indices) { val v = (if (at + i < speech.size) speech[at + i] else 0f) + 0.002f * hiss.nextGaussian().toFloat(); into[i] = (v * 32767).toInt().coerceIn(-32768, 32767).toShort() }
+            at += into.size
+            return into.size
+        }
+        override fun stop() {}
+    }
+
+    private fun to16k(samples: FloatArray, rate: Int) = FloatArray((samples.size.toLong() * 16000 / rate).toInt()) { i ->
+        val x = i.toDouble() * rate / 16000; val j = x.toInt(); val t = (x - j).toFloat(); samples[j] * (1 - t) + samples[minOf(j + 1, samples.size - 1)] * t
+    }
+
+    /** Before: Whisper began after 1.2 seconds of quiet. Now the words come during the speech. The times are this test phone's. */
+    @Test fun wordsShowWhileSomeoneSpeaks() = runBlocking {
+        val speaker = SherpaSpeaker.make(app, Voices.CORI, files(Voices.CORI))
+        val asked = listOf("Open YouTube." to listOf("open", "youtube"), "Which command shows why a driver did not probe?" to listOf("command", "driver", "probe"),
+            "The kernel panics because it cannot mount the root file system. What should I check first, the boot arguments or the device tree?" to listOf("kernel", "mount", "check", "device tree"))
+        val tapes = asked.map { (q, _) -> speaker.synth(q).let { (s, r) -> to16k(s, r) } }
+        SherpaSpeaker.release(speaker)
+        val old = Listener(File(dir, "whisper"), 2, app.assets)
+        val oldMs = tapes.map { t -> val b = SystemClock.elapsedRealtime(); val s = old.transcribe(t); (1200 + SystemClock.elapsedRealtime() - b).also { log("whisper: $it ms after the last word: $s") } }
+        old.release()
+        val l = Listener(File(dir, "parakeet"), 2, app.assets)
+        tapes.forEachIndexed { i, tape ->
+            val h = Hearing(l, Tape(tape))
+            val began = SystemClock.elapsedRealtime()
+            val texts = mutableListOf<String>()
+            val text = h.run(onText = { texts += it })
+            val after = SystemClock.elapsedRealtime() - began - tape.size / 16
+            log("now: $after ms after the last word, first words ${h.firstWordsAt} ms into ${tape.size / 16} ms, ${h.updates} updates, waited ${h.waitedMs} ms for the text: $text")
+            asked[i].second.forEach { assertTrue("$it in: $text", it in text.lowercase()) }
+            assertTrue("before ${oldMs[i]} ms, now $after ms", after < oldMs[i])
+            assertTrue("words should show during the speech: $texts", h.firstWordsAt in 1..(tape.size / 16 + 300))
+        }
+        // soft speech, which a loudness check misses
+        val soft = Hearing(l, Tape(FloatArray(tapes[1].size) { tapes[1][it] * 0.04f })).run()
+        log("soft speech: $soft")
+        assertTrue("soft: $soft", "driver" in soft.lowercase())
+        // nobody speaks
+        val none = Hearing(l, Tape(FloatArray(100)), maxSeconds = 4).run()
+        assertEquals("", none)
+        // stop is pressed in the middle
+        val cut = Hearing(l, Tape(tapes[2]))
+        launch(Dispatchers.Default) { kotlinx.coroutines.delay(2500); cut.stop() }
+        val part = cut.run()
+        log("stopped early: $part")
+        assertTrue(part, "kernel" in part.lowercase() && "arguments" !in part.lowercase())
+        l.release()
     }
 }

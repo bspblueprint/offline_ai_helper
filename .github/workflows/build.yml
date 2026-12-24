@@ -133,6 +133,11 @@ jobs:
           tar xjf models/packs/kokoro.tar.bz2 -C models/kokoro --strip-components=1 --wildcards '*/model.int8.onnx' '*/voices.bin' '*/tokens.txt' '*/lexicon-us-en.txt'
           curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
           tar xjf models/packs/whisper.tar.bz2 -C models/whisper --strip-components=1 --wildcards '*/base.en-encoder.int8.onnx' '*/base.en-decoder.int8.onnx' '*/base.en-tokens.txt'
+          mkdir -p models/parakeet
+          curl -fsSL --retry 3 -o models/packs/parakeet.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2
+          tar xjf models/packs/parakeet.tar.bz2 -C models/parakeet --strip-components=2 --wildcards '*/*.onnx' '*/tokens.txt'
+          # whisper: what older versions of the app used
+          rm models/packs/whisper.tar.bz2
           find models -type f | xargs ls -l
       - name: Start Android 11
         run: |

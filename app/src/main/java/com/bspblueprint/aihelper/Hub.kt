@@ -22,9 +22,10 @@ import com.bspblueprint.aihelper.notes.Notes
 import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.DamagedPack
 import com.bspblueprint.aihelper.voice.Engine
+import com.bspblueprint.aihelper.voice.Hearing
 import com.bspblueprint.aihelper.voice.Listener
+import com.bspblueprint.aihelper.voice.Microphone
 import com.bspblueprint.aihelper.voice.PhoneSpeaker
-import com.bspblueprint.aihelper.voice.Recorder
 import com.bspblueprint.aihelper.voice.SherpaSpeaker
 import com.bspblueprint.aihelper.voice.Speaker
 import com.bspblueprint.aihelper.voice.SpeechFeed
@@ -85,6 +86,8 @@ class Hub(private val app: Application) {
     var busy by mutableStateOf(false); private set
     var listening by mutableStateOf(false); private set
     var transcribing by mutableStateOf(false); private set
+    /** The words of a spoken question, as they are being said. */
+    var hearingText by mutableStateOf(""); private set
     var speaking by mutableStateOf(false); private set
     var micLevel by mutableStateOf(0f); private set
     var docs by mutableStateOf<List<NoteDoc>>(emptyList()); private set
@@ -97,7 +100,7 @@ class Hub(private val app: Application) {
     private var voiceJob: Job? = null
     private var answerJob: Job? = null
     private var speakJob: Job? = null
-    private var recorder: Recorder? = null
+    private var hearing: Hearing? = null
     private var listener: Listener? = null
 
     val choice: ModelChoice get() = Models.byId(store.model)
@@ -325,14 +328,9 @@ class Hub(private val app: Application) {
 
     private suspend fun callTurn(l: Listener) {
         callPhase = CallPhase.Listening
-        val r = Recorder(maxSeconds = 25).also { recorder = it }
-        listening = true
-        val samples = try { r.record { lv -> main.post { micLevel = lv } } } finally { listening = false; main.post { micLevel = 0f } }
-        if (!callOn || !r.heardSpeech) return
-        callPhase = CallPhase.Hearing
-        val text = try { withContext(Dispatchers.Default) { l.transcribe(samples) } } catch (e: Exception) { "" }
-        val clean = text.replace(Regex("\\[[^]]*]|\\([^)]*\\)"), "").trim()
-        if (!callOn || clean.isEmpty()) return
+        val clean = hear(l, 30, onEnd = { if (callOn) callPhase = CallPhase.Hearing }) { callHeard = it; callReply = "" }
+        if (!callOn) return
+        if (clean.isEmpty()) { delay(100); return }
         callHeard = clean; callReply = ""
         callPhase = CallPhase.Thinking
         val sb = StringBuilder()
@@ -344,16 +342,16 @@ class Hub(private val app: Application) {
     }
 
     /** Stops the answer that is being said, and listens again. */
-    fun interrupt() { Llm.stop(); quiet(); recorder?.stop() }
+    fun interrupt() { Llm.stop(); quiet(); hearing?.stop() }
 
     fun endCall() {
         callOn = false
-        Llm.stop(); quiet(); recorder?.stop()
+        Llm.stop(); quiet(); hearing?.stop()
         callJob?.cancel()
         speaking = false
     }
 
-    fun stop() { Llm.stop(); stopSpeaking(); recorder?.stop() }
+    fun stop() { Llm.stop(); stopSpeaking(); hearing?.stop() }
 
     fun newChat() {
         if (busy) return
@@ -470,9 +468,11 @@ class Hub(private val app: Application) {
 
     /** After the app was closed: goes on with the downloads or the unpacking where they were. */
     private fun resumeVoice() {
-        (listOf(VoiceFiles.whisper) + Voices.all.mapNotNull { it.pack }.distinct()).forEach { p -> if (p.ready(dirOf(p)) && archiveOf(p).exists()) forgetDownload(p) }
+        (listOf(VoiceFiles.parakeet) + Voices.all.mapNotNull { it.pack }.distinct()).forEach { p -> if (p.ready(dirOf(p)) && archiveOf(p).exists()) forgetDownload(p) }
         fun waiting(p: VoicePack) = !p.ready(dirOf(p)) && (store.downloadId(p.key) >= 0 || isDownloaded(p))
-        val w = VoiceFiles.whisper
+        val w = VoiceFiles.parakeet; val old = VoiceFiles.whisper
+        // Whisper is from an older version. Parakeet, which is much faster, comes by itself over Wi-Fi; until then Whisper goes on working.
+        if (old.ready(dirOf(old)) && !w.ready(dirOf(w)) && !waiting(w)) startDownload(w, wifiOnly = true)
         if (w.ready(dirOf(w)) || waiting(w)) watchListener()
         // someone who switched voice on before Piper was here gets the new main voice by itself, over Wi-Fi
         if (w.ready(dirOf(w)) && !store.mainVoiceFetched) { store.mainVoiceFetched = true; Voices.DEFAULT.pack?.let { startDownload(it, wifiOnly = true) } }
@@ -481,37 +481,66 @@ class Hub(private val app: Application) {
 
     // ---------- speech to text ----------
 
-    /** Downloads what is needed to speak to the app: Whisper, and the picked voice if it isn't on the phone yet. */
+    /** Downloads what is needed to speak to the app: Parakeet, and the picked voice if it isn't on the phone yet. */
     fun enableVoice() {
         if (voice != VoiceState.Off && voice !is VoiceState.Problem) return
         store.mainVoiceFetched = true
-        startDownload(VoiceFiles.whisper)
+        startDownload(VoiceFiles.parakeet)
         watchListener()
         if (!isOnPhone(speakerChoice)) getVoice(speakerChoice)
     }
 
+    /** True while the older, slower speech to text still does the work. */
+    var oldListener by mutableStateOf(false); private set
+    /** How the download of the faster speech to text stands, while the older one works. */
+    var newListener by mutableStateOf<VoiceState?>(null); private set
+
     private fun watchListener() {
-        val p = VoiceFiles.whisper
+        val p = VoiceFiles.parakeet; val old = VoiceFiles.whisper
         voiceJob?.cancel()
         // set at once, so that the download button doesn't come back while the app is still looking
-        voice = if (p.ready(dirOf(p))) VoiceState.Loading else VoiceState.Downloading(0, false)
+        oldListener = !p.ready(dirOf(p)) && old.ready(dirOf(old))
+        voice = if (p.ready(dirOf(p)) || oldListener) VoiceState.Loading else VoiceState.Downloading(0, false)
         voiceJob = scope.launch {
-            if (!p.ready(dirOf(p)) && !fetch(p) { voice = it }) return@launch
-            voice = VoiceState.Loading
-            voice = try {
-                listener = withContext(Dispatchers.Default) { Listener(dirOf(p), 2) }
-                VoiceState.Ready
-            } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                Log.w("AiHelper", "listener load", e); VoiceState.Problem("Speech to text couldn't start: ${e.message ?: "unknown reason"}")
-            }
+            if (oldListener) { startListener(old); newListener = VoiceState.Downloading(0, false) }
+            if (!p.ready(dirOf(p)) && !fetch(p) { if (oldListener) newListener = it else voice = it }) return@launch
+            // not in the middle of a question
+            while (listening || transcribing || callOn) delay(300)
+            startListener(p)
+            if (voice == VoiceState.Ready) { oldListener = false; newListener = null; withContext(Dispatchers.IO) { dirOf(old).deleteRecursively() } }
         }
     }
 
+    private suspend fun startListener(p: VoicePack) {
+        voice = VoiceState.Loading
+        voice = try {
+            val made = withContext(Dispatchers.Default) { Listener(dirOf(p), 2, app.assets) }
+            val before = listener
+            listener = made; before?.release()
+            VoiceState.Ready
+        } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+            Log.w("AiHelper", "listener load", e); VoiceState.Problem("Speech to text couldn't start: ${e.message ?: "unknown reason"}")
+        }
+    }
+
+    /** Asks again for the faster speech to text, now also over mobile data. */
+    fun getNewListener() {
+        forgetDownload(VoiceFiles.parakeet)
+        startDownload(VoiceFiles.parakeet)
+        watchListener()
+    }
+
     fun deleteListener() {
-        recorder?.stop(); endCall()
-        listener?.release(); listener = null
-        dirOf(VoiceFiles.whisper).deleteRecursively()
-        voice = VoiceState.Off
+        hearing?.stop(); endCall()
+        voiceJob?.cancel()
+        val l = listener; listener = null
+        voice = VoiceState.Off; oldListener = false; newListener = null
+        forgetDownload(VoiceFiles.parakeet)
+        scope.launch {
+            while (hearing != null) delay(50)
+            l?.release()
+        }
+        dirOf(VoiceFiles.whisper).deleteRecursively(); dirOf(VoiceFiles.parakeet).deleteRecursively()
     }
 
     // ---------- the voice that speaks ----------
@@ -641,19 +670,32 @@ class Hub(private val app: Application) {
         val l = listener ?: return
         if (busy || listening || transcribing) return
         stopSpeaking()
-        val r = Recorder().also { recorder = it }
-        listening = true
         scope.launch {
-            val samples = try { r.record { lv -> main.post { micLevel = lv } } } finally { listening = false; micLevel = 0f }
-            if (samples.size < 16000 / 2) return@launch
-            transcribing = true
-            val text = try { withContext(Dispatchers.Default) { l.transcribe(samples) } } catch (e: Exception) { "" } finally { transcribing = false }
-            val clean = text.replace(Regex("\\[[^]]*]|\\([^)]*\\)"), "").trim()
-            if (clean.isNotEmpty()) send(clean, spoken = true)
+            val text = hear(l, 60, onEnd = { transcribing = true }) { hearingText = it }
+            if (text.isNotEmpty()) send(text, spoken = true)
         }
     }
 
-    fun stopListening() { recorder?.stop() }
+    /** Records one question and gives its text. [onText] gets the words while they are being said. */
+    private suspend fun hear(l: Listener, maxSeconds: Int, onEnd: () -> Unit, onText: (String) -> Unit): String {
+        hearingText = ""
+        listening = true
+        // what the recording's own threads report about a question that is over must not show for the next one
+        val h = try { Hearing(l, Microphone(), maxSeconds) } catch (e: Exception) { Log.w("AiHelper", "microphone", e); listening = false; return "" }
+        hearing = h
+        fun show(what: () -> Unit) { main.post { if (hearing === h) what() } }
+        return try {
+            h.run(
+                onLevel = { lv -> show { micLevel = lv } },
+                onEnd = { show { listening = false; micLevel = 0f; onEnd() } },
+                onText = { t -> show { onText(t) } },
+            )
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AiHelper", "speech to text", e); "" } finally {
+            hearing = null; listening = false; transcribing = false; micLevel = 0f; hearingText = ""
+        }
+    }
+
+    fun stopListening() { hearing?.stop() }
 
     // last, so that every property above is set before it runs
     init {
