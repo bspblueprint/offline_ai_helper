@@ -82,6 +82,8 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
     private val words: Set<String> = if (choice.engine == Engine.Piper) emptySet() else
         File(dir, "lexicon-us-en.txt").useLines { lines -> lines.mapNotNull { it.substringBefore(' ').lowercase().takeIf(String::isNotEmpty) }.toHashSet() }
     private val rate = tts.sampleRate()
+    /** The sounds this voice knows. The lighter voices know fewer signs. */
+    private val signs: Set<String> = if (choice.engine == Engine.Piper) File(dir, "tokens.txt").readLines().map { it.substringBeforeLast(' ') }.toSet() else emptySet()
 
     private class Run { @Volatile var stopped = false; @Volatile var track: AudioTrack? = null }
     @Volatile private var run: Run? = null
@@ -94,7 +96,7 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
     /** The sound of one sentence. */
     private fun make(sentence: String): FloatArray {
         if (phonemes == null) return tts.generate(sentence, choice.speaker, 1f).samples
-        val sounds = phonemes.sentence(sentence)
+        val sounds = phonemes.sentence(sentence).map { if (it == 'g' && "g" !in signs) 'ɡ' else it }.filter { it.toString() in signs }.joinToString("")
         if (sounds.isEmpty()) return FloatArray(0)
         val made = tts.generateWithConfig(sentence, GenerationConfig(sid = choice.speaker, phonemeCodepoints = arrayOf(sounds.codePoints().toArray()))).samples
         if (made.isEmpty()) error("no sound for: $sentence")
@@ -183,10 +185,12 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
             Thread({ runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }; work.run() }, "voice")
         }.asCoroutineDispatcher()
 
-        private var phonemes: Phonemes? = null
+        /** One word list at a time: each takes 5 MB of memory. */
+        private var phonemes: Pair<Boolean, Phonemes>? = null
 
         suspend fun make(context: Context, choice: VoiceChoice, dir: File, threads: Int = 2): SherpaSpeaker = withContext(voiceThread) {
-            val p = if (choice.engine == Engine.Piper) phonemes ?: Phonemes(Words(context.assets.open("words.bin"))).also { phonemes = it } else null
+            val p = if (choice.engine == Engine.Piper) phonemes?.takeIf { it.first == choice.american }?.second
+                ?: Phonemes(Words(context.assets.open(if (choice.american) "words-us.bin" else "words.bin")), choice.american).also { phonemes = choice.american to it } else null
             SherpaSpeaker(choice, dir, threads, p).also { if (!isActive) it.tts.release() } // another voice was picked meanwhile
         }
 

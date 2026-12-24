@@ -280,7 +280,7 @@ private fun AboutPage(hub: Hub) {
 
 private val MADE_WITH = listOf(
     "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen2.5 models" to "Apache-2.0", "Llama 3.2 models" to "Llama 3.2 Community License. Built with Llama.", "Phi-4 mini, by Microsoft" to "MIT",
-    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT", "Piper voices" to "MIT, from public domain recordings", "Kokoro" to "Apache-2.0",
+    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT", "Piper voices" to "MIT, from public domain recordings. Kathleen: CC0. Danny: CC-BY-SA 4.0, from Mimic 3.", "Kokoro" to "Apache-2.0",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )
 
