@@ -32,7 +32,7 @@ object Llm {
 
     private external fun nativeInit(libDir: String)
     private external fun nativeLoad(slot: Int, path: String, nCtx: Int, nThreads: Int, noThink: Boolean): Int
-    private external fun nativeWarm(slot: Int, system: ByteArray, kept: String): Int
+    private external fun nativeWarm(slot: Int, roles: Array<String>, texts: Array<ByteArray>, kept: String): Int
     private external fun nativeStop()
     private external fun nativeProgress(): Float
     private external fun nativeUnload(slot: Int)
@@ -44,8 +44,14 @@ object Llm {
     /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory. Slow: run it off the main thread. */
     fun load(slot: Int, path: String, contextTokens: Int, threads: Int, noThink: Boolean): Int = nativeLoad(slot, path, contextTokens, threads, noThink)
 
-    /** Reads the system text ahead of the first question, or takes over what was kept in [kept] when it was read before (1 then). Slow: run it off the main thread. */
-    fun warm(slot: Int, system: String, kept: String = ""): Int = nativeWarm(slot, system.toByteArray(Charsets.UTF_8), kept)
+    /**
+     * Reads what every question begins with ahead of the first one: the instructions, and examples if there are any. Or takes over what was
+     * kept in [kept] when it was read before (1 then). Slow: run it off the main thread.
+     */
+    fun warm(slot: Int, start: List<Pair<String, String>>, kept: String = ""): Int =
+        nativeWarm(slot, start.map { it.first }.toTypedArray(), start.map { it.second.toByteArray(Charsets.UTF_8) }.toTypedArray(), kept)
+
+    fun warm(slot: Int, system: String, kept: String = ""): Int = warm(slot, listOf("system" to system), kept)
 
     fun unload(slot: Int) = nativeUnload(slot)
     fun stop() = nativeStop()

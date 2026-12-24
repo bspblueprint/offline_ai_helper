@@ -253,14 +253,28 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv 
     return 0;
 }
 
-// Reads the system text ahead of time, so the first question only has to read the question. What it has read is kept in the file
+void read_chat(JNIEnv *env, jobjectArray jroles, jobjectArray jtexts, std::vector<std::string> &roles, std::vector<std::string> &texts) {
+    const jsize n = env->GetArrayLength(jroles);
+    for (jsize i = 0; i < n; i++) {
+        auto r = (jstring) env->GetObjectArrayElement(jroles, i);
+        auto t = (jbyteArray) env->GetObjectArrayElement(jtexts, i);
+        roles.push_back(jstr(env, r));
+        texts.push_back(jbytes(env, t));
+        env->DeleteLocalRef(r);
+        env->DeleteLocalRef(t);
+    }
+}
+
+// Reads what every question begins with ahead of time (the instructions, and examples if there are any), so that a question only has to read itself. What it has read is kept in the file
 // jkept, so that the next start takes it from there. 0 when done, 1 when it came from the file.
-JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jint slot, jbyteArray jsystem, jstring jkept) {
+JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv *env, jobject, jint slot, jobjectArray jroles, jobjectArray jtexts, jstring jkept) {
     std::lock_guard<std::mutex> hold(g_lock);
     g = &g_loaded[slot];
     g_stop = false;
     if (!g->ctx) return -1;
-    const std::string prompt = format_chat({"system"}, {jbytes(env, jsystem)}, false);
+    std::vector<std::string> roles, texts;
+    read_chat(env, jroles, jtexts, roles, texts);
+    const std::string prompt = format_chat(roles, texts, false);
     const llama_vocab *vocab = llama_model_get_vocab(g->model);
     std::vector<llama_token> tokens(prompt.size() + 16);
     const int32_t nt = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(), tokens.data(), (int32_t) tokens.size(), true, true);
@@ -325,15 +339,7 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeChat(
     if (!g->ctx) return give();
 
     std::vector<std::string> roles, texts;
-    const jsize n = env->GetArrayLength(jroles);
-    for (jsize i = 0; i < n; i++) {
-        auto r = (jstring) env->GetObjectArrayElement(jroles, i);
-        auto t = (jbyteArray) env->GetObjectArrayElement(jtexts, i);
-        roles.push_back(jstr(env, r));
-        texts.push_back(jbytes(env, t));
-        env->DeleteLocalRef(r);
-        env->DeleteLocalRef(t);
-    }
+    read_chat(env, jroles, jtexts, roles, texts);
     const std::string prompt = format_chat(roles, texts, max_new > 0);  // 0: only read, up to the next question
     const llama_vocab *vocab = llama_model_get_vocab(g->model);
     std::vector<llama_token> tokens(prompt.size() + 16);

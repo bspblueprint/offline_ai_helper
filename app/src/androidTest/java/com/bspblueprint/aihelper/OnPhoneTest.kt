@@ -221,11 +221,11 @@ class OnPhoneTest {
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
         val m = Models.LFM
         assertEquals(0, Llm.load(m.slot, File(dir, m.file).path, 1024, 4, noThink = false))
-        Llm.warm(m.slot, Route.LABEL)
+        Llm.warm(m.slot, Route.START)
         val apps = listOf("YouTube", "WhatsApp", "Gmail", "Settings").map { AppName(it, it) }
         fun rule(q: String) = !WebQuestion.isWriting(q) && (AppNames.request(q)?.let { AppNames.find(it.name, apps) !is AppNames.Found.None } == true ||
             WebQuestion.of(q)?.live == true || PhoneFacts.asks(q))
-        fun label(q: String): Pair<String, Long> { val sb = StringBuilder(); val b = SystemClock.elapsedRealtime(); Llm.chat(m.slot, listOf("system" to Route.LABEL, "user" to q), 4, 0f) { sb.append(it); true }; return sb.toString() to SystemClock.elapsedRealtime() - b }
+        fun label(q: String): Pair<String, Long> { val sb = StringBuilder(); val b = SystemClock.elapsedRealtime(); Llm.chat(m.slot, Route.question(q), 4, 0f) { sb.append(it); true }; return sb.toString() to SystemClock.elapsedRealtime() - b }
         val all = InstrumentationRegistry.getInstrumentation().context.assets.open("routes.tsv").bufferedReader().readLines().map { it.split('\t') }
         var right = 0; var alone = 0; var asked = 0; val times = mutableListOf<Long>()
         for ((want, q) in all) {
@@ -267,6 +267,32 @@ class OnPhoneTest {
         assertTrue("the model in use stays", File(Fetcher(app).dir, Models.QWEN.file).exists())
     }
 
+    /** Asked or begun in the moment the app opens, while the last chat is still being read: nothing gets mixed, nothing gets lost. */
+    @Test fun anEarlyQuestionKeepsTheChatsApart() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = ctx.applicationContext as Application
+        val chats = Chats(app.filesDir)
+        Store(app).speak = false
+        repeat(15) { n ->
+            val id = chats.newId()
+            chats.save(id, listOf(Msg("user", "old question"), Msg("assistant", "old answer")))
+            Store(app).currentChat = id
+            val fresh = n % 2 == 0
+            lateinit var hub: Hub
+            inst.runOnMainSync { hub = Hub(app); if (fresh) hub.newChat(); hub.send("What is the time now?") }
+            val b = SystemClock.elapsedRealtime()
+            while (hub.messages.lastOrNull()?.text?.startsWith("It is") != true) { assertTrue(SystemClock.elapsedRealtime() - b < 60_000); Thread.sleep(5) }
+            Thread.sleep(150)
+            var texts = emptyList<String>(); inst.runOnMainSync { texts = hub.messages.map { it.text } }
+            assertEquals("$n: $texts", if (fresh) 2 else 4, texts.size)
+            assertEquals("the old chat is as it was", if (fresh) 2 else 4, chats.load(id).size)
+            while (hub.model == ModelState.Loading) { assertTrue(SystemClock.elapsedRealtime() - b < 120_000); Thread.sleep(20) }
+            chats.delete(id)
+        }
+        Models.all.forEach { Llm.unload(it.slot) }
+        Store(app).currentChat = null
+    }
+
     /** The app as it is used every day, with the numbers for the pull request. The screen's own thread is watched all the time. */
     @Test fun dailyUse() {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -277,7 +303,7 @@ class OnPhoneTest {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         var longest = 0L; var last = 0L; var watching = true
         val beat = object : Runnable { override fun run() { val n = SystemClock.uptimeMillis(); if (last > 0) longest = maxOf(longest, n - last); last = n; if (watching) main.postDelayed(this, 10) } }
-        fun until(what: String, done: () -> Boolean): Long { val b = SystemClock.elapsedRealtime(); while (!done()) { assertTrue("$what took too long", SystemClock.elapsedRealtime() - b < 300_000); Thread.sleep(5) }; return SystemClock.elapsedRealtime() - b }
+        fun until(what: String, done: () -> Boolean): Long { val b = SystemClock.elapsedRealtime(); while (!done()) { if (SystemClock.elapsedRealtime() - b >= 300_000) watching = false; assertTrue("$what took too long", SystemClock.elapsedRealtime() - b < 300_000); Thread.sleep(5) }; return SystemClock.elapsedRealtime() - b }
         lateinit var hub: Hub
         val loads = (1..2).map { n ->
             if (n == 2) Models.all.forEach { Llm.unload(it.slot) }

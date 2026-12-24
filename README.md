@@ -54,7 +54,7 @@ Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin
 2. `route/Route.kt` looks whether the request can be a correction or rewording of one short sentence. If not, Qwen3.5 answers at once.
 3. If it can, LFM2.5 replies with one label, SIMPLE or COMPLEX. Only a clear SIMPLE is answered by LFM2.5.
 
-Step 2 is needed because LFM2.5 350M can't sort requests by itself. On 60 daily questions its label was right for 30 at best, as it says SIMPLE to nearly everything, also to Linux questions. The chance it gives to each label, with the best cut, brought 48.
+Step 2 is needed because LFM2.5 350M can't sort requests by itself. Eight different instructions were measured on 95 daily requests. The one in use says SIMPLE to all 40 simple requests, but also to 53 of the 55 hard ones; the others lost simple ones or were no better.
 
 `app/src/test/resources/routes.tsv` holds 62 daily questions with where they belong. The phone test sends them through all three steps.
 

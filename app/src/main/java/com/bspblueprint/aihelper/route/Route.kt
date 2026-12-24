@@ -34,9 +34,22 @@ object Route {
         return sentence.trim().split(Regex("[.!?]+\\s+")).count { it.isNotBlank() } <= 2
     }
 
-    // measured with the model itself: with this wording it said SIMPLE to all of 40 simple requests. A shorter one lost half of them.
-    const val LABEL = "Reply with one word, SIMPLE or COMPLEX.\nSIMPLE: correct the grammar or spelling of a short sentence, or reword a short sentence.\n" +
-        "COMPLEX: everything else: Linux, code, how or why questions, explanations, professional or formal writing."
+    private fun ask(q: String) = "Request: $q\nReply SIMPLE or COMPLEX."
+
+    /**
+     * What the small model has read before a question comes. Of eight wordings, measured on 95 requests, this one kept all 40 simple ones
+     * SIMPLE. It also says SIMPLE to 53 of 55 hard ones, which is why [maybeSimple] comes first.
+     */
+    val START: List<Pair<String, String>> = listOf(
+        "system" to "Decide who should handle the request. Reply SIMPLE for fixing or rewording one short sentence. Reply COMPLEX for questions, code, Linux, explanations and professional writing.",
+    ) + listOf(
+        "Correct this: he go to school" to "SIMPLE", "How do I check disk space in Linux?" to "COMPLEX",
+        "Fix the grammar: we was happy" to "SIMPLE", "Make this professional: give me the file now" to "COMPLEX",
+        "Reword this: I am hungry" to "SIMPLE", "Explain what a pointer is" to "COMPLEX",
+        "Is this correct: she have a car" to "SIMPLE", "Write a formal mail about a delay" to "COMPLEX",
+    ).flatMap { (q, a) -> listOf("user" to ask(q), "assistant" to a) }
+
+    fun question(q: String): List<Pair<String, String>> = START + ("user" to ask(q))
 
     /** True only for a clear SIMPLE. */
     fun isSimple(reply: String): Boolean = Regex("^\\W*SIMPLE\\b", RegexOption.IGNORE_CASE).containsMatchIn(reply) && !reply.contains("COMPLEX", true)

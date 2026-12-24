@@ -189,12 +189,12 @@ class Hub(private val app: Application) {
     }
 
     /** A model reads its instructions once, not at every start: what it made of them is kept in a small file. */
-    private fun warm(m: ModelChoice, vararg texts: String) {
+    private fun warm(m: ModelChoice, vararg starts: List<Pair<String, String>>) {
         val dir = File(app.cacheDir, "read").apply { mkdirs() }
         val end = "-${BuildConfig.VERSION_CODE}"
         // those of older versions of the app don't fit any more
         dir.listFiles()?.forEach { if (!it.name.endsWith(end)) it.delete() }
-        texts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}$end").path) }
+        starts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}$end").path) }
     }
 
     private suspend fun load() = coroutineScope {
@@ -211,7 +211,7 @@ class Hub(private val app: Application) {
                 bad = Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN)
                 showShare.cancel()
                 if (bad != 0) break
-                if (m == Models.LFM) warm(m, Route.LABEL, Prompt.SMALL) else warm(m, Prompt.SYSTEM)
+                if (m == Models.LFM) warm(m, Route.START, listOf("system" to Prompt.SMALL)) else warm(m, listOf("system" to Prompt.SYSTEM))
             }
             bad
         }
@@ -290,6 +290,7 @@ class Hub(private val app: Application) {
         stopSpeaking()
         val aloud = spoken || store.speak
         answerJob = scope.launch {
+            opening?.join()
             if (act(q, aloud)) return@launch
             if (model == ModelState.Loading) {
                 waiting = q
@@ -323,7 +324,7 @@ class Hub(private val app: Application) {
         if (!Route.maybeSimple(q)) return Models.QWEN
         val began = SystemClock.elapsedRealtime()
         val label = StringBuilder()
-        withContext(Dispatchers.Default) { Llm.chat(Models.LFM.slot, listOf("system" to Route.LABEL, "user" to q), 4, 0f) { label.append(it); true } }
+        withContext(Dispatchers.Default) { Llm.chat(Models.LFM.slot, Route.question(q), 4, 0f) { label.append(it); true } }
         Log.i("AiHelper", "label '$label' in ${SystemClock.elapsedRealtime() - began} ms")
         return if (Route.isSimple(label.toString())) Models.LFM else Models.QWEN
     }
@@ -541,6 +542,9 @@ class Hub(private val app: Application) {
 
     fun stop() { if (waiting != null) answerJob?.cancel(); Llm.stop(); stopSpeaking(); hearing?.stop() }
 
+    /** The chat that is being read from its file. A question waits for that, or its answer would be saved over the earlier messages. */
+    private var opening: Job? = null
+
     fun newChat() {
         if (busy) return
         stopSpeaking()
@@ -557,10 +561,9 @@ class Hub(private val app: Application) {
         val before = chatId; val old = messages.toList()
         chatId = id; store.currentChat = id
         messages.clear()
-        scope.launch {
+        opening = scope.launch {
             val l = withContext(Dispatchers.IO) { chats.save(before, old); chats.load(id) }
-            if (chatId == id && messages.isEmpty()) messages.addAll(l)
-            readAhead()
+            if (chatId == id) { messages.addAll(0, l); readAhead() }
         }
     }
 
@@ -925,9 +928,15 @@ class Hub(private val app: Application) {
         Models.all.forEach { m -> store.downloadId(m.id).takeIf { it >= 0 }?.let { downloads[m.id] = Fetching(0, m.bytes, false, null, false); watch(m, it) } }
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
         if (haveModels.size == Models.all.size) model = ModelState.Loading
+        val last = chatId
+        val open = scope.launch {
+            val old = withContext(Dispatchers.IO) { chats.load(last) }
+            // someone may have begun a new chat meanwhile
+            if (chatId == last) messages.addAll(0, old)
+        }
+        opening = open
         scope.launch {
-            val old = withContext(Dispatchers.IO) { chats.load(chatId) }
-            if (messages.isEmpty()) messages.addAll(old)
+            open.join()
             if (model == ModelState.Loading) startModels()
             lookForOldModels()
         }
