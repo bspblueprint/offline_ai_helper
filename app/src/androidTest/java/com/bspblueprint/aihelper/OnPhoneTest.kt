@@ -48,16 +48,17 @@ class OnPhoneTest {
         val app = ctx.applicationContext as Application
         val store = Store(app)
         val voiceDir = Fetcher(app).dir
-        val packs = listOf(VoiceFiles.whisper, Voices.CORI.pack!!)
+        val packs = listOf(VoiceFiles.parakeet, Voices.CORI.pack!!)
         packs.forEach { p ->
             File(voiceDir, p.key).deleteRecursively()
             File(dir, "packs/${p.archiveName}").copyTo(File(voiceDir, p.archiveName), overwrite = true)
             store.setDownloadId(p.key, -1) // Android has forgotten the download
         }
         // one file done, one cut short
-        val whisper = File(voiceDir, "whisper").apply { mkdirs() }
-        File(dir, "whisper/base.en-tokens.txt").copyTo(File(whisper, "base.en-tokens.txt"), overwrite = true)
-        File(whisper, "base.en-decoder.int8.onnx").writeBytes(ByteArray(1000))
+        File(voiceDir, "whisper").deleteRecursively()
+        val half = File(voiceDir, "parakeet").apply { mkdirs() }
+        File(dir, "parakeet/tokens.txt").copyTo(File(half, "tokens.txt"), overwrite = true)
+        File(half, "encoder.int8.onnx").writeBytes(ByteArray(1000))
 
         val began = SystemClock.elapsedRealtime()
         lateinit var hub: Hub
@@ -79,5 +80,35 @@ class OnPhoneTest {
             assertFalse("the download should be removed once unpacked", File(voiceDir, p.archiveName).exists())
         }
         inst.runOnMainSync { hub.deleteListener(); hub.deleteVoice(Voices.CORI) }
+    }
+
+    /** Someone who had Whisper from an older version: it keeps working, and the faster one replaces it as soon as it is there. */
+    @Test fun whisperWorksUntilParakeetHasReplacedIt() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = ctx.applicationContext as Application
+        val voiceDir = Fetcher(app).dir
+        val p = VoiceFiles.parakeet
+        File(voiceDir, p.key).deleteRecursively()
+        val old = File(voiceDir, "whisper").apply { mkdirs() }
+        VoiceFiles.whisper.files.keys.forEach { File(dir, "whisper/$it").copyTo(File(old, it), overwrite = true) }
+        File(dir, "packs/${p.archiveName}").copyTo(File(voiceDir, p.archiveName), overwrite = true)
+        Store(app).setDownloadId(p.key, -1)
+        lateinit var hub: Hub
+        inst.runOnMainSync { hub = Hub(app) }
+        val began = SystemClock.elapsedRealtime()
+        var whisperReady = false
+        while (SystemClock.elapsedRealtime() - began < 300_000) {
+            if (hub.voice == VoiceState.Ready && hub.oldListener) whisperReady = true
+            if (hub.voice == VoiceState.Ready && !hub.oldListener) break
+            Thread.sleep(20)
+        }
+        Thread.sleep(1000)
+        Log.i("AiHelperTest", "whisper worked meanwhile: $whisperReady, replaced after ${SystemClock.elapsedRealtime() - began} ms")
+        assertTrue(whisperReady)
+        assertEquals(VoiceState.Ready, hub.voice)
+        assertFalse(hub.oldListener)
+        assertTrue(p.ready(File(voiceDir, p.key)))
+        assertFalse("the old files should be gone", File(old, "base.en-encoder.int8.onnx").exists())
+        inst.runOnMainSync { hub.deleteListener() }
     }
 }

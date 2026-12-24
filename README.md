@@ -15,7 +15,7 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). With Qwen2.5 1.5B on an ARM server it wrote 20% faster and read 12% faster; phones may differ.
 - **Fast cores only:** Thunai answers on the phone's fast processor cores (2 on a Realme X, 4 on a Pixel 9a). Settings can change the number.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
-- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; it stops when you pause. Whisper base.en (209 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
+- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; the words show while you speak, and it stops when you pause. Parakeet 110M (108 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
 - **Live voice chat:** tap the round button and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. Tap the circle to cut in.
 - **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
@@ -28,6 +28,24 @@ The six Piper voices were made from public domain recordings, as the MODEL_CARD 
 
 Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
 
+## Speech to text
+
+`voice/Voice.kt` runs [Parakeet 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC-BY-4.0) again and again while someone speaks, and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) finds the start and the end of the speech. It was picked by a test with 160 recordings of Indian English lectures ([NPTEL](https://github.com/AI4Bharat/NPTEL2020-Indian-English-Speech-Dataset), corrected by hand), on two threads:
+
+| | words wrong | work for 1 s of speech, x86 | on an ARM server |
+|---|---|---|---|
+| Whisper base.en (before) | 15.2% | 0.125 s | 0.098 s |
+| **Parakeet 110M** | 15.1% | 0.033 s | 0.019 s |
+| Parakeet 0.6B v2 (660 MB) | 14.2% | 0.134 s | 0.058 s |
+| Whisper small.en | 14.7% | 0.671 s | |
+| Moonshine base v2 | 21.1% | 0.045 s | |
+| Kroko streaming | 25.9% | 0.059 s | |
+| NeMo streaming 480 ms | 30.5% | 0.158 s | |
+| Moonshine tiny v2 | 41.2% | 0.028 s | |
+| Zipformer streaming (2023-06-26) | 48.3% | 0.150 s | |
+
+`voice/HeardText.kt` puts right what is usually misheard in this field, like "U Art" for UART. Add a line there for more.
+
 ## Limits
 
 A model this small is useful for common commands and first checks, but it makes mistakes on deeper kernel debugging and can invent details. It is most reliable when it answers from your own notes. It can't read schematics or scanned PDFs.
@@ -38,4 +56,4 @@ GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Bui
 
 ## Licences
 
-llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License, Built with Llama), sherpa-onnx (Apache-2.0), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
+llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License, Built with Llama), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).

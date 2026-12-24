@@ -66,15 +66,19 @@ internal fun VoiceSettings(hub: Hub) {
     Text("Speech to text", fontWeight = FontWeight.Medium)
     when (val v = hub.voice) {
         VoiceState.Off -> {
-            Text("Needed for the microphone and the live chat. Whisper turns your words into text on this phone.", style = MaterialTheme.typography.labelSmall)
+            Text("Needed for the microphone and the live chat. Your words are turned into text on this phone.", style = MaterialTheme.typography.labelSmall)
             val voiceToo = hub.speakerChoice.pack?.takeIf { !hub.isOnPhone(hub.speakerChoice) && hub.voiceDownloads[it.key] == null }
-            Button(onClick = { hub.enableVoice() }) { Text("Download (${mb(VoiceFiles.whisper.bytes + (voiceToo?.bytes ?: 0))}${if (voiceToo != null) " with ${hub.speakerChoice.name}'s voice" else ""})") }
+            Button(onClick = { hub.enableVoice() }) { Text("Download (${mb(VoiceFiles.parakeet.bytes + (voiceToo?.bytes ?: 0))}${if (voiceToo != null) " with ${hub.speakerChoice.name}'s voice" else ""})") }
         }
         VoiceState.Loading -> Text("Starting…")
         VoiceState.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("On this phone", Modifier.weight(1f)); TextButton(onClick = { hub.deleteListener() }) { Text("Delete") }
+            Text(if (hub.oldListener) "On this phone (Whisper, the slower one)" else "On this phone", Modifier.weight(1f)); TextButton(onClick = { hub.deleteListener() }) { Text("Delete") }
         }
         else -> Fetch(v, onRetry = { hub.enableVoice() })
+    }
+    hub.newListener?.let {
+        Text("A faster speech to text (${mb(VoiceFiles.parakeet.bytes)}) replaces it once it has been downloaded over Wi-Fi.", style = MaterialTheme.typography.labelSmall)
+        Fetch(it, onRetry = { hub.getNewListener() }, onNow = { hub.getNewListener() })
     }
     Text("Voices made with Piper (MIT) from public domain recordings; the word list comes from Kokoro (Apache-2.0).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
