@@ -276,15 +276,15 @@ private fun Welcome(hub: Hub) {
         Spacer(Modifier.height(16.dp))
         val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
         Text(when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("How can I help with your board today?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text("How can I help you today?", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(if (hub.store.useWeb) "The AI runs on this phone. When it looks up a small thing online, the answer shows what was sent." else "Runs on this phone. Nothing you type or say leaves it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(22.dp))
         listOf(
-            "My I2C sensor doesn't show in i2cdetect. What should I check?",
-            "Which commands show why a driver didn't probe?",
-            "Write a device tree node for a GPIO LED on gpio1 pin 5.",
-            "Kernel panic: VFS unable to mount root fs. Next steps?",
+            "Write a short, polite message asking for a day off.",
+            "Explain how the internet works in simple words.",
+            "Plan an easy vegetarian dinner for tonight.",
+            "Give me five tips to speak with more confidence.",
         ).forEach { q ->
             Text(
                 q, style = MaterialTheme.typography.bodyMedium,
@@ -435,7 +435,7 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     ) {
         Column(Modifier.padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                if (text.isEmpty()) Text(if (canAsk || ready) "Ask about Linux, BSP, a log…" else "Download a model to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (text.isEmpty()) Text(if (canAsk || ready) "Ask anything…" else "Download a model to start", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicTextField(
                     value = text, onValueChange = { text = it }, enabled = canAsk || ready, maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -528,7 +528,7 @@ private fun ChatsPage(hub: Hub, onOpen: () -> Unit) {
 @Composable
 private fun NotesPage(hub: Hub, onPickNotes: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Add datasheets, logs, your own notes or code: text files and PDFs. When you ask a question, the app finds the best matching parts and gives them to the model.", style = MaterialTheme.typography.bodyMedium)
+        Text("Add your own notes, documents, manuals or code: text files and PDFs. When you ask a question, the app finds the best matching parts and gives them to the model.", style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onPickNotes, enabled = hub.noteWork == null) { Text("Add files") }
             Spacer(Modifier.width(12.dp))

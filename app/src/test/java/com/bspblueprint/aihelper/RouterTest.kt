@@ -32,8 +32,16 @@ class RouterTest {
         assertTrue("${right(sure)}", right(sure) >= sureAtLeast)
     }
 
-    @Test fun typedSentences() = score("typed", 97.0, 99.5)
-    @Test fun spokenSentences() = score("spoken", 90.0, 99.0)
+    @Test fun typedSentences() = score("typed", 94.0, 99.5)
+    @Test fun spokenSentences() = score("spoken", 86.0, 99.0)
+
+    /** Everyday questions that hold a word like "time" or "open" must not get the clock or an app. */
+    @Test fun everydayQuestionsGoToTheModel() {
+        listOf("How can I lose weight safely?", "What is a good gift for my mother?", "How do I change a tyre?", "How do I open a bank account?", "How do I open a tight jar?", "How much time does rice take to cook?", "What is the best time to exercise?",
+            "When should I water my plants?", "How do I calm a crying baby?", "What to do when a phone gets wet?", "Explain democracy to a child").forEach {
+            val g = router.guess(it); assertFalse("$it: $g", g.surely(Kind.App, Kind.Phone, Kind.Notes))
+        }
+    }
 
     @Test fun nonsenseIsNotSure() {
         listOf("", "?", "...", "qwrt zxcv", "\u0ba8\u0bc7\u0bb0\u0bae\u0bcd").forEach { assertFalse(it, router.guess(it).sure) }

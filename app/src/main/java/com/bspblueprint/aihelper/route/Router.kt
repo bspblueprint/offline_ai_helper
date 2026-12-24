@@ -13,8 +13,8 @@ enum class Kind { App, Phone, Web, Notes, Chat, Hard }
 
 /** The router's opinion: [chance] is how likely it finds [kind], from 0 to 1. */
 data class Guess(val kind: Kind, val chance: Float) {
-    /** From here on it was right in 100% of the typed and 99% of the spoken test sentences. Below it, the ordinary chat model takes over. */
-    val sure get() = chance >= 0.6f
+    /** Below this the ordinary chat model takes over. How often it is right above it is in the README. */
+    val sure get() = chance >= 0.7f
     fun surely(vararg k: Kind) = sure && kind in k
 }
 

@@ -917,7 +917,7 @@ class Hub(private val app: Application) {
         const val TEMPERATURE = 0.3f
         /** Space left free on the phone when the voice is unpacked. */
         private const val SPARE_SPACE = 50_000_000L
-        private const val SAMPLE = "Hello. Check the kernel log first, then measure the clock."
+        private const val SAMPLE = "Hello. I can read your answers aloud, any time you like."
         private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one in the phone's settings under text-to-speech, or get one of the voices here."
     }
 }

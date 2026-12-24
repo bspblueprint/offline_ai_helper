@@ -1,6 +1,6 @@
 # Thunai
 
-Thunai (Tamil for "companion") is an Android app that runs a small language model on the phone itself, with no internet and no account, to help with embedded Linux and BSP work: suggesting commands, next debugging steps, and answers from your own notes and datasheets. You can type or speak.
+Thunai (Tamil for "companion") is a general AI assistant for Android that runs a small language model on the phone itself, with no account and, apart from optional small lookups, no internet. It helps with everyday questions, writing, learning, planning, ideas and code, and answers from your own notes and documents. You can type or speak.
 
 ## What it does
 
@@ -51,9 +51,11 @@ Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin
 
 ## The router
 
-`route/Router.kt` sorts each request into one of six kinds: open an app, phone facts, web lookup, your notes, chat, or hard maths and reasoning. It is a logistic regression over pieces of words (`assets/router.bin`, 229 KB), trained by `tools/router/train.py` with the 702 sentences of `tools/router/data.py`. To teach it something, add sentences there and run the script.
+`route/Router.kt` sorts each request into one of six kinds: open an app, phone facts, web lookup, your notes, chat, or hard maths and reasoning. It is a logistic regression over pieces of words (`assets/router.bin`, 229 KB), trained by `tools/router/train.py` with the sentences of `tools/router/data.py`. To teach it something, add sentences there and run the script.
 
 Tested with 175 other sentences in Indian English, typed, and the same ones spoken by a computer voice and turned into text by the app's speech to text, mistakes included. The test sentences were written by the same hand as the training sentences, so real use will be somewhat worse.
+
+The comparison below was made with the first 702 training sentences, before everyday topics were added:
 
 | | typed | spoken | file |
 |---|---|---|---|
@@ -62,7 +64,7 @@ Tested with 175 other sentences in Indian English, typed, and the same ones spok
 | all-MiniLM-L6-v2, the same way | 98.9% | 92.0% | 23 MB |
 | bge-small-en-v1.5, the same way | 99.4% | 89.7% | 34 MB |
 
-When it is at least 60% sure, which it is for 88% of the typed and 81% of the spoken sentences, it was right in 100% and 99.3%. When it is less sure, the request goes to the ordinary chat model.
+With everyday topics added (about 780 sentences) it gets 94.3% of the typed and 86.9% of the spoken ones. It acts only when it is at least 70% sure, which it is for 81% and 73% of them; of those, 100% and 99.2% were right. When it is less sure, the request goes to the ordinary chat model.
 
 ## Speech to text
 
@@ -84,7 +86,7 @@ When it is at least 60% sure, which it is for 88% of the typed and 81% of the sp
 
 ## Limits
 
-A model this small is useful for common commands and first checks, but it makes mistakes on deeper kernel debugging and can invent details. It is most reliable when it answers from your own notes. It can't read schematics or scanned PDFs.
+A model this small is good for everyday questions, short writing and explanations, but it makes mistakes on difficult subjects and can invent details. Check what matters, above all about health, money and law. It is most reliable when it answers from your own notes. It can't read scanned PDFs or pictures.
 
 ## Building
 
