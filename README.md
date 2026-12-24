@@ -9,7 +9,8 @@ Thunai (Tamil for "companion") is an Android app that runs a small language mode
   - Qwen2.5 Coder 1.5B Instruct (about 1.1 GB): more code, shell and device tree.
   - Llama 3.2 1B Instruct (about 810 MB): quick, good at plain English.
   - Qwen2.5 0.5B Instruct (about 490 MB): about 3 times faster, more mistakes.
-  - Llama 3.2 3B Instruct (about 2 GB): the strongest, about half as fast.
+  - Llama 3.2 3B Instruct (about 2 GB): stronger, about half as fast.
+  - Phi-4 mini Instruct (3.8B, about 2.5 GB): for maths and reasoning, about 40% of the speed of the first one. Needs about 3.5 GB of free memory.
 
   Several can be kept; one is in memory at a time. Pick it from the message box at any time; the chat stays.
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). With Qwen2.5 1.5B on an ARM server it wrote 20% faster and read 12% faster; phones may differ.
@@ -74,4 +75,4 @@ GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Bui
 
 ## Licences
 
-llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License, Built with Llama), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
+llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen2.5 models (Apache-2.0), Llama 3.2 models (Llama 3.2 Community License, Built with Llama), Phi-4 mini (MIT), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
