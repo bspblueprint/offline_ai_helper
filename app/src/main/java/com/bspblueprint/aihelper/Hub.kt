@@ -959,7 +959,7 @@ class Hub(private val app: Application) {
                 true
             }
             suspend fun ask(chat: List<Turn>) = withContext(Dispatchers.Default) {
-                if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText)
+                if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText = onText)
             }
             fun turns(before: List<Msg>, words: String) = Prompt.turns(before, words, system = system, newPhoto = with ?: user.photo, photoFile = ::photoFile)
             // a short correction needs nothing that was said before
