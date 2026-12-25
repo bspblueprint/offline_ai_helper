@@ -71,7 +71,10 @@ def yodas():
         T={v['audio_id']:v['text'] for v in T}
         name=ts[0].split('/')[-1].split('.')[0]; p=[x for x in au if name in x[0]][0]; print(p,len(T))
         g=tarfile.open(get('espnet/yodas2',p[0],repo_type='dataset')); o=[]; per={}
+        c=0
         for m in g:
+            c+=1
+            if c<4: print(m.name)
             if not m.name.endswith('.wav'): continue
             i=m.name.split('/')[-1][:-4]
             if i not in T: continue
@@ -80,8 +83,8 @@ def yodas():
             for k,t in T[i].items():
                 e=re.search(r'-(\d+)-(\d+)$',k); s0,s1=int(e[1])/100,int(e[2])/100
                 ta=sum('\u0b80'<=c<='\u0bff' for c in t); la=sum(c.isascii() and c.isalpha() for c in t)
-                if 3<s1-s0<12 and ta>10 and la>3 and n<4: o.append((soxr.resample(x[int(s0*r):int(s1*r)],r,16000) if r!=16000 else x[int(s0*r):int(s1*r)],t)); n+=1
+                if 3<s1-s0<12 and ta>10 and n<3: o.append((soxr.resample(x[int(s0*r):int(s1*r)],r,16000) if r!=16000 else x[int(s0*r):int(s1*r)],t)); n+=1
             if len(o)>=80: break
-        return {'yt':o}
+        print('yt clips',len(o),list(T)[:2],list(T[list(T)[0]].items())[:2]); return {'yt':o} if o else {}
     except Exception as e:
         import traceback; traceback.print_exc(); return {}
