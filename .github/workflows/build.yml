@@ -78,7 +78,10 @@ jobs:
           unzip -l out/*.apk | grep "lib/" || true
           # the phone picks the fastest of these CPU builds of llama.cpp when it starts
           unzip -l out/*.apk | grep -q "lib/arm64-v8a/libggml-cpu" || { echo "::error title=Missing CPU builds::The APK has no llama.cpp CPU builds for phones."; exit 1; }
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2" dump badging out/*.apk | grep -E "^package|^application-label:"
+          # the test of the Pixel 9's TPU belongs in test APKs, and only there
+          if unzip -l out/*.apk | grep -q "lib/arm64-v8a/libthunaitpu.so"; then tpu=yes; else tpu=no; fi
+          [ $tpu = ${{ github.ref != 'refs/heads/main' && 'yes' || 'no' }} ] || { echo "::error title=TPU test::In this APK: $tpu."; exit 1; }
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2" dump badging out/*.apk | grep -E "^package|^application-label:|^launchable-activity|^uses-native-library"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs out/*.apk | head -3
 
       - uses: actions/upload-artifact@v4
@@ -247,7 +250,7 @@ jobs:
           done
           adb shell run-as $p ls -l files/models
           adb logcat -G 8M; adb logcat -c
-          adb shell am instrument -w -e class $p.PixelOnPhoneTest,$p.ui.PixelPicturesTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          adb shell am instrument -w -e class $p.PixelOnPhoneTest,$p.ui.PixelPicturesTest,$p.tpu.TpuOnPhoneTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -160 | cut -c1-900
           grep -q "^OK (" result.txt
       - name: Pictures of the screens

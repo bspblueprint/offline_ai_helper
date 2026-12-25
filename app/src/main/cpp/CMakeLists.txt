@@ -68,3 +68,23 @@ target_link_libraries(aihelper llama ggml)
 if(ANDROID)
     target_link_libraries(aihelper log)
 endif()
+
+# The test of the Pixel 9's TPU, only in test APKs: once as a program, which has a name like a library so that Android unpacks it, and once to load into the app.
+# It only brings the way to Google's own library, which is on the phone.
+option(THUNAI_TPU "Build the test of the TPU" OFF)
+if(THUNAI_TPU)
+    set(TPU ${CMAKE_CURRENT_SOURCE_DIR}/../../tpu/cpp)
+    add_library(tpu_parts STATIC ${TPU}/tpu_chat.c ${TPU}/g4/npu_g4.c ${TPU}/g4/g4_tflite.c ${TPU}/g4/spm_bpe.c ${TPU}/g4/json.c)
+    target_include_directories(tpu_parts PUBLIC ${TPU}/g4)
+    set_target_properties(tpu_parts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        # the test phones on GitHub have no TPU: there it can pretend, so that everything around it is tested
+        target_compile_definitions(tpu_parts PUBLIC TPU_PRETEND)
+    endif()
+    target_link_libraries(tpu_parts PUBLIC m dl z)
+    add_executable(thunaitpu ${TPU}/tpu_main.c)
+    set_target_properties(thunaitpu PROPERTIES PREFIX "lib" SUFFIX ".so" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
+    target_link_libraries(thunaitpu PRIVATE tpu_parts)
+    add_library(thunaitpuinside SHARED ${TPU}/tpu_inside.c)
+    target_link_libraries(thunaitpuinside PRIVATE tpu_parts)
+endif()

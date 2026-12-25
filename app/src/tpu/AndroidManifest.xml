@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the builds of pull requests: the test of the Pixel 9's TPU. The app then opens with it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- What an app has to declare from Android 17 on that uses the AI chip, once it is made for that version. -->
+    <uses-feature android:name="android.hardware.npu" android:required="false" />
+    <application>
+        <!-- Google's library for the TPU, which is on the phone itself. Another phone doesn't have it, and the test says so. -->
+        <uses-native-library android:name="libedgetpu_litert.so" android:required="false" />
+        <uses-native-library android:name="libedgetpu_util.so" android:required="false" />
+        <activity android:name=".MainActivity">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity
+            android:name=".tpu.TpuActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:process=":tpu"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".tpu.TpuInside" android:exported="false" android:process=":tpu_inside" />
+        <service android:name=".tpu.GemmaToday" android:exported="false" android:process=":tpu_gemma" />
+    </application>
+</manifest>

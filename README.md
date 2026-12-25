@@ -104,6 +104,14 @@ A model this small is good for everyday questions, short writing and explanation
 
 GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK, "Thunai test" with the number of the pull request, installs beside the released app and has its own chats and models. On a Pixel 9 it opens with a speed test that compares every way to answer, and says on which cores and at which clock the phone really worked.
 
+### The test of the TPU
+
+Test APKs open with a test of the Pixel 9's TPU (Tensor G4), in `app/src/tpu`. Releases have none of it. It runs Gemma 3 1B, compiled for that chip, through Google's own service on the phone, compares it with Gemma 4 E2B on the processor (speed, memory, battery, warmth, and the answers side by side) and makes a report to share. When the TPU doesn't start or stops, the exact messages are in the report, and the processor answers.
+
+- Google has no official way for apps on this chip: its kit begins with the Pixel 10. The code is [pixel-tensor-npu](https://github.com/xThr45hx-npu/pixel-tensor-npu) (MIT), which was tried by its author on a Pixel 9 Pro XL. It is copied to `app/src/tpu/cpp/g4` and works in a process of its own, so that a crash doesn't reach Thunai. It goes through the phone's library `libedgetpu_litert.so` and needs no root.
+- Google's LiteRT-LM could do the same with one more library, but that library comes with terms that forbid handing on apps made with it and comparing the TPU with other devices. So it isn't used.
+- The test phones on GitHub have no TPU. There it pretends, which tests everything around the TPU but not the TPU.
+
 ## Licences
 
-llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen3.5 2B (Apache-2.0), Gemma 4 E2B by Google (Apache-2.0), LFM2.5 350M by Liquid AI (LFM Open License 1.0), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
+llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen3.5 2B (Apache-2.0), Gemma 4 E2B by Google (Apache-2.0), LFM2.5 350M by Liquid AI (LFM Open License 1.0), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0). In test APKs also pixel-tensor-npu (MIT) and, if downloaded, Gemma 3 1B by Google (Gemma terms of use).

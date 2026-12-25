@@ -11,10 +11,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.bspblueprint.aihelper.ui.AppScreen
+import java.io.File
 
 class AiApp : Application() {
     lateinit var hub: Hub; private set
-    override fun onCreate() { super.onCreate(); if (!GpuTrial.isHere() && !WayTrial.isHere()) hub = Hub(this) }
+    // the processes that try something out, whose names have a colon, must not start the rest of the app
+    override fun onCreate() { super.onCreate(); if (':' !in runCatching { File("/proc/self/cmdline").readText() }.getOrDefault("")) hub = Hub(this) }
 }
 
 class MainActivity : ComponentActivity() {

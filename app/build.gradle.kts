@@ -23,7 +23,7 @@ android {
         versionName = "1.0.$build"
         buildConfigField("boolean", "TRIAL", "$testPhone")
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/thunai"}\"")
-        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared", "-DTHUNAI_GPU=${if (testPhone) "ON" else "OFF"}") } }
+        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared", "-DTHUNAI_GPU=${if (testPhone) "ON" else "OFF"}", "-DTHUNAI_TPU=${if (testPhone) "ON" else "OFF"}") } }
         manifestPlaceholders["label"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -56,6 +56,15 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (keyFile != null) "fixed" else "debug")
         }
+    }
+
+    // The test of the Pixel 9's TPU is only in the builds of pull requests, with its own code, screen and manifest. Releases have none of it.
+    if (testPhone) {
+        sourceSets["main"].java.srcDir("src/tpu/java")
+        sourceSets["main"].assets.srcDir("src/tpu/assets")
+        sourceSets["test"].java.srcDir("src/tpuUnitTest/java")
+        sourceSets["androidTest"].java.srcDir("src/tpuTest/java")
+        for (type in listOf("debug", "release")) sourceSets[type].manifest.srcFile("src/tpu/AndroidManifest.xml")
     }
 
     compileOptions {
