@@ -352,7 +352,7 @@ class OnPhoneTest {
         inst.runOnMainSync { hub.newChat(); hub.send("Correct this: she go to office daily") }
         until("the small answer") { hub.messages.size == 2 && !hub.busy }
         assertEquals(Models.LFM.short, hub.messages.last().model)
-        inst.runOnMainSync { hub.askQwen() }
+        inst.runOnMainSync { hub.askBig() }
         until("the big answer") { hub.messages.size == 3 && !hub.busy && hub.messages.last().text.isNotEmpty() }
         Log.i("AiHelperTest", "daily: asked again: '${hub.messages[1].text}' and then ${hub.messages.last().model}: '${hub.messages.last().text.replace("\n", " / ")}' ${hub.messages.last().stats}")
         assertEquals(Models.QWEN.short, hub.messages.last().model)
@@ -369,7 +369,7 @@ class OnPhoneTest {
 
 /** Puts the models where the app looks for them. They are big, so they stay there for all tests. */
 object TheModel {
-    fun inPlace(app: Application) = Models.all.forEach { m ->
+    fun inPlace(app: Application) = listOf(Models.LFM, Models.QWEN).forEach { m ->
         val to = File(Fetcher(app).dir, m.file); val from = File(app.filesDir, "models/${m.file}")
         if (to.length() != from.length()) from.copyTo(to, overwrite = true)
     }

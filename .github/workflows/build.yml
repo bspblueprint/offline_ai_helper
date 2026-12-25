@@ -113,7 +113,7 @@ jobs:
     needs: build
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -133,6 +133,7 @@ jobs:
           mkdir -p models
           curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
           curl -fsSL --retry 3 -o models/Qwen3.5-2B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
+          curl -fsSL --retry 3 -o models/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-qat-mobile-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf
           mkdir -p models/whisper models/packs
           curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
           tar xjf models/packs/whisper.tar.bz2 -C models/whisper --strip-components=1 --wildcards '*/base.en-encoder.int8.onnx' '*/base.en-decoder.int8.onnx' '*/base.en-tokens.txt'
@@ -151,7 +152,7 @@ jobs:
           image="system-images;android-30;google_apis;x86_64"
           yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
           echo no | avdmanager create avd -n phone -k "$image" -d pixel_4 --force
-          printf 'hw.ramSize=7168\ndisk.dataPartition.size=12G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          printf 'hw.ramSize=7168\ndisk.dataPartition.size=18G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
@@ -161,6 +162,7 @@ jobs:
           adb install -r phone/app.apk
           adb install -r phone/test.apk
           # shell can't write into the app's folders, but a test build can copy files in as the app itself
+          rm -f models/packs/whisper.tar.bz2; df -h . | tail -1
           adb push models /data/local/tmp/
           adb shell chmod -R a+rX /data/local/tmp/models
           adb shell run-as com.bspblueprint.aihelper sh -c "'mkdir -p files && rm -rf files/models && cp -r /data/local/tmp/models files/models && ls -lR files/models'"
@@ -169,6 +171,29 @@ jobs:
           adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -120
           grep -q "^OK (" result.txt
+      # Android's own "am kill" ends an app only when it isn't needed on the screen or kept by a notification, as Android does when memory runs out
+      - name: Another app in front, without and with keeping the models loaded
+        run: |
+          p=com.bspblueprint.aihelper; d=/sdcard/Android/data/$p/files/models
+          adb shell run-as $p sh -c "'rm -f shared_prefs/aihelper.xml; mkdir -p $d; cp files/models/LFM2.5* files/models/Qwen3.5* $d/'"
+          for keep in false true; do
+            adb shell am force-stop $p
+            adb shell run-as $p sh -c "'mkdir -p shared_prefs; echo \"<map><boolean name=\\\"keepReady\\\" value=\\\"$keep\\\" /><int name=\\\"threads\\\" value=\\\"4\\\" /></map>\" > shared_prefs/aihelper.xml; cat shared_prefs/aihelper.xml'"
+            adb logcat -c
+            adb shell am start -W -n $p/.MainActivity > /dev/null
+            timeout 120 bash -c 'until adb logcat -d -s AiHelper | grep -q "models loaded"; do sleep 1; done'
+            sleep 3; pid=$(adb shell pidof $p | tr -d '\r')
+            adb shell am start -W -a android.settings.SETTINGS > /dev/null
+            for i in 1 2 3 4; do adb shell am start -W -n com.android.chrome/com.google.android.apps.chrome.Main > /dev/null 2>&1; adb shell am start -W -a android.intent.action.DIAL > /dev/null; done
+            sleep 15
+            adj=$(adb shell run-as $p cat /proc/$pid/oom_score_adj | tr -d '\r')
+            adb shell am kill $p; sleep 3
+            after=$(adb shell pidof $p | tr -d '\r')
+            adb logcat -c
+            adb shell am start -W -n $p/.MainActivity | grep -E "LaunchState|TotalTime" | tr '\n' ' '; sleep 12
+            echo "KEEP=$keep adj=$adj process $pid, after the kill: ${after:-gone}; loading again: $(adb logcat -d -s AiHelper | grep -c 'models loaded')"
+            if [ $keep = true ]; then [ "$after" = "$pid" ] || exit 1; else [ -z "$after" ] || echo "::warning::not ended even without the notification"; fi
+          done
       - name: What the tests measured
         if: always()
         run: adb logcat -d -s AiHelperTest | cut -c1-600

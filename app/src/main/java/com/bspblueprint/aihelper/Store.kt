@@ -11,6 +11,21 @@ class Store(context: Context) {
     var threads: Int
         get() = p.getInt("threads", 0)
         set(v) = p.edit().putInt("threads", v).apply()
+    /** The model for all that isn't a short correction, by its id. */
+    var bigModel: String?
+        get() = p.getString("bigModel", null)
+        set(v) = p.edit().putString("bigModel", v).apply()
+    /** How often in a row a picked model was being loaded when the app ended. Written at once: Android may end the app the next moment. */
+    var loadsCutShort: Int
+        get() = p.getInt("loadsCutShort", 0)
+        set(v) { p.edit().putInt("loadsCutShort", v).commit() }
+    /** Keep the models in memory while another app is in front. */
+    var keepReady: Boolean
+        get() = p.getBoolean("keepReady", true)
+        set(v) = p.edit().putBoolean("keepReady", v).apply()
+    /** What was measured on this phone with the model [id], see [com.bspblueprint.aihelper.llm.Measured]. */
+    fun measured(id: String): String? = p.getString("measured.$id", null)
+    fun setMeasured(id: String, v: String?) = p.edit().putString("measured.$id", v).apply()
     var useNotes: Boolean
         get() = p.getBoolean("useNotes", true)
         set(v) = p.edit().putBoolean("useNotes", v).apply()

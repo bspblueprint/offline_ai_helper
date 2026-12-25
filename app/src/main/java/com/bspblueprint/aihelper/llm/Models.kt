@@ -1,6 +1,6 @@
 package com.bspblueprint.aihelper.llm
 
-/** A language model of the app. [slot] is its place in memory. */
+/** A language model of the app. [slot] is its place in memory: those that answer the harder questions share one, so only the picked one is loaded. */
 data class ModelChoice(val id: String, val name: String, val short: String, val file: String, val url: String, val bytes: Long, val slot: Int, val job: String)
 
 object Models {
@@ -14,7 +14,17 @@ object Models {
         "qwen3.5-2b", "Qwen3.5 2B", "Qwen3.5", "Qwen3.5-2B-Q4_K_M.gguf",
         "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf", 1_280_835_840L, 1, "Answers everything else: professional writing, Linux, code and explanations.",
     )
-    val all = listOf(LFM, QWEN)
+    /**
+     * Apache-2.0. Google's phone build of Gemma 4 E2B, trained to work with 2 to 4 bits a number. Google gives it out in a form that llama.cpp
+     * can't read; this is the same model as a GGUF file, made by Unsloth. Text only: the parts for pictures and sound are other files.
+     */
+    val GEMMA = ModelChoice(
+        "gemma-4-e2b-phone", "Gemma 4 E2B", "Gemma 4", "gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf",
+        "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-mobile-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf", 2_186_186_784L, 1, "By Google, the phone build. Can answer everything else in place of Qwen3.5.",
+    )
+    /** One of these answers what isn't a short correction. */
+    val big = listOf(QWEN, GEMMA)
+    val all = listOf(LFM) + big
 
     /** Models that older versions of the app could download, by id and file. They are no longer used, only offered for deletion. */
     val OLD = mapOf(

@@ -204,7 +204,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
             ModelState.Loading -> LoadingBar(hub.loadPart)
-            ModelState.Ready -> {}
+            ModelState.Ready -> hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
         if (hub.messages.isEmpty() && (hub.model == ModelState.Ready || hub.model == ModelState.Loading)) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
@@ -217,7 +217,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 Box(Modifier.animateItem()) {
                     if (m.role == "user") UserMessage(m)
                     else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.speakingAs != null) ({ hub.speak(m.text) }) else null,
-                        onAskQwen = if (i == hub.messages.lastIndex && m.model == Models.LFM.short) ({ hub.askQwen() }) else null)
+                        onAskBig = if (i == hub.messages.lastIndex && m.model == Models.LFM.short) (hub.big.short to { hub.askBig() }) else null)
                 }
             }
         }
@@ -265,7 +265,7 @@ private fun UserMessage(m: Msg) {
 /** Answers sit on the page itself, without a bubble, with small actions under them. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAskQwen: (() -> Unit)? = null) {
+private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAskBig: Pair<String, () -> Unit>? = null) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -278,7 +278,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
         if (m.web.isNotEmpty()) Text("Looked up online: " + m.web, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (!writing && m.text.isNotBlank()) {
             FlowRow(verticalArrangement = Arrangement.Center) {
-                if (onAskQwen != null) OutlinedButton(onClick = onAskQwen, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp)) { Text("Ask ${Models.QWEN.short}", style = MaterialTheme.typography.labelMedium) }
+                if (onAskBig != null) OutlinedButton(onClick = onAskBig.second, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp)) { Text("Ask ${onAskBig.first}", style = MaterialTheme.typography.labelMedium) }
                 SmallAction("Copy") { copy(context, m.text) }
                 SmallAction("Share") { share(context, m.text) }
                 if (onSpeak != null) SmallAction("🔊 Listen", onSpeak)

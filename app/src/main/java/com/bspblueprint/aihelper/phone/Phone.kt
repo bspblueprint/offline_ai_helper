@@ -30,6 +30,9 @@ class Phone(private val context: Context) {
         )
     }
 
+    /** True in Android's battery saver, which slows the processor. */
+    fun savesPower(): Boolean = context.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+
     fun memory() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
 
     /** The network that reaches the internet, or null when none does. */
