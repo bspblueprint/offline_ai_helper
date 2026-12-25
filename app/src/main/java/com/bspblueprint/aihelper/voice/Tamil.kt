@@ -51,8 +51,8 @@ interface Ears {
 
 /**
  * Hears English and Tamil. The Tamil model writes both, each in its own letters, so what it writes also tells the language. English goes to the English model
- * all the same, because that one is right more often and four times as fast: the Tamil model only looks at the beginning, and once more at the end. That matters:
- * of 270 Tamil questions, 29 sounded English after 1.5 seconds, 9 after 3 seconds and one when they were whole. None of 270 English ones was taken for Tamil.
+ * all the same, because that one is right more often and four times as fast: the Tamil model only looks at the first seconds, and once more at the end. That
+ * matters: more than a third of 270 Tamil questions sounded English for a moment, and 268 were Tamil when they ended. All 270 English ones stayed English.
  */
 class TwoTongues(
     private val speaks: () -> Speaks,
@@ -71,7 +71,7 @@ class TwoTongues(
         val look = how == Speaks.Tamil || when (isTamil) {
             true -> true
             null -> pause || sound.size >= checked + FIRST
-            false -> pause && checked * 4 < sound.size * 3 || checked < SECOND && sound.size >= SECOND
+            false -> pause && checked * 4 < sound.size * 3 || checked < SURE && sound.size >= checked + AGAIN
         }
         val t = if (look) tamil(pause) else null
         if (t != null) {
@@ -90,9 +90,10 @@ class TwoTongues(
 
     companion object {
         private const val RATE = 16000
-        /** The language is told from this much speech, and from this much once more. */
+        /** The language is told from this much speech. When that sounded English, it is looked at again each [AGAIN], until [SURE]. */
         const val FIRST = RATE * 6 / 5
-        private const val SECOND = RATE * 3
+        private const val AGAIN = RATE * 9 / 10
+        private const val SURE = RATE * 27 / 10
         private const val TAIL = RATE * 4
     }
 }

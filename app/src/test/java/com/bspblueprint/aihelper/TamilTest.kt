@@ -32,12 +32,12 @@ class TamilTest {
         for (t in listOf(1.6, 1.9, 2.2)) assertEquals("english words", b.ears.hear(seconds(t), false))
         assertEquals("english words", b.ears.hear(seconds(2.3), true))
         assertEquals("the slow one looked at the beginning and at the end", 2, b.log.count { it == "ta" })
-        // a long one: at 1.2 and 3 seconds, and only at the last 4 seconds when it ends
+        // a long one: three times in the first 3 seconds, and only at the last 4 seconds when it ends
         val looked = mutableListOf<Double>()
         val long = Both(Speaks.Auto, { looked += it; "how do i load it" })
         for (n in 1..40) long.ears.hear(seconds(n * 0.3), false)
         assertEquals("english words", long.ears.hear(seconds(12.2), true))
-        assertEquals(listOf(1.2, 3.0, 4.0), looked)
+        assertEquals(listOf(1.2, 2.1, 3.0, 4.0), looked)
     }
 
     @Test fun aTamilQuestionIsWrittenByTheTamilModel() = runBlocking {
