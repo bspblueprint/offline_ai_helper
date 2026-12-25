@@ -213,7 +213,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, onGallery:
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
             ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
-            ModelState.Ready -> if (hub.photoWaits || hub.canGetLite && hub.downloads[Models.GEMMA_LITE.id] != null) GetGemma(hub) else if (hub.fasterQwen) FasterQwen(hub, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) else hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ModelState.Ready -> if (hub.offersGemma) GetGemma(hub) else if (hub.fasterQwen) FasterQwen(hub, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) else hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
         if (hub.messages.isEmpty() && (hub.model == ModelState.Ready || hub.model == ModelState.Loading)) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }

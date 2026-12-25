@@ -74,9 +74,12 @@ object Lite {
         } catch (t: Throwable) {
             Log.w("AiHelper", "LiteRT-LM not loaded: ${way.id}", t)
             free()
-            (t.message ?: t.javaClass.simpleName).lineSequence().first().take(160)
+            reason(t)
         }
     }
+
+    /** What the engine says about a failure, without the places in its code. */
+    fun reason(t: Throwable) = (t.message ?: t.javaClass.simpleName).replace(Regex("\\[[^\\]]*\\.(?:cc|h):\\d+\\]"), " ").replace(Regex("(?:ERROR|└|├|│|\\s)+:?\\s*"), " ").trim().take(220)
 
     private fun threads() = File("/proc/self/task").list().orEmpty().mapNotNull { it.toIntOrNull() }
 
@@ -148,8 +151,8 @@ object Lite {
                 override fun onError(throwable: Throwable) { error = throwable; end.countDown() }
             })
             // a driver that hangs says nothing at all
-            while (!end.await(500, TimeUnit.MILLISECONDS)) if (now() - lastAt.get() > SILENCE) {
-                error = IllegalStateException("no word for ${SILENCE / 1000} s"); runCatching { c.cancelProcess() }
+            while (!end.await(500, TimeUnit.MILLISECONDS)) if (now() - lastAt.get() > (if (firstAt.get() == 0L) READING else SILENCE)) {
+                error = IllegalStateException("no word for a long time"); runCatching { c.cancelProcess() }
                 // closing it could wait for ever: it is left alone, and another way answers
                 if (!end.await(5, TimeUnit.SECONDS)) { talk = null; engine = null }
                 break
@@ -171,5 +174,7 @@ object Lite {
 
     fun words(s: CharSequence) = Regex("\\S+").findAll(s).count()
     private fun now() = android.os.SystemClock.elapsedRealtime()
-    private const val SILENCE = 60_000L
+    /** How long nothing may come: while a long question is being read, and between two words. */
+    private const val READING = 180_000L
+    private const val SILENCE = 30_000L
 }

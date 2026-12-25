@@ -466,11 +466,13 @@ class Hub(private val app: Application) {
     var photo by mutableStateOf<String?>(null); private set
     var photoProblem by mutableStateOf<String?>(null); private set
     /** Someone wanted to add a photo, and the model that reads photos isn't here. */
-    var photoWaits by mutableStateOf(false); private set
+    var photoWaits by mutableStateOf(Tensor.here && !store.gemmaOffered); private set
+    /** True when the chat should offer the model for this Pixel: when a photo needs it, and once by itself. */
+    val offersGemma get() = canGetLite && (photoWaits || downloads[Models.GEMMA_LITE.id] != null)
     fun photoFile(name: String): String = photos.file(name).path
     /** False when the model has to be downloaded first; the screen then offers that. */
     fun mayAddPhoto(): Boolean { photoWaits = canGetLite; return !photoWaits }
-    fun leavePhotoOffer() { photoWaits = false }
+    fun leavePhotoOffer() { photoWaits = false; store.gemmaOffered = true }
 
     fun addPhoto(uri: Uri?) { if (uri != null) take { photos.add(uri) } }
     fun addShot(taken: Boolean) { if (taken) take { photos.fromCamera() } }
@@ -645,6 +647,9 @@ class Hub(private val app: Application) {
     var comparing by mutableStateOf(BuildConfig.TRIAL && Tensor.here && store.comparison < 2); private set
     fun leaveComparison() { store.comparison = 2; trialJob?.cancel(); comparing = false; if (onScreen) measureWhenIdle() }
     fun compareAgain() { if (store.comparison == 2) { store.comparison = 0; store.triedAll = 0; store.clearGpu(Models.QWEN.id); comparing = true } }
+
+    /** Asked for in Settings: on a Pixel 9 that means every way, from the beginning. */
+    fun measureAgain() { if (Tensor.here && idle()) { store.triedAll = 0; keepTried(emptyList()) }; measureSpeed(); if (Tensor.here) measureWhenIdle() }
 
     /** Tries the thread counts that fit this phone, in turns, and keeps the fastest for writing and for reading. */
     fun measureSpeed() {

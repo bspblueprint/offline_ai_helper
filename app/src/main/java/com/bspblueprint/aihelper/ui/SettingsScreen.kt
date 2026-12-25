@@ -272,7 +272,7 @@ private fun ModelsPage(hub: Hub) {
             }
         }
         if (now != null) { LinearProgressIndicator(progress = { now }, modifier = Modifier.fillMaxWidth()); Note("Measuring with ${hub.big.name}…") }
-        else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
+        else if (auto) TextButton(onClick = { hub.measureAgain() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
         Note(if (auto) "Thunai tries the thread counts that fit this phone and keeps the fastest. It does so once by itself, while the app is open and idle. A token is about three quarters of a word." else "Pick Auto below to have the fastest setting measured.")
     }
     if (hub.model is ModelState.Ready || hub.model is ModelState.Problem) TextButton(onClick = { hub.deleteModels() }, enabled = !hub.busy) { Text("Delete all models") }

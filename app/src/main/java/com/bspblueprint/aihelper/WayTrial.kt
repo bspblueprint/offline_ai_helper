@@ -51,7 +51,7 @@ class WayTrial : Service() {
             if (File(out.path + ".begun").createNewFile()) {
                 fun keep(t: Tried) { val part = File(out.path + ".part"); part.writeText(t.toJson().toString()); part.renameTo(out) }
                 keep(Tried(way, problem = "it ended while it was being loaded"))
-                val t = try { if (way.engine == Way.PROBE) probe(way) else attempt(way, model, ::keep) } catch (e: Throwable) { Log.w("AiHelper", "way ${way.id}", e); Tried(way, problem = (e.message ?: e.javaClass.simpleName).take(160)) }
+                val t = try { if (way.engine == Way.PROBE) probe(way) else attempt(way, model, ::keep) } catch (e: Throwable) { Log.w("AiHelper", "way ${way.id}", e); Tried(way, problem = Lite.reason(e)) }
                 keep(t)
             }
             Process.killProcess(Process.myPid())
@@ -90,6 +90,8 @@ class WayTrial : Service() {
         }
         // a first answer, not counted: everything is in place after it
         ask(listOf(system, Turn("user", "Hello. Reply with one word.")), 8)
+        // as in the app, which has read the instructions before a question comes
+        if (lite) Lite.ready(listOf(system), ANSWER, 0f)
         val watch = Watch(this).also { it.start() }
         val (answer, r) = ask(listOf(system, Turn("user", Checks.SPEED)), ANSWER)
         val hardware = watch.end(if (way.boost) boost.note else "")
@@ -136,7 +138,7 @@ class WayTrial : Service() {
         private const val SLOT = 1
         private const val ANSWER = 100
         private const val PHOTO_NUMBER = "4729"
-        private const val LIMIT = 5 * 60_000L
+        private const val LIMIT = 8 * 60_000L
 
         /** True in the trial's process, which must not start the rest of the app. */
         fun isHere(): Boolean = runCatching { File("/proc/self/cmdline").readText().trimEnd('\u0000').endsWith(PROCESS) }.getOrDefault(false)
