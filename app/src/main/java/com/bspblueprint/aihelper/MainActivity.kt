@@ -13,7 +13,7 @@ import com.bspblueprint.aihelper.ui.AppScreen
 
 class AiApp : Application() {
     lateinit var hub: Hub; private set
-    override fun onCreate() { super.onCreate(); hub = Hub(this) }
+    override fun onCreate() { super.onCreate(); if (!GpuTrial.isHere()) hub = Hub(this) }
 }
 
 class MainActivity : ComponentActivity() {

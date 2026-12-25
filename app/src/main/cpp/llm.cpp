@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <mutex>
@@ -270,14 +271,17 @@ JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeInit(JNIEnv 
 }
 
 // 0 when loaded, 1 when the file can't be read as a model, 2 when there isn't memory for the chat.
-JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv *env, jobject, jint slot, jstring path, jint n_ctx, jint n_write, jint n_read, jlong write_cores, jlong read_cores, jboolean no_think) {
+JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv *env, jobject, jint slot, jstring path, jint n_ctx, jint n_write, jint n_read, jlong write_cores, jlong read_cores, jboolean no_think, jint gpu_layers) {
     std::lock_guard<std::mutex> hold(g_lock);
     FreeAgain free_again;
     g = &g_loaded[slot];
     free_all();
     g->no_think = no_think;
     llama_model_params mp = llama_model_default_params();
-    mp.n_gpu_layers = 0;
+    mp.n_gpu_layers = gpu_layers;
+    // without layers for it the graphics chip gets nothing at all to do, also not single steps
+    ggml_backend_dev_t none[] = {nullptr};
+    if (gpu_layers == 0) mp.devices = none;
     g_progress = 0;
     mp.progress_callback = [](float part, void *) { g_progress = part; return true; };
     try {
@@ -354,6 +358,56 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeWarm(JNIEnv 
         } catch (const std::exception &e) { LOG("text not kept: %s", e.what()); }
     }
     return 0;
+}
+
+// Loads the part of llama.cpp for the graphics chip from the file `path`. Returns the chip's name, or nothing when it can't be used.
+JNIEXPORT jstring JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeGpu(JNIEnv *env, jobject, jstring path) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    try {
+        ggml_backend_reg_t reg = ggml_backend_load(jstr(env, path).c_str());
+        if (reg && ggml_backend_reg_dev_count(reg) > 0) return env->NewStringUTF(ggml_backend_dev_description(ggml_backend_reg_dev_get(reg, 0)));
+    } catch (const std::exception &e) { LOG("no graphics chip: %s", e.what()); }
+    return env->NewStringUTF("");
+}
+
+// For comparing two ways to run a model. Reads the chat and returns, step by step, the word the model finds most likely. With `given`, the
+// next step goes on from the given word, not from its own: so one difference doesn't change all that follows.
+JNIEXPORT jintArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLikely(
+        JNIEnv *env, jobject, jint slot, jobjectArray jroles, jobjectArray jtexts, jintArray jgiven, jint n) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    FreeAgain free_again;
+    g = &g_loaded[slot];
+    g_stop = false;
+    if (!g->ctx) return env->NewIntArray(0);
+    std::vector<jint> given(env->GetArrayLength(jgiven));
+    if (!given.empty()) { env->GetIntArrayRegion(jgiven, 0, (jsize) given.size(), given.data()); n = (jint) given.size(); }
+    std::vector<std::string> roles, texts;
+    read_chat(env, jroles, jtexts, roles, texts);
+    const std::string prompt = format_chat(roles, texts);
+    const llama_vocab *vocab = llama_model_get_vocab(g->model);
+    std::vector<llama_token> tokens(prompt.size() + 16);
+    const int32_t nt = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(), tokens.data(), (int32_t) tokens.size(), true, true);
+    if (nt <= 0 || nt + n >= (int32_t) llama_n_ctx(g->ctx)) return env->NewIntArray(0);
+    tokens.resize(nt);
+    forget_chat();
+    std::vector<jint> out;
+    llama_batch_ext *batch = llama_batch_ext_init(g->ctx);
+    bool ok = read_tokens(tokens, 0);
+    const int32_t n_vocab = llama_vocab_n_tokens(vocab);
+    for (jint i = 0; ok && i < n; i++) {
+        const float *l = llama_get_logits_ith(g->ctx, -1);
+        if (!l) break;
+        // a broken driver can give numbers that aren't numbers; they must not count as right
+        const jint best = std::isfinite(l[0]) ? (jint) (std::max_element(l, l + n_vocab) - l) : -1;
+        out.push_back(best);
+        if (best < 0) break;
+        if (i + 1 < n) ok = step_one(batch, given.empty() ? best : given[i]);
+    }
+    llama_batch_ext_free(batch);
+    forget_chat();
+    jintArray a = env->NewIntArray((jsize) out.size());
+    env->SetIntArrayRegion(a, 0, (jsize) out.size(), out.data());
+    return a;
 }
 
 JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeThreads(JNIEnv *, jobject, jint slot, jint n_write, jint n_read, jlong write_cores, jlong read_cores) {

@@ -38,7 +38,26 @@ else()
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 endif()
 
+# The part for the graphics chip (Vulkan), only in test APKs: it goes into the app when it has been measured to be faster on a phone.
+option(THUNAI_GPU "Build the part of llama.cpp for the graphics chip" OFF)
+if(THUNAI_GPU)
+    # the NDK has the plain C headers only
+    FetchContent_Declare(vulkan_headers
+        URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.341.tar.gz
+        URL_HASH SHA256=8876aad926b2e72bdefddc34885472d5332e2d20aa3ed57313466f0bc982cf3f
+        SOURCE_SUBDIR unused
+        DOWNLOAD_EXTRACT_TIMESTAMP ON)
+    FetchContent_MakeAvailable(vulkan_headers)
+    set(Vulkan_INCLUDE_DIR "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)
+    set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+endif()
+
 FetchContent_MakeAvailable(llama)
+if(THUNAI_GPU)
+    # Another name than llama.cpp looks for: it is loaded only when the app asks for it. The headers come before the NDK's own.
+    set_target_properties(ggml-vulkan PROPERTIES OUTPUT_NAME thunaigpu)
+    target_include_directories(ggml-vulkan BEFORE PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
+endif()
 
 add_library(aihelper SHARED llm.cpp)
 target_link_libraries(aihelper llama ggml)

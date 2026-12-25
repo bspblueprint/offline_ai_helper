@@ -205,7 +205,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
-            ModelState.Loading -> LoadingBar(hub.loadPart)
+            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying)
             ModelState.Ready -> hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
@@ -440,10 +440,10 @@ private fun RoundButton(icon: Int, description: String, enabled: Boolean = true,
 
 /** A thin bar while the model is loaded in the background. Everything else on the screen can be used meanwhile. */
 @Composable
-internal fun LoadingBar(part: Float) {
+internal fun LoadingBar(part: Float, trying: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth().height(3.dp))
-        Text(if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (trying) "Testing this phone's graphics chip. Ask anything to stop it." else if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

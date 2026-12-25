@@ -212,7 +212,7 @@ private fun ModelsPage(hub: Hub) {
         Text("${Models.LFM.name}  ·  ${mb(Models.LFM.bytes)}", fontWeight = FontWeight.Medium); Note(Models.LFM.job)
         when (hub.model) {
             ModelState.Missing -> ModelDownload(hub)
-            ModelState.Loading -> LoadingBar(hub.loadPart)
+            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying)
             else -> {
                 (hub.model as? ModelState.Problem)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
                 hub.loadedInMs?.let { Note("Loaded with ${hub.big.name} in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
@@ -248,6 +248,17 @@ private fun ModelsPage(hub: Hub) {
         if (m != null) {
             Column { Text("Reads %.1f tokens a second".format(m.now.read), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.read}.".format(m.before.read)) }
             Column { Text("Writes %.1f tokens a second".format(m.now.write), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.write}.".format(m.before.write)) }
+        }
+        hub.gpuResult?.let { g ->
+            val used = g.best
+            Column {
+                Text("Graphics chip: " + if (used != null) "used" else "not used", fontWeight = FontWeight.Medium)
+                if (g.problem.isNotEmpty()) Note(listOf(g.name, g.problem).filter { it.isNotEmpty() }.joinToString(": ") + ".")
+                g.cpu?.let { Note("${g.name}. In the same test the processor alone read %.1f and wrote %.1f.".format(it.read, it.write)) }
+                g.tries.forEach { t ->
+                    Note((if (t.layers > 99) "Chip alone: " else "Shared: ") + (if (t.problem.isNotEmpty()) t.problem else (t.speed?.let { "read %.1f, wrote %.1f, ".format(it.read, it.write) } ?: "") + "${(t.same * 100).toInt()}% of the words right") + ".")
+                }
+            }
         }
         if (now != null) { LinearProgressIndicator(progress = { now }, modifier = Modifier.fillMaxWidth()); Note("Measuring with ${hub.big.name}…") }
         else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }

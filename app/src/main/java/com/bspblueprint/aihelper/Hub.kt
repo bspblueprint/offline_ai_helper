@@ -19,6 +19,7 @@ import com.bspblueprint.aihelper.llm.Measured
 import com.bspblueprint.aihelper.llm.Speed
 import com.bspblueprint.aihelper.llm.Team
 import com.bspblueprint.aihelper.llm.Threads
+import com.bspblueprint.aihelper.llm.GpuResult
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
@@ -265,7 +266,7 @@ class Hub(private val app: Application) {
         val end = "-${BuildConfig.VERSION_CODE}"
         // those of older versions of the app don't fit any more
         dir.listFiles()?.forEach { if (!it.name.endsWith(end)) it.delete() }
-        starts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}$end").path) }
+        starts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}-${if (m == big) gpuLayers else 0}$end").path) }
     }
 
     private suspend fun load(): Unit = coroutineScope {
@@ -280,6 +281,7 @@ class Hub(private val app: Application) {
         val showing = launch(Dispatchers.Default) { while (true) { val p = before.value + share.value * Llm.progress(); main.post { if (p > loadPart) loadPart = p }; delay(100) } }
         val r = withContext(Dispatchers.Default) {
             Llm.init(app.applicationInfo.nativeLibraryDir)
+            gpuLayers = prepareGpu()
             if (big != Models.QWEN) store.loadsCutShort++
             // first the room that the model before it took
             Llm.unload(big.slot)
@@ -287,15 +289,17 @@ class Hub(private val app: Application) {
             for (m in two) {
                 share.value = 0f; before.value = two.takeWhile { it != m }.sumOf { it.bytes } / all
                 val showShare = launch { delay(60); share.value = m.bytes / all }
-                bad = Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN)
+                bad = Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN, gpuLayers = if (m == big) gpuLayers else 0)
                 showShare.cancel()
                 if (bad != 0) break
                 if (m == Models.LFM) warm(m, Route.START, listOf("system" to Prompt.SMALL)) else warm(m, listOf("system" to Prompt.SYSTEM))
             }
+            if (gpuLayers > 0) store.gpuAtWork = false
             bad
         }
         showing.cancel()
         store.loadsCutShort = 0
+        if (r != 0 && gpuLayers > 0) { gpuFailed("the model couldn't be loaded with it"); return@coroutineScope load() }
         if (r != 0 && big != Models.QWEN && Models.QWEN.id in haveModels) { backToQwen(); return@coroutineScope load() }
         loadedInMs = SystemClock.elapsedRealtime() - began
         memoryUsed = withContext(Dispatchers.Default) { android.os.Debug.getPss() * 1024 }
@@ -316,6 +320,63 @@ class Hub(private val app: Application) {
         if (Models.QWEN.id !in haveModels) model = ModelState.Missing
     }
 
+    // ---------- the graphics chip ----------
+    // It answers only when it was tried on this phone, gave the processor's words, and was clearly faster. Everything else is for the processor.
+
+    /** The layers of [big] that the graphics chip works on now. 0 is none. */
+    private var gpuLayers = 0
+    /** What trying it gave. Null when it hasn't been tried, or can't be. */
+    val gpuResult: GpuResult? get() { measuredNow; return GpuResult.of(store.gpu(big.id)) }
+    /** True while it is being tried. The models are out of memory for that time. */
+    var trying by mutableStateOf(false); private set
+    private var trialJob: Job? = null
+
+    /** Loads its library if it is to be used, and gives its share of the layers. */
+    private fun prepareGpu(): Int {
+        if (store.gpuAtWork) { store.gpuAtWork = false; gpuFailed("Thunai ended while it was working") }
+        val r = GpuResult.of(store.gpu(big.id)) ?: return 0
+        val way = r.best ?: return 0
+        if (!GpuTrial.possible(app)) return 0
+        store.gpuAtWork = true
+        if (r.careful) GpuTrial.beCareful()
+        if (Llm.gpu(File(app.applicationInfo.nativeLibraryDir, GpuTrial.LIBRARY).path) != null) return way.layers
+        store.gpuAtWork = false
+        return 0
+    }
+
+    /** From now on the processor does it alone. */
+    private fun gpuFailed(why: String) {
+        Log.w("AiHelper", "graphics chip no longer used: $why")
+        val r = GpuResult.of(store.gpu(big.id)) ?: GpuResult("", null, emptyList())
+        store.setGpu(big.id, r.copy(tries = emptyList(), problem = why).toString())
+        main.post { measuredNow++ }
+    }
+
+    /** Lets the big model work. If the graphics chip ends the app meanwhile, the next start knows. */
+    private fun <T> bigAtWork(work: () -> T): T {
+        if (gpuLayers == 0) return work()
+        store.gpuAtWork = true
+        try { return work() } finally { store.gpuAtWork = false }
+    }
+
+    /** Tries it, once for each model and version of the app. The models give their memory back for that time; a question ends the trial and brings them back. */
+    fun tryGpu() {
+        if (trialJob?.isActive == true || !idle() || store.threads > 0 || !GpuTrial.possible(app)) return
+        val m = big
+        trying = true; model = ModelState.Loading; loadPart = 0f
+        trialJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(Dispatchers.Default) { inUse.forEach { Llm.unload(it.slot) } }
+                var r = GpuTrial.run(app, fileOf(m), threads(), noThink = m == Models.QWEN, careful = false)
+                if (r.wrong) GpuTrial.run(app, fileOf(m), threads(), noThink = m == Models.QWEN, careful = true).let { if (it.tries.isNotEmpty()) r = it }
+                store.setGpu(m.id, r.toString()); measuredNow++
+            } finally {
+                trying = false
+                startModels()
+            }
+        }
+    }
+
     // ---------- another app in front ----------
 
     private var onScreen = false
@@ -325,7 +386,8 @@ class Hub(private val app: Application) {
     /** Called when the app comes to the screen, and when it leaves it. */
     fun shown(yes: Boolean) {
         onScreen = yes
-        if (!yes) return
+        // in the background it would be measured slower than it is
+        if (!yes) { trialJob?.cancel(); return }
         if (resting) { resting = false; startModels() }
         stayReady()
         measureWhenIdle()
@@ -392,10 +454,10 @@ class Hub(private val app: Application) {
         if (idleJob?.isActive == true) return
         idleJob = scope.launch {
             var quiet = 0
-            while (onScreen && (store.threads > 0 || store.measured(big.id) == null)) {
+            while (onScreen && (store.threads > 0 || store.measured(big.id) == null || GpuTrial.possible(app) && store.gpu(big.id) == null)) {
                 delay(1000)
                 quiet = if (idle() && !phone.savesPower()) quiet + 1 else 0
-                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { measureSpeed(); quiet = 0 }
+                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { if (store.measured(big.id) == null) measureSpeed() else tryGpu(); quiet = 0 }
             }
         }
     }
@@ -473,7 +535,7 @@ class Hub(private val app: Application) {
             if (model != ModelState.Ready || busy) return@launch
             val history = messages.toList()
             withContext(Dispatchers.Default) {
-                Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false }
+                bigAtWork { Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false } }
             }
         }
     }
@@ -488,6 +550,7 @@ class Hub(private val app: Application) {
             if (act(q, aloud)) return@launch
             if (model == ModelState.Loading) {
                 waiting = q
+                trialJob?.cancel()
                 try { while (model == ModelState.Loading) delay(100) } finally { waiting = null }
             }
             if (busy) return@launch
@@ -657,7 +720,7 @@ class Hub(private val app: Application) {
                 true
             }
             suspend fun ask(chat: List<Pair<String, String>>) = withContext(Dispatchers.Default) {
-                Llm.chat(by.slot, chat, if (small) MAX_SMALL else MAX_ANSWER, if (small) 0f else TEMPERATURE, onText)
+                if (small) Llm.chat(by.slot, chat, MAX_SMALL, 0f, onText) else bigAtWork { Llm.chat(by.slot, chat, MAX_ANSWER, TEMPERATURE, onText) }
             }
             // a short correction needs nothing that was said before
             var r = ask(if (small) listOf("system" to Prompt.SMALL, "user" to q) else Prompt.build(history, withNotes, system = system))
@@ -665,6 +728,14 @@ class Hub(private val app: Application) {
             if (r.code == ChatResult.TOO_LONG && hits.isNotEmpty()) {
                 user.sent = q + added; reply.sources = emptyList()
                 r = ask(Prompt.build(emptyList(), q + added, system = system))
+            }
+            if (r.code == ChatResult.FAILED && !small && gpuLayers > 0) {
+                // the same question once more, by the processor
+                gpuFailed("it stopped in an answer")
+                model = ModelState.Loading; loadPart = 0f
+                load()
+                written.clear(); firstAt = 0L
+                r = ask(Prompt.build(history, user.sent ?: q, system = system))
             }
             main.removeCallbacksAndMessages(null)
             if (r.done) reply.sent = written.toString()

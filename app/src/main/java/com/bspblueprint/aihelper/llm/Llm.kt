@@ -31,7 +31,9 @@ object Llm {
     }
 
     private external fun nativeInit(libDir: String)
-    private external fun nativeLoad(slot: Int, path: String, nCtx: Int, write: Int, read: Int, writeCores: Long, readCores: Long, noThink: Boolean): Int
+    private external fun nativeLoad(slot: Int, path: String, nCtx: Int, write: Int, read: Int, writeCores: Long, readCores: Long, noThink: Boolean, gpuLayers: Int): Int
+    private external fun nativeGpu(path: String): String
+    private external fun nativeLikely(slot: Int, roles: Array<String>, texts: Array<ByteArray>, given: IntArray, n: Int): IntArray
     private external fun nativeThreads(slot: Int, write: Int, read: Int, writeCores: Long, readCores: Long)
     private external fun nativeSpeed(slot: Int, read: Int, write: Int): LongArray
     private external fun nativeWarm(slot: Int, roles: Array<String>, texts: Array<ByteArray>, kept: String): Int
@@ -44,10 +46,17 @@ object Llm {
     fun init(nativeLibDir: String) = nativeInit(nativeLibDir)
 
     /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory. Slow: run it off the main thread. */
-    fun load(slot: Int, path: String, contextTokens: Int, threads: Threads, noThink: Boolean): Int =
-        nativeLoad(slot, path, contextTokens, threads.write.count, threads.read.count, threads.write.cores, threads.read.cores, noThink)
+    fun load(slot: Int, path: String, contextTokens: Int, threads: Threads, noThink: Boolean, gpuLayers: Int = 0): Int =
+        nativeLoad(slot, path, contextTokens, threads.write.count, threads.read.count, threads.write.cores, threads.read.cores, noThink, gpuLayers)
 
     fun load(slot: Int, path: String, contextTokens: Int, threads: Int, noThink: Boolean): Int = load(slot, path, contextTokens, Threads(Team(threads), Team(threads)), noThink)
+
+    /** Makes the graphics chip usable, with the library [path]. Its name, or null when the phone's chip or driver can't do it. */
+    fun gpu(path: String): String? = nativeGpu(path).ifEmpty { null }
+
+    /** The most likely words of an answer, as numbers, to compare two ways to run a model. With [given], each step goes on from the given word. */
+    fun likely(slot: Int, chat: List<Pair<String, String>>, given: IntArray = IntArray(0), n: Int = 24): IntArray =
+        nativeLikely(slot, chat.map { it.first }.toTypedArray(), chat.map { it.second.toByteArray(Charsets.UTF_8) }.toTypedArray(), given, n)
 
     /** Changes the threads of a loaded model. */
     fun use(slot: Int, t: Threads) = nativeThreads(slot, t.write.count, t.read.count, t.write.cores, t.read.cores)
