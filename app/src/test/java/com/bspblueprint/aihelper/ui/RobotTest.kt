@@ -14,8 +14,8 @@ class RobotTest {
         // each change is one drawing; a screen that moves all the time takes 60
         assertTrue("idle ${changesASecond(Mood.Idle)}", changesASecond(Mood.Idle) < 1.5f)
         assertTrue("attentive ${changesASecond(Mood.Attentive)}", changesASecond(Mood.Attentive) < 1.5f)
-        assertTrue("thinking ${changesASecond(Mood.Thinking)}", changesASecond(Mood.Thinking) < 4f)
-        assertTrue("speaking ${changesASecond(Mood.Speaking)}", changesASecond(Mood.Speaking) < 10f)
+        assertTrue("thinking ${changesASecond(Mood.Thinking)}", changesASecond(Mood.Thinking) < 3f)
+        assertTrue("speaking ${changesASecond(Mood.Speaking)}", changesASecond(Mood.Speaking) < 7f)
     }
 
     @Test fun everyMoodLooksDifferent() {

@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -341,7 +342,7 @@ private fun TypingDots() {
     var lit by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(400); withFrameNanos {}; lit = (lit + 1) % 3 } }
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(Modifier.padding(vertical = 6.dp).size(34.dp, 8.dp)) {
+    Canvas(Modifier.padding(vertical = 6.dp).size(34.dp, 8.dp).graphicsLayer()) {
         val r = size.height / 2
         for (i in 0..2) drawCircle(color, r, Offset(r + i * (size.width - 2 * r) / 2, r), alpha = if (i == lit) 1f else 0.35f)
     }

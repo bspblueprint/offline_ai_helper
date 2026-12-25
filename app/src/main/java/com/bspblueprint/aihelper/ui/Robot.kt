@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -67,7 +68,7 @@ internal object Moves {
     private val syllables = floatArrayOf(0.35f, 0.9f, 0.5f, 0.15f, 0.7f, 1f, 0.4f, 0f, 0.6f, 0.25f, 0.85f, 0.45f, 0f)
 
     /** How often the face can change in a mood, in milliseconds. */
-    fun step(mood: Mood) = when (mood) { Mood.Idle -> 60L; Mood.Attentive -> 100L; Mood.Thinking -> 100L; Mood.Speaking -> 110L }
+    fun step(mood: Mood) = when (mood) { Mood.Idle -> 60L; Mood.Attentive -> 100L; Mood.Thinking -> 100L; Mood.Speaking -> 150L }
 
     /** The face after [ms] in [mood]. [level] is how loud the voice is, 0 to 1. */
     fun face(mood: Mood, ms: Long, level: Float = 0f): Face {
@@ -76,7 +77,7 @@ internal object Moves {
             // now and then it looks around
             Mood.Idle -> Face(open = open, lookX = when (ms % 11400) { in 5400..6300 -> 0.6f; in 9300..10000 -> -0.5f; else -> 0f })
             Mood.Attentive -> Face(tilt = -5f, ears = 1f, eyes = 1.15f, open = open, smile = 0.7f, handX = 177f, handY = 124f, sound = (level * 3).toInt().coerceIn(0, 3))
-            Mood.Thinking -> Face(tilt = 4f, lookX = if (ms / 2400 % 2 == 0L) 0.8f else -0.6f, lookY = -0.8f, eyes = 0.95f, open = open, smile = 0.15f, handX = 122f, handY = 149f, dots = (ms / 400 % 3).toInt())
+            Mood.Thinking -> Face(tilt = 4f, lookX = if (ms / 2400 % 2 == 0L) 0.8f else -0.6f, lookY = -0.8f, eyes = 0.95f, open = open, smile = 0.15f, handX = 122f, handY = 149f, dots = (ms / 600 % 3).toInt())
             Mood.Speaking -> Face(open = open, mouth = syllables[(ms / step(mood) % syllables.size).toInt()])
         }
     }
@@ -121,8 +122,8 @@ fun Robot(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, still: 
     val shown = still ?: if (moving) null else Moves.face(mood, 0)
     val colors = robotColors()
     val smile = remember { Path() }
-    // the face is read only while drawing, so a new one draws this picture again and nothing else
-    Canvas(modifier) {
+    // the face is read only while drawing, and the picture is a layer of its own: a new face draws this part of the screen again and nothing else
+    Canvas(modifier.graphicsLayer()) {
         val s = min(size.width / WIDTH, size.height / HEIGHT)
         withTransform({ translate((size.width - WIDTH * s) / 2, (size.height - HEIGHT * s) / 2); scale(s, s, Offset.Zero) }) {
             val f = shown ?: face
@@ -144,7 +145,7 @@ fun RobotHead(size: Dp, busy: Boolean = false) {
     }
     val colors = robotColors()
     val smile = remember { Path() }
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(size).graphicsLayer()) {
         // the antenna is too thin to be seen in a very small picture
         val antenna = size.value >= 28
         val top = if (antenna) 6f else 24f

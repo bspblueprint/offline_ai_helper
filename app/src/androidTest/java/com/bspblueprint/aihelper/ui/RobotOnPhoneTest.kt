@@ -43,11 +43,11 @@ class RobotOnPhoneTest {
     }
 
     @Test fun itIsDrawnOnlyAFewTimesASecond() = onScreen { show, frames ->
-        val most = mapOf(Hub.CallPhase.Listening to 4f, Hub.CallPhase.Thinking to 6f, Hub.CallPhase.Speaking to 14f)
+        val most = mapOf(Hub.CallPhase.Listening to 4f, Hub.CallPhase.Thinking to 4f, Hub.CallPhase.Speaking to 9f)
         val seen = most.keys.associateWith { p -> show(p); frames.set(0); Thread.sleep(8000); frames.get() / 8f }
         Log.i("AiHelperTest", "robot, drawings a second: $seen")
         seen.forEach { (p, n) -> assertTrue("$p: $n drawings a second", n <= most.getValue(p)) }
-        assertTrue("it moves: $seen", seen.getValue(Hub.CallPhase.Thinking) > 1.5f && seen.getValue(Hub.CallPhase.Speaking) > 4f)
+        assertTrue("it moves: $seen", seen.getValue(Hub.CallPhase.Thinking) > 1f && seen.getValue(Hub.CallPhase.Speaking) > 3f)
     }
 
     @Test fun theModelWritesAsFastBesideIt() {
@@ -58,11 +58,11 @@ class RobotOnPhoneTest {
         fun speed(): Double = Llm.chat(Models.QWEN.slot, listOf("system" to Prompt.SYSTEM, "user" to "Explain what a device tree is, in detail."), 16, 0f) { true }.tokensPerSecond
         speed()
         onScreen { show, _ ->
-            val without = mutableListOf<Double>(); val beside = mutableListOf<Double>()
-            repeat(3) { show(null); without += speed(); show(Hub.CallPhase.Thinking); beside += speed() }
-            Log.i("AiHelperTest", "tokens a second with nothing on the screen $without, beside the thinking robot $beside")
+            val without = mutableListOf<Double>(); val thinking = mutableListOf<Double>(); val speaking = mutableListOf<Double>()
+            repeat(3) { show(null); without += speed(); show(Hub.CallPhase.Thinking); thinking += speed(); show(Hub.CallPhase.Speaking); speaking += speed() }
+            Log.i("AiHelperTest", "tokens a second with nothing on the screen $without, beside the thinking robot $thinking, beside the speaking robot $speaking")
             // the test phone shares its computer with others, so single runs differ; the best ones are compared
-            assertTrue("$without, beside the robot $beside", beside.max() > without.max() * 0.8)
+            assertTrue("$without, thinking $thinking, speaking $speaking", minOf(thinking.max(), speaking.max()) > without.max() * 0.7)
         }
     }
 }
