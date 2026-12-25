@@ -7,16 +7,10 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicTextField
@@ -25,10 +19,13 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -51,12 +49,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -64,7 +64,6 @@ import androidx.compose.material3.OutlinedButton
 import com.bspblueprint.aihelper.llm.Models
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,10 +73,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -114,7 +117,7 @@ fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = page == Page.Chat,
-            drawerContent = { ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant) { Drawer(hub, go) } },
+            drawerContent = { ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant, drawerContentColor = MaterialTheme.colorScheme.onSurface) { Drawer(hub, go) } },
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -142,10 +145,10 @@ fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -
 private fun Drawer(hub: Hub, go: (Page) -> Unit) {
     val recent = remember(hub.chatId, hub.busy) { hub.chats.list().take(15) }
     Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Text("Thunai", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(8.dp))
-        DrawerRow("✎  New chat", bold = true) { hub.newChat(); go(Page.Chat) }
-        DrawerRow("📄  Notes") { go(Page.Notes) }
-        DrawerRow("⚙  Settings") { go(Page.Settings) }
+        Text("Thunai", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
+        DrawerRow("New chat", R.drawable.ic_new, bold = true) { hub.newChat(); go(Page.Chat) }
+        DrawerRow("Notes", R.drawable.ic_note) { go(Page.Notes) }
+        DrawerRow("Settings", R.drawable.ic_settings) { go(Page.Settings) }
         Spacer(Modifier.height(12.dp))
         Text("Recent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         LazyColumn(Modifier.weight(1f)) {
@@ -153,46 +156,45 @@ private fun Drawer(hub: Hub, go: (Page) -> Unit) {
                 DrawerRow(c.title, selected = c.id == hub.chatId) { hub.openChat(c.id); go(Page.Chat) }
             }
         }
-        DrawerRow("All chats") { go(Page.Chats) }
+        DrawerRow("All chats", R.drawable.ic_chats) { go(Page.Chats) }
     }
 }
 
 @Composable
-private fun DrawerRow(text: String, bold: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (bold) FontWeight.SemiBold else null,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+private fun DrawerRow(text: String, icon: Int? = null, bold: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
-    )
+            .clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 14.dp).size(22.dp))
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (bold) FontWeight.SemiBold else null)
+    }
 }
 
 /** A quiet header: the menu, the app's name, and a new chat. */
 @Composable
 private fun ChatTopBar(hub: Hub, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconText("☰", onClick = onMenu)
+        IconAction(R.drawable.ic_menu, "Menu", onClick = onMenu)
         Text("Thunai", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        IconText("✎", enabled = !hub.busy) { hub.newChat() }
+        IconAction(R.drawable.ic_new, "New chat", enabled = !hub.busy) { hub.newChat() }
     }
 }
 
 @Composable
 private fun PageTopBar(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconText("←", onClick = onBack)
+        IconAction(R.drawable.ic_back, "Back", onClick = onBack)
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
 @Composable
-private fun IconText(symbol: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(symbol, fontSize = 20.sp, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) }
+private fun IconAction(icon: Int, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) { Icon(painterResource(icon), contentDescription = description, modifier = Modifier.size(24.dp)) }
 }
-
 
 // ---------------- chat ----------------
 
@@ -228,8 +230,8 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
 
 @Composable
 private fun Welcome(hub: Hub) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Orb(56.dp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        RobotHead(88.dp)
         Spacer(Modifier.height(16.dp))
         val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
         Text(when (hour) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -245,9 +247,9 @@ private fun Welcome(hub: Hub) {
         ).forEach { q ->
             Text(
                 q, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-                    .clickable { hub.send(q) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { hub.send(q) }.padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
     }
@@ -256,7 +258,7 @@ private fun Welcome(hub: Hub) {
 @Composable
 private fun UserMessage(m: Msg) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 300.dp)) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.padding(start = 40.dp).widthIn(max = 340.dp)) {
             SelectionContainer { Text(m.text, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
         }
     }
@@ -269,7 +271,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Orb(18.dp, busy = writing)
+            RobotHead(22.dp, busy = writing)
             Text("  " + (m.model.ifEmpty { "Thunai" }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (m.text.isEmpty() && writing) TypingDots()
@@ -281,7 +283,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
                 if (onAskBig != null) OutlinedButton(onClick = onAskBig.second, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp)) { Text("Ask ${onAskBig.first}", style = MaterialTheme.typography.labelMedium) }
                 SmallAction("Copy") { copy(context, m.text) }
                 SmallAction("Share") { share(context, m.text) }
-                if (onSpeak != null) SmallAction("🔊 Listen", onSpeak)
+                if (onSpeak != null) SmallAction("Listen", onSpeak)
             }
             if (m.stats.isNotEmpty()) Text(m.stats, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -291,7 +293,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
 @Composable
 private fun SmallAction(label: String, onClick: () -> Unit) {
     Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp))
+        modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp))
 }
 
 /** Text with ``` code blocks shown in a box with a Copy button, and **bold**. */
@@ -304,7 +306,7 @@ private fun Rich(text: String) {
             parts.forEachIndexed { i, part ->
                 if (i % 2 == 1) {
                     val code = part.substringAfter('\n', part).trimEnd()
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant)) {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(part.substringBefore('\n').trim().ifEmpty { "code" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                             if (code.isNotBlank()) SmallAction("Copy") { copy(context, code) }
@@ -334,28 +336,15 @@ private fun share(context: Context, text: String) {
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
-/** Three dots that rise in turn while the model starts its answer. */
+/** Three dots that light up in turn while the model starts its answer. They change twice a second, so that the processor is left to the model. */
 @Composable
 private fun TypingDots() {
-    val t = rememberInfiniteTransition(label = "dots")
-    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        (0..2).forEach { i ->
-            val a by t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(500, delayMillis = i * 160), RepeatMode.Reverse), label = "dot$i")
-            Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = a)))
-        }
-    }
-}
-
-/** Thunai's mark: a small glowing orb, which pulses while it works. */
-@Composable
-fun Orb(size: androidx.compose.ui.unit.Dp, busy: Boolean = false) {
-    val accent = MaterialTheme.colorScheme.primary
-    val t = rememberInfiniteTransition(label = "orb")
-    val p by t.animateFloat(0.85f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
-    val scale = if (busy) p else 1f
-    Canvas(Modifier.size(size)) {
-        val r = this.size.minDimension / 2 * scale
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), accent, accent.copy(alpha = 0.8f)), Offset(center.x - r * 0.35f, center.y - r * 0.4f), r * 1.6f), r, center)
+    var lit by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(400); withFrameNanos {}; lit = (lit + 1) % 3 } }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.padding(vertical = 6.dp).size(34.dp, 8.dp).graphicsLayer()) {
+        val r = size.height / 2
+        for (i in 0..2) drawCircle(color, r, Offset(r + i * (size.width - 2 * r) / 2, r), alpha = if (i == lit) 1f else 0.35f)
     }
 }
 
@@ -368,9 +357,9 @@ private fun copy(context: Context, text: String) {
 private fun VoiceLine(hub: Hub) {
     val line = when {
         hub.hearingText.isNotEmpty() -> hub.hearingText
-        hub.listening -> "Listening… tap ■ when you're done, or just pause."
+        hub.listening -> "Listening… tap stop when you're done, or just pause."
         hub.transcribing -> "Turning your words into text…"
-        hub.speaking -> "Speaking… tap ■ to stop."
+        hub.speaking -> "Speaking… tap stop to end it."
         hub.waiting != null -> "Your question waits until the models are loaded: ${hub.waiting}"
         hub.checking -> "Getting the latest value…"
         else -> null
@@ -391,9 +380,9 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     val voiceReady = hub.voice == VoiceState.Ready
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
     ) {
-        Column(Modifier.padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 4.dp)) {
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                 if (text.isEmpty()) Text("Ask anything…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicTextField(
@@ -406,13 +395,12 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 Spacer(Modifier.weight(1f))
                 val busyVoice = hub.listening || hub.speaking
                 when {
-                    hub.busy || busyVoice || hub.waiting != null -> RoundButton("■", filled = true) { if (hub.listening) hub.stopListening() else hub.stop() }
-                    text.isNotBlank() -> RoundButton("↑", filled = true, enabled = canAsk) { hub.send(text); text = "" }
+                    hub.busy || busyVoice || hub.waiting != null -> RoundButton(R.drawable.ic_stop, "Stop") { if (hub.listening) hub.stopListening() else hub.stop() }
+                    text.isNotBlank() -> RoundButton(R.drawable.ic_send, "Send", enabled = canAsk) { hub.send(text); text = "" }
                     else -> {
                         MicButton(enabled = canAsk && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
                         Spacer(Modifier.width(4.dp))
-                        // live voice chat
-                        RoundButton("◉", filled = true, enabled = ready) { if (voiceReady) onCall() else openSettings(SettingsPart.Speech) }
+                        CallButton(enabled = ready) { if (voiceReady) onCall() else openSettings(SettingsPart.Speech) }
                     }
                 }
             }
@@ -423,7 +411,7 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
 /** The usual outline microphone, as other apps draw it. */
 @Composable
 private fun MicButton(enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(
             painterResource(R.drawable.ic_mic), contentDescription = "Speak",
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(24.dp),
@@ -431,15 +419,23 @@ private fun MicButton(enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Starts the live voice chat: the robot itself. */
 @Composable
-private fun RoundButton(label: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val bg = if (filled && enabled) MaterialTheme.colorScheme.primary else Color.Transparent
+private fun CallButton(enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(enabled = enabled, onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Live voice chat" }.alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
-    ) {
-        Text(label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    ) { RobotHead(38.dp) }
+}
+
+@Composable
+private fun RoundButton(icon: Int, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).background(if (enabled) colors.primary else colors.outline).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(painterResource(icon), contentDescription = description, tint = if (enabled) colors.onPrimary else colors.onSurfaceVariant, modifier = Modifier.size(24.dp)) }
 }
 
 /** A thin bar while the model is loaded in the background. Everything else on the screen can be used meanwhile. */
@@ -453,8 +449,8 @@ internal fun LoadingBar(part: Float) {
 
 @Composable
 private fun ModelCard(hub: Hub) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (val s = hub.model) {
                 is ModelState.Problem -> { Text(s.message, color = MaterialTheme.colorScheme.error); TextButton(onClick = { hub.deleteModels() }) { Text("Delete the models") } }
                 else -> {
@@ -474,18 +470,28 @@ internal fun mb(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(byte
 private fun ChatsPage(hub: Hub, onOpen: () -> Unit) {
     var all by remember { mutableStateOf(hub.chats.list()) }
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-    if (all.isEmpty()) { Text("No chats yet.", Modifier.padding(16.dp)); return }
+    if (all.isEmpty()) { Empty("No chats yet", "What you ask is kept here, on this phone."); return }
     LazyColumn(Modifier.fillMaxSize()) {
         items(all, key = { it.id }) { c ->
-            Row(Modifier.fillMaxWidth().clickable { hub.openChat(c.id); onOpen() }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().clickable { hub.openChat(c.id); onOpen() }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(c.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(fmt.format(Date(c.updated)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { hub.deleteChat(c.id); all = hub.chats.list() }) { Text("Delete") }
             }
-            HorizontalDivider()
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         }
+    }
+}
+
+/** What a page shows when there is nothing on it yet. */
+@Composable
+private fun Empty(title: String, about: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+        RobotHead(64.dp)
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -493,26 +499,23 @@ private fun ChatsPage(hub: Hub, onOpen: () -> Unit) {
 
 @Composable
 private fun NotesPage(hub: Hub, onPickNotes: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Add your own notes, documents, manuals or code: text files and PDFs. When you ask a question, the app finds the best matching parts and gives them to the model.", style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card {
+            Text("Add your own notes, documents, manuals or code: text files and PDFs. When you ask a question, the app finds the best matching parts and gives them to the model.", style = MaterialTheme.typography.bodyMedium)
+            Note("Scanned PDFs hold pictures of text, which the app can't read yet. Schematics can't be read either.")
             Button(onClick = onPickNotes, enabled = hub.noteWork == null) { Text("Add files") }
-            Spacer(Modifier.width(12.dp))
-            Text("Use notes in answers", Modifier.weight(1f))
             var on by remember { mutableStateOf(hub.store.useNotes) }
-            Switch(checked = on, onCheckedChange = { on = it; hub.store.useNotes = it })
+            SwitchRow("Use notes in answers", on) { on = it; hub.store.useNotes = it }
         }
         hub.noteWork?.let { Text(it, color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         hub.noteProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Text("Scanned PDFs hold pictures of text, which the app can't read yet. Schematics can't be read either.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider()
-        if (hub.docs.isEmpty()) Text("No notes yet.")
+        if (hub.docs.isEmpty() && hub.noteWork == null) Empty("No notes yet", "Files that you add are listed here.")
         LazyColumn(Modifier.weight(1f)) {
             items(hub.docs, key = { it.id }) { d ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(d.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${d.chunks} parts · ${d.chars / 1000} thousand characters", style = MaterialTheme.typography.labelSmall)
+                        Note("${d.chunks} parts · ${d.chars / 1000} thousand characters")
                     }
                     TextButton(onClick = { hub.deleteNote(d.id) }) { Text("Remove") }
                 }

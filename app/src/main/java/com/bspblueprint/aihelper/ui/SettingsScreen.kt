@@ -85,7 +85,7 @@ enum class SettingsPart(val title: String, val icon: Int) {
 internal fun SettingsScreen(hub: Hub, part: SettingsPart?, open: (SettingsPart?) -> Unit) {
     // each page starts at its top
     key(part) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (part) {
                 null -> SettingsList(hub, open)
                 SettingsPart.Models -> ModelsPage(hub)
@@ -129,10 +129,10 @@ private fun SettingsList(hub: Hub, open: (SettingsPart?) -> Unit) {
         listOf(SettingsPart.Models, SettingsPart.Voice, SettingsPart.Speech, SettingsPart.Internet),
         listOf(SettingsPart.Look, SettingsPart.Updates, SettingsPart.About),
     ).forEach { group ->
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Column {
                 group.forEachIndexed { i, p ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outline)
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 64.dp))
                     PartRow(p, summary(hub, p)) { open(p) }
                 }
             }
@@ -158,7 +158,7 @@ internal fun PartRow(part: SettingsPart, summary: String, onClick: () -> Unit) {
 
 @Composable
 internal fun Card(content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -174,7 +174,7 @@ internal fun Note(text: String) = Text(text, style = MaterialTheme.typography.bo
 
 @Composable
 internal fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).padding(end = 12.dp)); Switch(checked = on, onCheckedChange = null)
     }
 }
@@ -349,6 +349,7 @@ private val MADE_WITH = listOf(
 @Composable
 private fun UpdatesPage(hub: Hub, context: Context) {
     val u = hub.updater
+    if (BuildConfig.TRIAL) { Text("This is a test version."); Note("It is installed beside Thunai and has its own chats and models. New versions come to Thunai itself, so uninstall this one when you have tried it."); return }
     when (val s = u.state) {
         UpdateState.Idle -> OutlinedButton(onClick = { u.check() }) { Text("Check for a new version") }
         UpdateState.Checking -> Text("Checking GitHub…")

@@ -21,6 +21,7 @@ android {
         targetSdk = 35
         versionCode = build
         versionName = "1.0.$build"
+        buildConfigField("boolean", "TRIAL", "$testPhone")
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/thunai"}\"")
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
         manifestPlaceholders["label"] = "@string/app_name"
@@ -79,6 +80,14 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+// Each pull request's APK has its number in its name, so that two of them can be tried side by side: every build has a key of its own,
+// and Android doesn't let an app with one key replace the same app with another.
+val pull = Regex("refs/pull/(\\d+)/").find(System.getenv("GITHUB_REF") ?: "")?.groupValues?.get(1)
+if (testPhone && pull != null) android.buildTypes.getByName("release") {
+    applicationIdSuffix = ".trial$pull"
+    manifestPlaceholders["label"] = "Thunai test $pull"
 }
 
 dependencies {

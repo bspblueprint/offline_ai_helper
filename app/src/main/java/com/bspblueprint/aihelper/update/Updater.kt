@@ -56,7 +56,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
 
     fun checkQuietly() {
         val now = System.currentTimeMillis()
-        if (!store.updateCheck || job?.isActive == true || now - store.updateCheckedAt in 0..DAY) return
+        if (BuildConfig.TRIAL || !store.updateCheck || job?.isActive == true || now - store.updateCheckedAt in 0..DAY) return
         job = scope.launch { runCatching { newest() }.onSuccess { r -> store.updateCheckedAt = now; if (r.number > BuildConfig.VERSION_CODE) { state = UpdateState.Found(r); first = true } } }
     }
 
