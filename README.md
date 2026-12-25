@@ -84,7 +84,7 @@ A model this small is good for everyday questions, short writing and explanation
 
 ## Building
 
-GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK is called "Thunai trial" and installs beside the released app, with its own chats and models.
+GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK, "Thunai test" with the number of the pull request, installs beside the released app and has its own chats and models.
 
 ## Licences
 

@@ -315,7 +315,7 @@ private val MADE_WITH = listOf(
 @Composable
 private fun UpdatesPage(hub: Hub, context: Context) {
     val u = hub.updater
-    if (BuildConfig.TRIAL) { Text("This is a trial build."); Note("It is installed beside Thunai and has its own chats and models. New versions come to Thunai itself, so uninstall this one when you have tried it."); return }
+    if (BuildConfig.TRIAL) { Text("This is a test version."); Note("It is installed beside Thunai and has its own chats and models. New versions come to Thunai itself, so uninstall this one when you have tried it."); return }
     when (val s = u.state) {
         UpdateState.Idle -> OutlinedButton(onClick = { u.check() }) { Text("Check for a new version") }
         UpdateState.Checking -> Text("Checking GitHub…")
