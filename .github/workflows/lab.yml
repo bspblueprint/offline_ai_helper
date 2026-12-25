@@ -1,0 +1,22 @@
+name: Sums lab (temporary)
+on: push
+permissions: { contents: read }
+jobs:
+  lab:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with: { path: ~/lab, key: lab-1 }
+      - run: |
+          mkdir -p ~/lab; cd ~/lab
+          [ -f q.gguf ] || curl -fsSL --retry 3 -o q.gguf https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf
+          [ -f g.gguf ] || curl -fsSL --retry 3 -o g.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
+          if [ ! -x llama-server ]; then git clone -q --depth 1 https://github.com/ggml-org/llama.cpp src; cmake -S src -B b -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF > /dev/null; cmake --build b -j4 --target llama-server > build.log 2>&1 || tail -20 build.log; cp b/bin/llama-server .; rm -rf src b; fi
+      - run: |
+          for m in q g; do
+            ~/lab/llama-server -m ~/lab/$m.gguf -c 8192 -np 1 --port 8080 --jinja --reasoning-budget 0 > server.log 2>&1 & p=$!
+            for i in $(seq 60); do curl -sf localhost:8080/health > /dev/null && break; sleep 1; done
+            echo "##### $m"; python3 lab.py || tail -20 server.log; kill $p; sleep 2
+          done
