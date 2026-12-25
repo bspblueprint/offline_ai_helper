@@ -130,7 +130,7 @@ class GemmaOnPhoneTest {
         Thread.sleep(1500)
         val t = SystemClock.elapsedRealtime()
         val c = ask(h, "And of Italy? One word.")
-        log("speed: asked in the middle: '${c.text}' after ${SystemClock.elapsedRealtime() - t} ms")
+        log("speed: asked in the middle: '${c.text}' after ${SystemClock.elapsedRealtime() - t} ms, ${c.stats}")
         assertTrue(c.text, "Rome" in c.text); assertNull(h.measuring)
         assertEquals("what was measured before stays", m, h.measured)
     }

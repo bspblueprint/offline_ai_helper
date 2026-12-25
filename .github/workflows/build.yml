@@ -173,6 +173,7 @@ jobs:
           grep -q "^OK (" result.txt
       # Android's own "am kill" ends an app only when it isn't needed on the screen or kept by a notification, as Android does when memory runs out
       - name: Another app in front, without and with keeping the models loaded
+        if: success() || failure()
         run: |
           p=com.bspblueprint.aihelper; d=/sdcard/Android/data/$p/files/models
           adb shell run-as $p sh -c "'rm -f shared_prefs/aihelper.xml; mkdir -p $d; cp files/models/LFM2.5* files/models/Qwen3.5* $d/'"

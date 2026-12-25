@@ -41,6 +41,7 @@ struct Loaded {
 Loaded g_loaded[2];
 Loaded *g = &g_loaded[0];  // the one at work; changed only while g_lock is held
 std::atomic<bool> g_stop{false};
+std::atomic<bool> g_measuring{false};
 std::atomic<float> g_progress{0};  // how much of the model at work has been loaded, 0 to 1
 std::mutex g_lock;
 bool g_backends = false;
@@ -289,6 +290,8 @@ JNIEXPORT jint JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeLoad(JNIEnv 
         cp.n_threads = n_write;
         cp.n_threads_batch = n_read;
         g->ctx = llama_init_from_model(g->model, cp);
+        // a measurement ends at once when someone asks something; its half-done sums are thrown away. An answer ends between two words.
+        if (g->ctx) llama_set_abort_callback(g->ctx, [](void *) { return g_measuring.load() && g_stop.load(); }, nullptr);
         if (g->ctx) use_threads(n_write, n_read, write_cores, read_cores);
     } catch (const std::exception &e) {
         LOG("not loaded: %s", e.what());
@@ -382,12 +385,14 @@ JNIEXPORT jlongArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeSpeed(
         chat.state.resize(llama_state_seq_get_data(g->ctx, chat.state.data(), chat.state.size(), 0));
     }
     forget_chat();
+    g_measuring = true;
     const auto t0 = now();
     bool ok = read_tokens(tokens, 0);
     const auto t1 = now();
     llama_batch_ext *batch = llama_batch_ext_init(g->ctx);
     for (int i = 0; ok && i < n_write; i++) ok = !g_stop.load() && step_one(batch, word(n_read + i));
     const auto t2 = now();
+    g_measuring = false;
     llama_batch_ext_free(batch);
     forget_chat();
     if (!chat.state.empty()) {

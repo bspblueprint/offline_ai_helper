@@ -431,8 +431,11 @@ class Hub(private val app: Application) {
                 store.setMeasured(m.id, Measured(choice, before, now).toString()); measuredNow++
                 Log.i("AiHelper", "measured ${m.id}: $best; $choice; before $before, now $now")
             } finally {
-                withContext(NonCancellable + Dispatchers.Default) { if (big == m) { val t = picked ?: threads(); Llm.use(m.slot, t); Llm.use(Models.LFM.slot, t) } }
-                measuring = null
+                // one block for all: coming back from another thread, a cancelled job would not get to the last line
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.Default) { if (big == m) { val t = picked ?: threads(); Llm.use(m.slot, t); Llm.use(Models.LFM.slot, t) } }
+                    measuring = null
+                }
             }
         }
     }
