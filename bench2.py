@@ -17,7 +17,19 @@ for sec in (1,3,5,10):
     print('SILENCE',sec,repr(hear(np.zeros(16000*sec))))
 x=rng.normal(0,0.02,16000*25);hear(x);print('MEM after 25 s of sound',rss()); import ctypes; ctypes.CDLL('libc.so.6').malloc_trim(0); print('MEM trimmed',rss())
 ta=lambda s:sum('\u0b80'<=c<='\u0bff' for c in s); la=lambda s:sum(c.isascii() and c.isalpha() for c in s)
-if sys.argv[1]=='share':
+if sys.argv[1]=='clip':
+    import base64,wave
+    S=sets(['ta_read']); n=0
+    for a,t in sorted(S['ta_read'],key=lambda x:len(x[0])):
+        h=hear(a); r=norm(t); g=norm(h)
+        if r==g and len(a)>16000*3:
+            w=io.BytesIO(); o=wave.open(w,'wb'); o.setnchannels(1); o.setsampwidth(2); o.setframerate(16000); o.writeframes((np.clip(a,-1,1)*32767).astype('<i2').tobytes()); o.close()
+            print('CLIPTEXT',len(a)/16000,t); b=base64.b64encode(w.getvalue()).decode()
+            for i in range(0,len(b),4000): print('CLIP%d'%n,b[i:i+4000])
+            n+=1
+            if n==2: break
+    print('CLIPS',n)
+elif sys.argv[1]=='share':
     S=sets(['ta_ask','ta_ask_noisy','ta_read','en_ask','en_lecture','en_ask_noisy']); print(list(S))
     for k,v in S.items():
         r=[]
