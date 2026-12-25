@@ -30,7 +30,7 @@ object Llm {
         System.loadLibrary("aihelper")
     }
 
-    private external fun nativeInit(libDir: String)
+    private external fun nativeInit(libDir: String, only: String)
     private external fun nativeLoad(slot: Int, path: String, nCtx: Int, write: Int, read: Int, writeCores: Long, readCores: Long, noThink: Boolean, gpuLayers: Int): Int
     private external fun nativeGpu(path: String): String
     private external fun nativeLikely(slot: Int, roles: Array<String>, texts: Array<ByteArray>, given: IntArray, n: Int): IntArray
@@ -38,12 +38,23 @@ object Llm {
     private external fun nativeSpeed(slot: Int, read: Int, write: Int): LongArray
     private external fun nativeWarm(slot: Int, roles: Array<String>, texts: Array<ByteArray>, kept: String): Int
     private external fun nativeStop()
+    private external fun nativeTids(slot: Int): IntArray
+    private external fun nativeClocks(cores: IntArray, ms: Int): DoubleArray
+    private external fun nativeMemory(cores: IntArray, ms: Int): Double
     private external fun nativeProgress(): Float
     private external fun nativeUnload(slot: Int)
     private external fun nativeSystemInfo(): String
     private external fun nativeChat(slot: Int, roles: Array<String>, texts: Array<ByteArray>, maxNew: Int, temp: Float, callback: Pieces): LongArray
 
-    fun init(nativeLibDir: String) = nativeInit(nativeLibDir)
+    /** Only the first call counts. [build] is the file of the processor part to use; without it llama.cpp picks the best one for this processor. */
+    fun init(nativeLibDir: String, build: String? = Tensor.PROCESSOR_BUILD.takeIf { Tensor.here && java.io.File(nativeLibDir, it).isFile }) = nativeInit(nativeLibDir, build ?: "")
+
+    /** The threads that do the sums for the model in [slot]. */
+    fun tids(slot: Int): IntArray = nativeTids(slot)
+    /** The real clock of [cores] in MHz, while all of them work. */
+    fun clocks(cores: List<Int>, ms: Int = 400): List<Int> = nativeClocks(cores.toIntArray(), ms).map { it.toInt() }
+    /** How fast [cores] read memory together, in GB a second. */
+    fun memory(cores: List<Int>, ms: Int = 600): Double = nativeMemory(cores.toIntArray(), ms)
 
     /** 0 when loaded; 1 the file isn't a model it can read; 2 not enough memory. Slow: run it off the main thread. */
     fun load(slot: Int, path: String, contextTokens: Int, threads: Threads, noThink: Boolean, gpuLayers: Int = 0): Int =

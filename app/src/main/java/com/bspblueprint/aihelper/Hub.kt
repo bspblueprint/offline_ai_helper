@@ -17,6 +17,13 @@ import com.bspblueprint.aihelper.llm.Measured
 import com.bspblueprint.aihelper.llm.Speed
 import com.bspblueprint.aihelper.llm.Team
 import com.bspblueprint.aihelper.llm.Threads
+import com.bspblueprint.aihelper.llm.Boost
+import com.bspblueprint.aihelper.llm.Lite
+import com.bspblueprint.aihelper.llm.Tensor
+import com.bspblueprint.aihelper.llm.Tried
+import com.bspblueprint.aihelper.llm.Turn
+import com.bspblueprint.aihelper.llm.Way
+import com.bspblueprint.aihelper.llm.Ways
 import com.bspblueprint.aihelper.llm.GpuResult
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
@@ -90,6 +97,7 @@ class Hub(private val app: Application) {
     val notes = Notes(app)
     val phone = Phone(app)
     val apps = Apps(app)
+    val photos = Photos(app)
     val chats = Chats(app.filesDir)
     private val scope = MainScope()
     private val main = Handler(Looper.getMainLooper())
@@ -133,7 +141,7 @@ class Hub(private val app: Application) {
 
     /** Lets [m] answer from now on. It takes the place of the other big model in memory. */
     fun pick(m: ModelChoice) {
-        if (m == big || m !in Models.big || m.id !in haveModels) return
+        if (m == big || m !in Models.big || m.id !in haveModels) { if (m == big && Tensor.here) store.bigModel = m.id; return }
         pickProblem = null; store.loadsCutShort = 0
         scope.launch {
             // not in the middle of an answer
@@ -150,6 +158,7 @@ class Hub(private val app: Application) {
     fun delete(m: ModelChoice) {
         if (busy || model == ModelState.Loading || m == big || m !in Models.big) return
         haveModels = haveModels - m.id; store.setMeasured(m.id, null)
+        if (m == Models.GEMMA_LITE) { tried = tried.filter { it.way.engine != Way.LITE }; store.triedAll = 0; scope.launch(Dispatchers.IO) { WayTrial.cache(app).deleteRecursively() } }
         if (m == Models.QWEN) fasterQwen = false
         scope.launch(Dispatchers.IO) { File(fetcher.dir, m.file).delete(); if (m == Models.QWEN) qwenBefore.delete() }
     }
@@ -234,13 +243,15 @@ class Hub(private val app: Application) {
 
     /** Takes a model that has come completely into use. */
     private suspend fun arrived(m: ModelChoice, file: File) {
-        val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeGguf(file) && file.renameTo(File(fetcher.dir, m.file))).also { if (!it) SplitDownload.delete(file) } }
+        val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeModel(file, m.file) && file.renameTo(File(fetcher.dir, m.file))).also { if (!it) SplitDownload.delete(file) } }
         downloads.remove(m.id)
         if (ok && m == Models.QWEN && fasterQwen) changeQwen()
         else if (ok) {
             haveModels = haveModels + m.id
+            // the one for this Pixel has to show first that it is faster and right, see tryWays
+            if (m == Models.GEMMA_LITE) { photoWaits = false; if (haveAll() && model == ModelState.Missing) startModels(); measureWhenIdle() }
             // whoever downloads another big model wants to use it
-            if (m in Models.big && m != big) pick(m) else if (haveAll() && model != ModelState.Loading) startModels()
+            else if (m in Models.big && m != big) pick(m) else if (haveAll() && model != ModelState.Loading) startModels()
         }
         else downloadProblem = "The downloaded file of ${m.name} isn't a model. Download it again."
     }
@@ -298,8 +309,9 @@ class Hub(private val app: Application) {
     private suspend fun load(): Unit = coroutineScope {
         stopMeasuring()
         // Android ended the app twice while it was loading this model: it doesn't fit in this phone's memory
+        if (big == Models.GEMMA_LITE && store.loadsCutShort >= 2) { store.loadsCutShort = 0; wayFailed("Thunai ended twice while it was being loaded") }
         if (big != Models.QWEN && store.loadsCutShort >= 2) backToQwen()
-        if (!haveAll()) return@coroutineScope
+        if (!haveAll()) { if (Tensor.here) model = ModelState.Missing; return@coroutineScope }
         val began = SystemClock.elapsedRealtime()
         val two = inUse
         val all = two.sumOf { it.bytes }.toFloat()
@@ -307,18 +319,19 @@ class Hub(private val app: Application) {
         val showing = launch(Dispatchers.Default) { while (true) { val p = before.value + share.value * Llm.progress(); main.post { if (p > loadPart) loadPart = p }; delay(100) } }
         val r = withContext(Dispatchers.Default) {
             Llm.init(app.applicationInfo.nativeLibraryDir)
-            gpuLayers = prepareGpu()
+            gpuLayers = if (big == Models.GEMMA_LITE) 0 else prepareGpu()
             if (big != Models.QWEN) store.loadsCutShort++
             // first the room that the model before it took
             Llm.unload(big.slot)
+            if (Tensor.here) Lite.unload()
             var bad = 0
             for (m in two) {
                 share.value = 0f; before.value = two.takeWhile { it != m }.sumOf { it.bytes } / all
                 val showShare = launch { delay(60); share.value = m.bytes / all }
-                bad = Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN, gpuLayers = if (m == big) gpuLayers else 0)
+                bad = if (m == Models.GEMMA_LITE) (if (Lite.load(fileOf(m).path, WayTrial.cache(app), way(), CONTEXT, photosOnGpu()) == null) 0 else 2) else Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN, gpuLayers = if (m == big) gpuLayers else 0)
                 showShare.cancel()
                 if (bad != 0) break
-                if (m == Models.LFM) warm(m, Route.START, listOf("system" to Prompt.SMALL)) else warm(m, listOf("system" to Prompt.SYSTEM))
+                if (m == Models.LFM) warm(m, Route.START, listOf("system" to Prompt.SMALL)) else if (m != Models.GEMMA_LITE) warm(m, listOf("system" to Prompt.SYSTEM))
             }
             if (gpuLayers > 0) store.gpuAtWork = false
             bad
@@ -326,6 +339,7 @@ class Hub(private val app: Application) {
         showing.cancel()
         store.loadsCutShort = 0
         if (r != 0 && gpuLayers > 0) { gpuFailed("the model couldn't be loaded with it"); return@coroutineScope load() }
+        if (r != 0 && big == Models.GEMMA_LITE) { wayFailed("it couldn't be loaded"); return@coroutineScope load() }
         if (r != 0 && big != Models.QWEN && Models.QWEN.id in haveModels) { backToQwen(); return@coroutineScope load() }
         loadedInMs = SystemClock.elapsedRealtime() - began
         memoryUsed = withContext(Dispatchers.Default) { android.os.Debug.getPss() * 1024 }
@@ -344,6 +358,144 @@ class Hub(private val app: Application) {
         Log.w("AiHelper", pickProblem!!)
         big = Models.QWEN; store.bigModel = null; store.loadsCutShort = 0
         if (Models.QWEN.id !in haveModels) model = ModelState.Missing
+    }
+
+    // ---------- the fastest way on a Pixel 9 phone ----------
+    // Which engine and which part of the chip answers is not guessed: each way is tried on this phone, by itself, and must get its numbers right.
+    // On other phones nothing here is used.
+
+    /** What trying gave, on this phone. */
+    var tried by mutableStateOf(if (Tensor.here) Tried.listOf(store.tried) else emptyList()); private set
+    private fun keepTried(l: List<Tried>) { tried = l; store.tried = Tried.text(l) }
+
+    /** How [big] works now. */
+    fun way(m: ModelChoice = big): Way =
+        if (m == Models.GEMMA_LITE) Ways.usable(tried, Way.LITE).firstOrNull()?.way ?: Way(Way.LITE, boost = true)
+        else Way(Way.LLAMA, team = threads().write, boost = Tensor.here && Ways.usable(tried, Way.LLAMA).firstOrNull()?.way?.boost == true)
+    private fun photosOnGpu() = tried.any { it.way.build == Way.PHOTO_GPU && it.problem.isEmpty() && it.right.isNotEmpty() }
+
+    /** The model that answers: the one picked in Settings, or else the one that is fastest here. */
+    private fun fastest(): ModelChoice {
+        store.bigModel?.let { id -> Models.big.firstOrNull { it.id == id }?.let { return it } }
+        if (!Tensor.here || !File(fetcher.dir, Models.GEMMA_LITE.file).isFile) return Models.QWEN
+        return if (Ways.best(tried, way(Models.QWEN)).engine == Way.LITE) Models.GEMMA_LITE else Models.QWEN
+    }
+
+    /** The way at work can't be used on this phone: the next one takes its place, in the end Qwen3.5 on the processor. */
+    private fun wayFailed(why: String) {
+        val w = way()
+        Log.w("AiHelper", "way ${w.id} no longer used: $why")
+        keepTried(if (tried.any { it.way == w }) tried.map { if (it.way == w) it.copy(problem = why) else it } else tried + Tried(w, problem = why))
+        store.wayCutShort = 0; store.wayAtWork = null
+        if (Ways.usable(tried, Way.LITE).isEmpty()) backToQwen()
+    }
+
+    /** One answer of the big model, on whatever it works. */
+    private fun bigChat(turns: List<Turn>, max: Int, temp: Float = TEMPERATURE, onText: (String) -> Boolean): ChatResult {
+        val w = way()
+        if (big != Models.GEMMA_LITE) return bigAtWork {
+            fun go() = Llm.chat(big.slot, turns.map { it.role to it.text }, max, temp, onText)
+            if (w.boost) boost.during(Llm.tids(big.slot), work = ::go) else go()
+        }
+        store.wayAtWork = w.id
+        try {
+            return boost.during(Lite.tids, w.gpu) { Lite.chat(turns, max, temp, onText) }.also { if (it.done) store.wayCutShort = 0 }
+        } finally { store.wayAtWork = null }
+    }
+    private val boost by lazy { Boost(app) }
+
+    /** How far trying is: the step, how many there are, and what is being tried. */
+    data class Trying(val step: Int, val of: Int, val name: String)
+    var tryingWay by mutableStateOf<Trying?>(null); private set
+
+    /**
+     * Tries the ways that fit this phone, each in a process of its own, and answers with the fastest right one from then on. A question ends it, and it goes on
+     * later with what is left. With [full], as in the test APK, also all that shows why this phone is as fast as it is.
+     */
+    fun tryWays(full: Boolean = false) {
+        if (!Tensor.here || trialJob?.isActive == true || !idle(full) || store.threads > 0) return
+        val lite = File(fetcher.dir, Models.GEMMA_LITE.file).takeIf { it.isFile }; val qwen = fileOf(Models.QWEN).takeIf { it.isFile } ?: return
+        val now = way(Models.QWEN)
+        val had = if (full && store.comparison == 0) emptyList() else tried
+        if (full) store.comparison = 1
+        trying = true; model = ModelState.Loading; loadPart = 0f
+        trialJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(Dispatchers.Default) { inUse.forEach { Llm.unload(it.slot) }; Lite.unload() }
+                keepTried(had)
+                val steps = if (full) WayTrial.fullPlan(cores, now, lite != null) else WayTrial.plan(now, lite != null)
+                val more = if (lite != null) 2 else 0
+                suspend fun step(i: Int, w: Way) {
+                    if (tried.any { it.way == w }) return
+                    tryingWay = Trying(i, steps.size + more + if (full) 1 else 0, w.name)
+                    if (i > 1) WayTrial.rest(app)
+                    keepTried(tried + WayTrial.run(app, w, if (w.engine == Way.LITE) lite!! else qwen))
+                }
+                steps.forEachIndexed { i, w -> step(i + 1, w) }
+                // the photo part, with the way that will answer
+                if (lite != null) WayTrial.photoWays(tried).forEachIndexed { i, w -> if (i == 0 || !photosOnGpu()) step(steps.size + 1 + i, w) }
+                if (full && GpuTrial.possible(app) && store.gpu(Models.QWEN.id) == null) {
+                    tryingWay = Trying(steps.size + more + 1, steps.size + more + 1, "Qwen3.5, graphics chip (Vulkan)")
+                    WayTrial.rest(app)
+                    store.setGpu(Models.QWEN.id, GpuTrial.run(app, qwen, threads(), noThink = true, careful = true).toString()); measuredNow++
+                }
+                store.triedAll = if (lite != null) 2 else 1
+                if (full) store.comparison = 2
+                pickProblem = null
+            } finally {
+                trying = false; tryingWay = null
+                big = fastest()
+                startModels()
+            }
+        }
+    }
+
+    /** True when there is something to try that hasn't been tried in this version of the app. */
+    private fun waysLeft() = Tensor.here && store.threads == 0 && store.triedAll < (if (File(fetcher.dir, Models.GEMMA_LITE.file).isFile) 2 else 1)
+
+    /** True while the model for this Pixel isn't here yet. */
+    val canGetLite get() = Tensor.here && Models.GEMMA_LITE.id !in haveModels
+
+    // ---------- photos ----------
+
+    /** The photo that goes with the next question. */
+    var photo by mutableStateOf<String?>(null); private set
+    var photoProblem by mutableStateOf<String?>(null); private set
+    /** Someone wanted to add a photo, and the model that reads photos isn't here. */
+    var photoWaits by mutableStateOf(Tensor.here && !store.gemmaOffered); private set
+    /** True when the chat should offer the model for this Pixel: when a photo needs it, and once by itself. */
+    val offersGemma get() = canGetLite && (photoWaits || downloads[Models.GEMMA_LITE.id] != null)
+    fun photoFile(name: String): String = photos.file(name).path
+    /** False when the model has to be downloaded first; the screen then offers that. */
+    fun mayAddPhoto(): Boolean { photoWaits = canGetLite; return !photoWaits }
+    fun leavePhotoOffer() { photoWaits = false; store.gemmaOffered = true }
+
+    fun addPhoto(uri: Uri?) { if (uri != null) take { photos.add(uri) } }
+    fun addShot(taken: Boolean) { if (taken) take { photos.fromCamera() } }
+    private fun take(make: () -> String?) {
+        photoProblem = null
+        scope.launch {
+            val name = withContext(Dispatchers.IO) { make() }
+            if (name == null) photoProblem = "That picture couldn't be opened." else { removePhoto(); photo = name }
+        }
+    }
+    fun removePhoto() { photo?.let { old -> scope.launch(Dispatchers.IO) { photos.delete(listOf(old)) } }; photo = null }
+
+    /** Photos need Gemma. When another model answers here, Gemma takes over for the chat that has the photo. */
+    private suspend fun rightModelFor(withPhoto: Boolean) {
+        if (!Tensor.here) return
+        val gemma = way(Models.GEMMA_LITE)
+        val works = Models.GEMMA_LITE.id in haveModels && tried.none { it.way == gemma && it.problem.isNotEmpty() }
+        val want = if (withPhoto && works) Models.GEMMA_LITE else fastest()
+        if (want == big || want.id !in haveModels) return
+        big = want
+        loadNow()
+    }
+
+    /** Loads the models in the middle of an answer. That goes on when the answer or the self-test is stopped meanwhile, or no model would be there afterwards. */
+    private suspend fun loadNow() {
+        model = ModelState.Loading; loadPart = 0f
+        scope.launch { load() }.also { modelJob = it }.join()
     }
 
     // ---------- the graphics chip ----------
@@ -432,7 +584,7 @@ class Hub(private val app: Application) {
         if (onScreen || busy || callOn || testing || model != ModelState.Ready) return
         resting = true; model = ModelState.Loading; loadPart = 0f
         aheadJob?.cancel()
-        scope.launch(Dispatchers.Default) { stopMeasuring(); if (resting) inUse.forEach { Llm.unload(it.slot) } }
+        scope.launch(Dispatchers.Default) { stopMeasuring(); if (resting) { inUse.forEach { Llm.unload(it.slot) }; if (Tensor.here) Lite.unload() } }
     }
 
     fun deleteModels() {
@@ -442,14 +594,14 @@ class Hub(private val app: Application) {
         ReadyService.stop(app)
         aheadJob?.cancel(); modelJob?.cancel()
         fasterQwen = false
-        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); File(fetcher.dir, it.file).delete() }; qwenBefore.delete() }
+        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); File(fetcher.dir, it.file).delete() }; if (Tensor.here) { Lite.unload(); WayTrial.cache(app).deleteRecursively() }; qwenBefore.delete() }
     }
 
     // ---------- models of older versions ----------
 
     /** How much room the models take that older versions downloaded and this one doesn't use. */
     var oldModelBytes by mutableStateOf(0L); private set
-    private fun oldFiles() = Models.OLD.values.flatMap { listOf(File(fetcher.dir, it), File(fetcher.dir, "$it.part")) }.filter { it.isFile }
+    private fun oldFiles() = (Models.OLD.values + if (Tensor.here) listOf(Models.GEMMA.file) else emptyList()).flatMap { listOf(File(fetcher.dir, it), File(fetcher.dir, "$it.part")) }.filter { it.isFile }
 
     private suspend fun lookForOldModels() {
         oldModelBytes = withContext(Dispatchers.IO) {
@@ -466,7 +618,9 @@ class Hub(private val app: Application) {
     val cores = Cores.ofThisPhone()
 
     /** The threads that answer: the number picked in Settings, or what was fastest when it was measured, or else as many as the phone has fast cores. */
-    private fun threads(): Threads = store.threads.takeIf { it > 0 }?.let { Threads(Team(it), Team(it)) } ?: Measured.of(store.measured(big.id))?.threads ?: Threads(cores.usual, cores.usual)
+    private fun threads(): Threads = store.threads.takeIf { it > 0 }?.let { Threads(Team(it), Team(it)) }
+        ?: (if (Tensor.here) Ways.usable(tried, Way.LLAMA).firstOrNull()?.way?.team else null)?.let { Threads(it, Measured.of(store.measured(Models.QWEN.id))?.threads?.read ?: it) }
+        ?: Measured.of(store.measured(big.id))?.threads ?: Threads(cores.usual, cores.usual)
 
     /** What was measured on this phone with the model in use. Read [measuredNow] with it, so that the screen follows. */
     val measured: Measured? get() { measuredNow; return Measured.of(store.measured(big.id)) }
@@ -476,23 +630,34 @@ class Hub(private val app: Application) {
     private var measureJob: Job? = null
     private var idleJob: Job? = null
 
-    private fun idle() = model == ModelState.Ready && !busy && !checking && waiting == null && !listening && !transcribing && !speaking && !callOn && !testing && !splitting && noteWork == null && aheadJob?.isActive != true
+    private fun idle(compares: Boolean = false) = (compares || !comparing) && model == ModelState.Ready && !busy && !checking && waiting == null && !listening && !transcribing && !speaking && !callOn && !testing && !splitting && noteWork == null && aheadJob?.isActive != true
 
     /** Measures once for each model, while the app is open and has nothing to do. A question ends it; it then begins again later. */
     private fun measureWhenIdle() {
         if (idleJob?.isActive == true) return
         idleJob = scope.launch {
             var quiet = 0
-            while (onScreen && (store.threads > 0 || store.measured(big.id) == null || GpuTrial.possible(app) && store.gpu(big.id) == null)) {
+            while (onScreen && (store.threads > 0 || unmeasured() || waysLeft() || !Tensor.here && GpuTrial.possible(app) && store.gpu(big.id) == null)) {
                 delay(1000)
                 quiet = if (idle() && !phone.savesPower()) quiet + 1 else 0
-                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { if (store.measured(big.id) == null) measureSpeed() else tryGpu(); quiet = 0 }
+                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { if (unmeasured()) measureSpeed() else if (Tensor.here) tryWays() else tryGpu(); quiet = 0 }
             }
         }
     }
 
+    /** Gemma on a Pixel is measured by [tryWays] instead. */
+    private fun unmeasured() = big != Models.GEMMA_LITE && store.measured(big.id) == null
+    /** True while the test APK's comparison is open: it decides itself what runs when. */
+    var comparing by mutableStateOf(BuildConfig.TRIAL && Tensor.here && store.comparison < 2); private set
+    fun leaveComparison() { store.comparison = 2; trialJob?.cancel(); comparing = false; if (onScreen) measureWhenIdle() }
+    fun compareAgain() { if (store.comparison == 2) { store.comparison = 0; store.triedAll = 0; store.clearGpu(Models.QWEN.id); comparing = true } }
+
+    /** Asked for in Settings: on a Pixel 9 that means every way, from the beginning. */
+    fun measureAgain() { if (Tensor.here && idle()) { store.triedAll = 0; keepTried(emptyList()) }; measureSpeed(); if (Tensor.here) measureWhenIdle() }
+
     /** Tries the thread counts that fit this phone, in turns, and keeps the fastest for writing and for reading. */
     fun measureSpeed() {
+        if (big == Models.GEMMA_LITE) { if (idle()) { store.triedAll = 0; keepTried(emptyList()); tryWays() }; return }
         if (measureJob?.isActive == true || !idle() || store.threads > 0) return
         val m = big; val usual = cores.usual
         // begun at once, so that the screen shows it and its end is always reached
@@ -558,26 +723,32 @@ class Hub(private val app: Application) {
      * answer would otherwise wait until the whole chat has been read. A question that comes earlier uses what has been read so far.
      */
     private fun readAhead() {
-        if (aheadJob?.isActive == true) { aheadJob?.cancel(); Llm.stop() }
+        if (aheadJob?.isActive == true) { aheadJob?.cancel(); halt() }
         aheadJob = scope.launch {
             while (model == ModelState.Loading) delay(100)
             if (model != ModelState.Ready || busy) return@launch
             val history = messages.toList()
             withContext(Dispatchers.Default) {
-                bigAtWork { Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false } }
+                if (big == Models.GEMMA_LITE) Lite.ready(Prompt.turns(history, "", photoFile = ::photoFile), MAX_ANSWER, TEMPERATURE)
+                else bigAtWork { Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false } }
             }
         }
     }
 
+    /** Ends what the models are writing. */
+    private fun halt() { Llm.stop(); if (Tensor.here) Lite.stop() }
+
     fun send(text: String, spoken: Boolean = false) {
-        val q = text.trim()
+        val with = photo
+        val q = text.trim().ifEmpty { if (with != null) "What is in this photo?" else "" }
         if (q.isEmpty() || busy || waiting != null || checking || testing) return
         stopSpeaking()
         askedAt = SystemClock.elapsedRealtime()
         val aloud = spoken || store.speak
         answerJob = scope.launch {
             opening?.join()
-            if (act(q, aloud)) return@launch
+            if (with == null && act(q, aloud)) return@launch
+            if (with != null) photo = null
             if (model == ModelState.Loading) {
                 waiting = q
                 trialJob?.cancel()
@@ -585,7 +756,7 @@ class Hub(private val app: Application) {
             }
             if (busy) return@launch
             if (model != ModelState.Ready) { reply(q, "I need the model for that, and it isn't ready. Opening apps, the time and live prices work without it.", aloud); return@launch }
-            if (aloud) answerAloud(q) else answer(q)
+            if (aloud) answerAloud(q, with = with) else answer(q, with = with)
         }
     }
 
@@ -709,38 +880,43 @@ class Hub(private val app: Application) {
     }
 
     /** Asks the model and says the answer while it is being written, starting with its first words. */
-    private suspend fun answerAloud(q: String, inCall: Boolean = false, again: Boolean = false, onPiece: (String) -> Unit = {}, onFirst: () -> Unit = {}) = coroutineScope {
+    private suspend fun answerAloud(q: String, inCall: Boolean = false, again: Boolean = false, with: String? = null, onPiece: (String) -> Unit = {}, onFirst: () -> Unit = {}) = coroutineScope {
         val feed = SpeechFeed()
         val said = Channel<String>(Channel.UNLIMITED)
         speakJob = launch { sayAloud(said, answers = true, onFirst = onFirst) }
         try {
-            val (_, ok) = answer(q, inCall, again) { piece -> onPiece(piece); feed.feed(piece).forEach { said.trySend(it) } }
+            val (_, ok) = answer(q, inCall, again, with) { piece -> onPiece(piece); feed.feed(piece).forEach { said.trySend(it) } }
             if (ok) feed.finish().forEach { said.trySend(it) }
         } finally { said.close() }
     }
 
     /** Asks a model, shows the answer as it is written, and keeps the chat. With [again], the big model answers the last question once more. [onPiece] gets each new piece, off the main thread. */
-    private suspend fun answer(q: String, inCall: Boolean = false, again: Boolean = false, onPiece: ((String) -> Unit)? = null): Pair<String, Boolean> {
+    private suspend fun answer(q: String, inCall: Boolean = false, again: Boolean = false, with: String? = null, onPiece: ((String) -> Unit)? = null): Pair<String, Boolean> {
         val asked = SystemClock.uptimeMillis()
         val system = Prompt.SYSTEM
         val history = if (again) messages.dropLast(2) else messages.toList()
-        val user = if (again) messages[messages.size - 2] else Msg("user", q)
+        val user = if (again) messages[messages.size - 2] else Msg("user", q, photo = with)
         val reply = Msg("assistant", "")
         if (!again) messages += user
         messages += reply
         busy = true
         try {
             stopMeasuring()
-            val by = if (again) big else route(q)
+            rightModelFor(withPhoto = with != null || history.any { it.photo != null })
+            if (with != null && (big != Models.GEMMA_LITE || model != ModelState.Ready)) {
+                reply.text = "The photo couldn't be read on this phone just now."
+                return reply.text to false
+            }
+            val by = if (again || with != null) big else route(q)
             reply.model = by.short
             val small = by == Models.LFM
-            val found: List<Hit> = if (store.useNotes && !testing && !small && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
+            val found: List<Hit> = if (store.useNotes && !testing && !small && with == null && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
             // someone who is waiting in a live chat gets the best part of the notes; reading three takes the model three times as long
             val hits = if (inCall) found.take(1) else found
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
             val added = (if (WebQuestion.isWriting(q)) "" else PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() })) + if (inCall) Prompt.SPOKEN else ""
             // small things that a small model can't know are looked up, when the phone is online; the notes come first
-            val lookup = if (!store.useWeb || small || hits.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
+            val lookup = if (!store.useWeb || small || with != null || hits.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
             val web = if (lookup != null && withContext(Dispatchers.IO) { phone.network() } != null) Web.find(lookup, brief = inCall) else null
             if (web == null && lookup is Lookup.News) {
                 val said = "News isn't available right now, because I can't reach it on the internet."
@@ -749,12 +925,12 @@ class Hub(private val app: Application) {
             }
             // a percentage, total, difference or average: the model finds the numbers, the code does the sum
             val given = WebQuestion.given(asked(history))
-            val sum = if (small || hits.isNotEmpty()) null else Sums.needed(q, given)
+            val sum = if (small || with != null || hits.isNotEmpty()) null else Sums.needed(q, given)
             if (sum != null) {
                 val wanted = StringBuilder(); var enough = false
                 val r = withContext(Dispatchers.Default) {
                     // one line is enough; it takes no part in the chance that other answers have
-                    bigAtWork { Llm.chat(big.slot, Sums.chat(q, sum, given), 60, 0f) { wanted.append(it); enough = '\n' in wanted.trimStart(); !enough } }
+                    bigChat(Sums.chat(q, sum, given).map { (role, words) -> Turn(role, words) }, 60, temp = 0f) { wanted.append(it); enough = '\n' in wanted.trimStart(); !enough }
                 }
                 val said = if (r.done) Sums.answer(sum, wanted.toString(), (given + q).joinToString("\n")) else null
                 // the model has read something else than the chat now: it reads that again before the next question comes
@@ -782,34 +958,45 @@ class Hub(private val app: Application) {
                 if (now - shown > 80) { shown = now; val t = written.toString(); main.post { reply.text = t } }
                 true
             }
-            suspend fun ask(chat: List<Pair<String, String>>) = withContext(Dispatchers.Default) {
-                if (small) Llm.chat(by.slot, chat, MAX_SMALL, 0f, onText) else bigAtWork { Llm.chat(by.slot, chat, MAX_ANSWER, TEMPERATURE, onText) }
+            suspend fun ask(chat: List<Turn>) = withContext(Dispatchers.Default) {
+                if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText)
             }
+            fun turns(before: List<Msg>, words: String) = Prompt.turns(before, words, system = system, newPhoto = with ?: user.photo, photoFile = ::photoFile)
             // a short correction needs nothing that was said before
-            var r = ask(if (small) listOf("system" to Prompt.SMALL, "user" to q) else Prompt.build(history, withNotes, system = system))
-            if (r.code == ChatResult.TOO_LONG) r = ask(Prompt.build(emptyList(), withNotes, system = system))
+            var r = ask(if (small) listOf(Turn("system", Prompt.SMALL), Turn("user", q)) else turns(history, withNotes))
+            if (r.code == ChatResult.TOO_LONG) r = ask(turns(emptyList(), withNotes))
             if (r.code == ChatResult.TOO_LONG && hits.isNotEmpty()) {
                 user.sent = q + added; reply.sources = emptyList()
-                r = ask(Prompt.build(emptyList(), q + added, system = system))
+                r = ask(turns(emptyList(), q + added))
             }
             if (r.code == ChatResult.FAILED && !small && gpuLayers > 0) {
                 // the same question once more, by the processor
                 gpuFailed("it stopped in an answer")
-                model = ModelState.Loading; loadPart = 0f
-                load()
+                loadNow()
                 written.clear(); firstAt = 0L
-                r = ask(Prompt.build(history, user.sent ?: q, system = system))
+                r = ask(turns(history, user.sent ?: q))
+            }
+            // Gemma's way of working failed in the middle: the same question once more, with the next one that works here
+            while (r.code == ChatResult.FAILED && !small && big == Models.GEMMA_LITE) {
+                wayFailed("it stopped in an answer")
+                loadNow()
+                written.clear(); firstAt = 0L
+                if (model != ModelState.Ready || with != null && big != Models.GEMMA_LITE) break
+                reply.model = big.short
+                r = ask(turns(history, user.sent ?: q))
             }
             main.removeCallbacksAndMessages(null)
             if (r.done) reply.sent = written.toString()
             reply.text = written.toString().trim().ifEmpty {
                 when (r.code) {
                     ChatResult.TOO_LONG -> "That question is too long for the model's memory. Try a shorter one."
-                    ChatResult.FAILED, ChatResult.NO_MODEL -> "The model couldn't answer. Try again, or reload it in Settings."
+                    ChatResult.FAILED, ChatResult.NO_MODEL -> if (with != null) "The photo couldn't be read on this phone just now." else "The model couldn't answer. Try again, or reload it in Settings."
                     else -> "(stopped)"
                 }
             }
-            if (r.done && r.newTokens > 0) reply.stats = "first word %.1f s · %.1f words/s".format((firstAt - asked) / 1000f, r.tokensPerSecond * 0.75)
+            // one or two words come at once from Gemma: that says nothing about its speed
+            if (r.done && r.newTokens in 1..7 && by == Models.GEMMA_LITE) reply.stats = "first word %.1f s".format((firstAt - asked) / 1000f)
+            else if (r.done && r.newTokens > 0) reply.stats = "first word %.1f s · %.1f words/s".format((firstAt - asked) / 1000f, r.tokensPerSecond * 0.75)
             // a source is named only when the answer came from it; what was sent is always shown
             if (web != null) reply.web = if (lookup is Lookup.News || WebAnswers.used(reply.text, web.text, q)) from(web) else "nothing that answers this. Sent: \u201c${web.sent}\u201d"
             return reply.text to (r.code == ChatResult.DONE)
@@ -836,6 +1023,8 @@ class Hub(private val app: Application) {
             messages.clear()
             var problem = "stopped"
             try {
+                // the open chat may have a photo, which keeps Gemma: the questions go to the model that answers without one
+                rightModelFor(withPhoto = false)
                 selfTest.run(listOf(Models.LFM.name, big.name), voices = Tongue.entries.filter(phoneVoice::has), ask = ::testOne)
                 problem = ""
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AiHelper", "self-test", e); problem = "stopped: ${e.message}" } finally {
@@ -851,7 +1040,7 @@ class Hub(private val app: Application) {
         }
     }
 
-    fun stopSelfTest() { if (testing) { testJob?.cancel(); Llm.stop() } }
+    fun stopSelfTest() { if (testing) { testJob?.cancel(); halt() } }
 
     /** One question of the self-test, and all that is worth knowing about its answer. */
     private suspend fun testOne(t: SelfTest.Question): SelfTest.Answer {
@@ -861,7 +1050,7 @@ class Hub(private val app: Application) {
         val first = java.util.concurrent.atomic.AtomicLong(0); val last = java.util.concurrent.atomic.AtomicLong(0)
         val feed = SpeechFeed(); val said = mutableListOf<String>()
         var late = false
-        val watch = scope.launch { delay(SelfTest.LONGEST_MS); late = true; Llm.stop() }
+        val watch = scope.launch { delay(SelfTest.LONGEST_MS); late = true; halt() }
         try {
             if (act(t.ask, aloud = false)) said += SpokenText.sentences(messages.last().text)
             else {
@@ -924,16 +1113,16 @@ class Hub(private val app: Application) {
     }
 
     /** Stops the answer that is being said, and listens again. */
-    fun interrupt() { Llm.stop(); quiet(); hearing?.stop() }
+    fun interrupt() { halt(); quiet(); hearing?.stop() }
 
     fun endCall() {
         callOn = false
-        Llm.stop(); quiet(); hearing?.stop()
+        halt(); quiet(); hearing?.stop()
         callJob?.cancel()
         speaking = false
     }
 
-    fun stop() { if (waiting != null) answerJob?.cancel(); Llm.stop(); stopSpeaking(); hearing?.stop() }
+    fun stop() { if (waiting != null) answerJob?.cancel(); halt(); stopSpeaking(); hearing?.stop() }
 
     /** The chat that is being read from its file. A question waits for that, or its answer would be saved over the earlier messages. */
     private var opening: Job? = null
@@ -961,6 +1150,7 @@ class Hub(private val app: Application) {
     }
 
     fun deleteChat(id: String) {
+        photos.delete(chats.load(id).mapNotNull { it.photo })
         chats.delete(id)
         if (id == chatId && !busy) { chatId = chats.newId(); store.currentChat = chatId; messages.clear() }
     }
@@ -1247,6 +1437,12 @@ class Hub(private val app: Application) {
     init {
         // nothing slow happens here: this runs while the screen is being drawn
         Models.all.forEach { m -> store.downloadId(m.id).takeIf { it >= 0 }?.let { downloads[m.id] = Fetching(0, m.bytes, false, null, false); watch(m, it) } }
+        // the app ended in the middle of an answer, twice in a row: most likely the way it worked, and not whoever closed it
+        store.wayAtWork?.let { id ->
+            store.wayAtWork = null; store.wayCutShort++
+            if (Tensor.here && store.wayCutShort >= 2) { store.wayCutShort = 0; keepTried(tried.map { if (it.way.id == id) it.copy(problem = "Thunai ended twice while it was working") else it }) }
+        }
+        if (Tensor.here) big = fastest()
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
         if (haveAll()) model = ModelState.Loading
         // a faster file that came while the app was being closed leaves the one before it behind

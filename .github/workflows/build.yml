@@ -201,3 +201,62 @@ jobs:
         with:
           name: Pictures
           path: pictures
+
+  # An Android 15 phone that takes itself for a Pixel 9: Google's engine with the real Gemma, photos, and what happens when a way to answer can't be used.
+  pixel:
+    name: phone (as a Pixel 9)
+    needs: build
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Thunai-phone-test
+          path: phone
+      - name: Models
+        run: |
+          mkdir -p models
+          curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
+          curl -fsSL --retry 3 -o models/Qwen_Qwen3.5-2B-Q4_0.gguf https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf
+          curl -fsSL --retry 3 -o models/gemma-4-E2B-it.litertlm https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
+          ls -l models; df -h . | tail -1
+      - name: Start Android 15
+        run: |
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-35;google_apis;x86_64"
+          yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
+          echo no | avdmanager create avd -n phone -k "$image" -d pixel_7 --force
+          printf 'hw.ramSize=9216\ndisk.dataPartition.size=16G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device
+          timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Run the tests on the phone
+        run: |
+          p=com.bspblueprint.aihelper
+          adb install -r phone/app.apk; adb install -r phone/test.apk
+          adb shell mkdir -p /data/local/tmp/models
+          adb shell run-as $p mkdir -p files/models
+          # one at a time: there isn't room for all of them twice
+          for f in models/*; do
+            n=$(basename "$f"); adb push "$f" /data/local/tmp/models/ | tail -1; adb shell chmod -R a+rX /data/local/tmp/models
+            adb shell run-as $p cp "/data/local/tmp/models/$n" files/models/; adb shell rm "/data/local/tmp/models/$n"; rm "$f"
+          done
+          adb shell run-as $p ls -l files/models
+          adb logcat -G 8M; adb logcat -c
+          adb shell am instrument -w -e class $p.PixelOnPhoneTest,$p.ui.PixelPicturesTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -160 | cut -c1-900
+          grep -q "^OK (" result.txt
+      - name: Pictures of the screens
+        if: always()
+        run: |
+          mkdir -p pictures
+          for f in $(adb shell run-as com.bspblueprint.aihelper ls files/pictures | tr -d '\r'); do adb exec-out run-as com.bspblueprint.aihelper cat "files/pictures/$f" > "pictures/$f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pictures-pixel
+          path: pictures

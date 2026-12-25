@@ -55,6 +55,14 @@
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".GpuTrial" android:exported="false" android:process=":trial" />
+        <service android:name=".WayTrial" android:exported="false" android:process=":way" />
+        <!-- The graphics chip's library, which Google's engine uses on Pixel 9 phones. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <!-- Lets the phone's own camera app put the picture it takes in one folder of the app. Nothing else can be reached. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.photos" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
+        </provider>
         <service android:name=".ReadyService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the language models that answer on the phone loaded while another app is in front" />
         </service>

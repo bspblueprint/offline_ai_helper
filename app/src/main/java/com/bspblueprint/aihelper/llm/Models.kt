@@ -29,9 +29,17 @@ object Models {
         "gemma-4-e2b", "Gemma 4 E2B", "Gemma 4", "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
         "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf", 2_620_370_976L, 1, "By Google. Can answer everything else in place of Qwen3.5. Needs more memory.",
     )
+    /**
+     * Apache-2.0. Gemma 4 E2B by Google in the form for Google's own engine, LiteRT-LM, with the part that guesses ahead and the part that looks at photos.
+     * Only for Pixel 9 phones, where it takes the place of [GEMMA]. There are builds for the AI chip of the Tensor G5 and G6, but none for the G4.
+     */
+    val GEMMA_LITE = ModelChoice(
+        "gemma-4-e2b-lite", "Gemma 4 E2B", "Gemma 4", "gemma-4-E2B-it.litertlm",
+        "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm", 2_588_147_712L, 1, "By Google, in the form for this Pixel. Can answer everything else in place of Qwen3.5, and reads photos.",
+    )
     /** One of these answers what isn't a short correction. */
-    val big = listOf(QWEN, GEMMA)
-    val all = listOf(LFM) + big
+    val big get() = if (Tensor.here) listOf(QWEN, GEMMA_LITE) else listOf(QWEN, GEMMA)
+    val all get() = listOf(LFM) + big
 
     /** Models that older versions of the app could download, by id and file. They are no longer used, only offered for deletion. */
     val OLD = mapOf(

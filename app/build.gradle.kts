@@ -62,7 +62,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -72,7 +71,8 @@ android {
         jniLibs.useLegacyPackaging = true
         // One of the CPU builds is left out: on an ARM server that can run both, the one with SVE2 read 6% (Qwen3.5) to 20% (Gemma 4) slower than
         // the one with i8mm, and wrote equally fast. A Pixel 9a would have taken it. llama.cpp then takes the next best one.
-        jniLibs.excludes += "**/libggml-cpu-android_armv9.0_1.so"
+        // The test APK has it, only to compare it on a real phone.
+        if (!testPhone) jniLibs.excludes += "**/libggml-cpu-android_armv9.0_1.so"
         resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*")
     }
     testOptions { unitTests.isReturnDefaultValues = true }
@@ -81,6 +81,8 @@ android {
         checkReleaseBuilds = false
     }
 }
+
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 
 // Each pull request's APK has its number in its name, so that two of them can be tried side by side: every build has a key of its own,
 // and Android doesn't let an app with one key replace the same app with another.
@@ -100,6 +102,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // speech to text (Whisper) and text to speech (Kokoro), downloaded by the workflow from sherpa-onnx's releases
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+    // Google's engine for Gemma, with its parts for the graphics chip. Used on Pixel 9 phones only.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
     // reading the text of PDF datasheets
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // unpacking the voice models (.tar.bz2)
