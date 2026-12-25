@@ -14,7 +14,7 @@ class Both:
     def __init__(s): s.T=None; s.ch=0; s.looks=0
     def hear(s,a,pause):
         n=len(a)
-        look=True if s.T else (pause or n>=s.ch+FIRST) if s.T is None else (pause and s.ch*4<n*3) or (s.ch<SECOND and n>=SECOND)
+        look=True if s.T else (pause or n>=s.ch+FIRST) if s.T is None else (pause and s.ch*4<n*3) or (s.ch<R*27//10 and n>=s.ch+R*9//10)
         if look:
             s.looks+=1; b=a[n-TAIL:] if s.T is False and n>TAIL else a
             x=t(b); s.ch=n
@@ -30,7 +30,7 @@ for i,(a,r) in enumerate(sets([k])[k]):
     b=Both(); seen=[]
     for e in range(4800,len(a),4800): seen.append(b.hear(a[:e],False))
     f=b.hear(a,True); c[f]+=1; n+=1; looks+=b.looks; other='en' if k[:2]=='ta' else 'ta'
-    shown+=other in seen
+    shown+=other in seen; flips+=.3*seen.count(other)
     if f!=k[:2]: miss.append((round(len(a)/R,1),r,t(a)))
-print('RULE',k,part,n,dict(c),'other language shown on the way',shown,'looks %.1f'%(looks/n))
+print('RULE',k,part,n,dict(c),'other language shown on the way',shown,'for %.1f s on average'%(flips/max(1,shown)),'looks %.1f'%(looks/n))
 for m in miss: print('  MISS',m)
