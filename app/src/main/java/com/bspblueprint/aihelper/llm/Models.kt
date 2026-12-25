@@ -10,8 +10,8 @@ object Models {
         "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf", 229_312_224L, 0, "Sorts requests, and answers short grammar fixes and rewordings.",
     )
     /**
-     * Apache-2.0, as a file by bartowski. Q4_0 is the form that ARM processors work with best: on an ARM server it was read 25% and written 10% faster than
-     * Q4_K_M with the instructions of a newer phone, 75% and 30% faster without them. It answered the 25 test questions as well.
+     * Apache-2.0, as a file by bartowski. Q4_0 is the form that ARM processors work with best: on an ARM server it read about 24% and wrote 10% faster than
+     * Q4_K_M with the instructions of a newer phone, at least 58% and 16% faster without them. Its answers were as good: 117 of 150 right, against 110.
      */
     val QWEN = ModelChoice(
         "qwen3.5-2b", "Qwen3.5 2B", "Qwen3.5", "Qwen_Qwen3.5-2B-Q4_0.gguf",
