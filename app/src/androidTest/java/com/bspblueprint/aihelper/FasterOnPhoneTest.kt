@@ -67,15 +67,15 @@ class FasterOnPhoneTest {
         until("loading") { h.model != ModelState.Loading }
         assertTrue("test builds have its library", GpuTrial.possible(app))
         assertNull(h.gpuResult)
-        inst.runOnMainSync { h.tryGpu() }
-        assertTrue(h.trying)
+        // it waits until the open chat has been read
+        until("the start of the trial", 60) { inst.runOnMainSync { h.tryGpu() }; h.trying }
         // asked in the middle of it: the question goes first
         Thread.sleep(1500)
         val t = SystemClock.elapsedRealtime()
         val a = ask(h, "What is the capital of France? One word.")
         log("graphics: asked in the middle: '${a.text}' after ${SystemClock.elapsedRealtime() - t} ms")
         assertTrue(a.text, "Paris" in a.text); assertFalse(h.trying)
-        if (h.gpuResult == null) { Thread.sleep(500); inst.runOnMainSync { h.tryGpu() }; until("the trial", 800) { !h.trying && h.model == ModelState.Ready } }
+        if (h.gpuResult == null) { until("the next trial", 60) { inst.runOnMainSync { h.tryGpu() }; h.trying }; until("the trial", 800) { !h.trying && h.model == ModelState.Ready } }
         val r = h.gpuResult
         log("graphics: ${r.toString().replace('\n', '|')}, best ${r?.best}")
         assertNotNull(r)

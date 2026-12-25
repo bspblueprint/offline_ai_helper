@@ -6,7 +6,7 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 
 - **Chats offline** with two small models, run by [llama.cpp](https://github.com/ggml-org/llama.cpp) on the phone's processor. Both are downloaded once from Hugging Face, loaded in the background when the app opens, and stay loaded. No API keys and no cloud AI.
   - LFM2.5 350M (Q4_K_M, 229 MB) answers short grammar fixes and rewordings.
-  - Qwen3.5 2B (Q4_K_M, 1.3 GB, thinking off) answers everything else.
+  - Qwen3.5 2B (Q4_0, 1.3 GB, thinking off) answers everything else. Someone who has the Q4_K_M file of an earlier version goes on with it and is offered this one, which is faster.
   - Gemma 4 E2B by Google (4-bit, 2.6 GB, thinking off) can be picked in its place, in Settings › Models. Only the picked one is loaded. If it doesn't fit in the phone's memory, Thunai goes back to Qwen3.5 and says so.
 
   Each model is downloaded over several connections at once (4 or 8), shown as parts in the bar. The download goes on with the screen off, waits when the network is gone, and continues from where it was after the app was closed. The finished file is checked against Hugging Face's checksum.
@@ -15,7 +15,9 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 - **Everyday English:** corrects grammar, explains the mistake, and turns a sentence into a professional one.
 - **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. Without internet the app says that they are not available.
 - **Rules before models:** opening an app, the time, the date and other phone facts are done at once, without a model. See "Which model answers".
-- **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai). On an ARM server Qwen3.5 2B wrote 26 to 36% faster with it and read 11 to 16% faster; phones may differ.
+- **The form ARM likes best:** Qwen3.5 as Q4_0 instead of Q4_K_M. Measured on an ARM server: with the instructions of a newer phone it read 25% and wrote 10% faster, without them 75% and 30%. It answered 45 of 45 test questions, the other 43.
+- **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai), which newer processors use.
+- **The graphics chip, in test APKs only:** they try it once, in a process of its own, alone and sharing the model with the processor. It would answer only where it gave at least 95% of the processor's words and was at least 10% faster, and the processor takes over when it fails. Releases don't contain it until it has been faster on a phone.
 - **Finds its own best speed:** once for each model, while the app is open and idle, Thunai measures the thread counts that fit the phone, with and without tying them to the fast cores, and keeps the fastest for reading and for writing. Settings › Models shows the speed before and after. A question ends a measurement at once.
 - **Stays loaded:** a quiet notification keeps the models in memory while another app is in front, so that Android doesn't end Thunai. Its button frees the memory, swiping Thunai away closes it, and it can be switched off in Settings › Models.
 - **Quick to start:** the model reads its short instructions once; later starts take that over from a small file. Opening apps, the time and live numbers work while it is still being loaded.

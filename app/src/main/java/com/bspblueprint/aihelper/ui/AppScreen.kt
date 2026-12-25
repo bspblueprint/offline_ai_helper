@@ -102,6 +102,10 @@ private enum class Page { Chat, Chats, Notes, Settings }
 
 @Composable
 fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit) {
+    // a screen that goes off would end a measurement of this phone's speed, and it would begin again each time
+    val view = androidx.compose.ui.platform.LocalView.current
+    val measures = hub.trying || hub.measuring != null
+    LaunchedEffect(measures) { view.keepScreenOn = measures }
     AppTheme(hub.theme) {
         var page by rememberSaveable { mutableStateOf(Page.Chat) }
         val drawer = rememberDrawerState(DrawerValue.Closed)

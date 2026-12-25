@@ -172,6 +172,9 @@ jobs:
           adb shell am instrument -w com.bspblueprint.aihelper.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -120
           grep -q "^OK (" result.txt
+      - name: What the tests measured
+        if: always()
+        run: adb logcat -d -s AiHelperTest | cut -c1-600
       # Android's own "am kill" ends an app only when it isn't needed on the screen or kept by a notification, as Android does when memory runs out
       - name: Another app in front, without and with keeping the models loaded
         if: success() || failure()
@@ -197,9 +200,6 @@ jobs:
             echo "KEEP=$keep adj=$adj process $pid, after the kill: ${after:-gone}; loading again: $(adb logcat -d -s AiHelper | grep -c 'models loaded' || true)"
             if [ $keep = true ]; then [ "$after" = "$pid" ] || exit 1; else [ -z "$after" ] || echo "::warning::not ended even without the notification"; fi
           done
-      - name: What the tests measured
-        if: always()
-        run: adb logcat -d -s AiHelperTest | cut -c1-600
       - name: Pictures of the screens
         if: always()
         run: |
