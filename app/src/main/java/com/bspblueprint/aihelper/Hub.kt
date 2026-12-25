@@ -253,7 +253,7 @@ class Hub(private val app: Application) {
 
     private fun startModels() {
         aheadJob?.cancel()
-        model = ModelState.Loading; loadPart = 0f
+        model = ModelState.Loading; loadPart = 0f; loadedInMs = null; memoryUsed = null
         modelJob = scope.launch { load() }
         readAhead()
     }

@@ -176,10 +176,12 @@ jobs:
         if: success() || failure()
         run: |
           p=com.bspblueprint.aihelper; d=/sdcard/Android/data/$p/files/models
-          adb shell run-as $p sh -c "'rm -f shared_prefs/aihelper.xml; mkdir -p $d; cp files/models/LFM2.5* files/models/Qwen3.5* $d/'"
+          adb shell mkdir -p $d
+          for m in LFM2.5-350M-Q4_K_M.gguf Qwen3.5-2B-Q4_K_M.gguf; do adb shell "run-as $p cat files/models/$m > $d/$m"; done; adb shell ls -l $d
           for keep in false true; do
             adb shell am force-stop $p
-            adb shell run-as $p sh -c "'mkdir -p shared_prefs; echo \"<map><boolean name=\\\"keepReady\\\" value=\\\"$keep\\\" /><int name=\\\"threads\\\" value=\\\"4\\\" /></map>\" > shared_prefs/aihelper.xml; cat shared_prefs/aihelper.xml'"
+            printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n<boolean name="keepReady" value="%s" />\n<int name="threads" value="4" />\n</map>\n' $keep > aihelper.xml
+            adb push aihelper.xml /data/local/tmp/aihelper.xml > /dev/null; adb shell chmod 644 /data/local/tmp/aihelper.xml; adb shell run-as $p mkdir -p shared_prefs; adb shell run-as $p cp /data/local/tmp/aihelper.xml shared_prefs/aihelper.xml
             adb logcat -c
             adb shell am start -W -n $p/.MainActivity > /dev/null
             timeout 120 bash -c 'until adb logcat -d -s AiHelper | grep -q "models loaded"; do sleep 1; done'
@@ -187,12 +189,12 @@ jobs:
             adb shell am start -W -a android.settings.SETTINGS > /dev/null
             for i in 1 2 3 4; do adb shell am start -W -n com.android.chrome/com.google.android.apps.chrome.Main > /dev/null 2>&1; adb shell am start -W -a android.intent.action.DIAL > /dev/null; done
             sleep 15
-            adj=$(adb shell run-as $p cat /proc/$pid/oom_score_adj | tr -d '\r')
+            adj=$(adb shell cat /proc/$pid/oom_score_adj | tr -d '\r')
             adb shell am kill $p; sleep 3
-            after=$(adb shell pidof $p | tr -d '\r')
+            after=$(adb shell pidof $p | tr -d '\r') || true
             adb logcat -c
             adb shell am start -W -n $p/.MainActivity | grep -E "LaunchState|TotalTime" | tr '\n' ' '; sleep 12
-            echo "KEEP=$keep adj=$adj process $pid, after the kill: ${after:-gone}; loading again: $(adb logcat -d -s AiHelper | grep -c 'models loaded')"
+            echo "KEEP=$keep adj=$adj process $pid, after the kill: ${after:-gone}; loading again: $(adb logcat -d -s AiHelper | grep -c 'models loaded' || true)"
             if [ $keep = true ]; then [ "$after" = "$pid" ] || exit 1; else [ -z "$after" ] || echo "::warning::not ended even without the notification"; fi
           done
       - name: What the tests measured

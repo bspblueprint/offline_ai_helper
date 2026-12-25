@@ -76,7 +76,9 @@ class GemmaOnPhoneTest {
             assertEquals(Models.QWEN, h.big); assertTrue(Models.GEMMA.id in h.haveModels)
             val withQwen = h.memoryUsed!!
             inst.runOnMainSync { h.pick(Models.GEMMA) }
-            until("picking") { h.big == Models.GEMMA && h.model == ModelState.Ready }
+            until("picking") { h.big == Models.GEMMA && h.model == ModelState.Ready && h.loadedInMs != null }
+            Thread.sleep(500)
+            until("loading it") { h.model == ModelState.Ready && h.memoryUsed != null }
             assertNull(h.pickProblem)
             log("gemma: picked, both loaded in ${h.loadedInMs} ms, the app uses ${h.memoryUsed!! / 1_000_000} MB (with Qwen ${withQwen / 1_000_000} MB)")
             for ((q, must) in listOf("Make this professional: send me the file fast." to "file", "Which Linux command loads a kernel module?" to "mod", "What is the difference between a mutex and a spinlock?" to "spin")) {
