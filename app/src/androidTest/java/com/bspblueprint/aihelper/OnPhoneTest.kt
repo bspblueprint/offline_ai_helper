@@ -14,6 +14,7 @@ import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.Voices
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,6 +27,10 @@ import java.io.File
 class OnPhoneTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val dir: File get() = File(ctx.filesDir, "models")
+
+    /** Whether [dailyUse] still watches the screen's thread. It ends with the test, also when that fails: the thread would never rest for the tests after it. */
+    @Volatile private var watching = false
+    @After fun stopWatching() { watching = false }
 
     /** Both models side by side: each answers, a follow-up doesn't read the chat again, and going back in a chat works. */
     @Test fun bothModelsAnswerAndRemember() {
@@ -301,7 +306,7 @@ class OnPhoneTest {
         Store(app).apply { speak = false; currentChat = null; useWeb = false }
         File(app.cacheDir, "read").deleteRecursively()
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        var longest = 0L; var last = 0L; var watching = true
+        var longest = 0L; var last = 0L; watching = true
         val beat = object : Runnable { override fun run() { val n = SystemClock.uptimeMillis(); if (last > 0) longest = maxOf(longest, n - last); last = n; if (watching) main.postDelayed(this, 10) } }
         fun until(what: String, done: () -> Boolean): Long { val b = SystemClock.elapsedRealtime(); while (!done()) { if (SystemClock.elapsedRealtime() - b >= 300_000) watching = false; assertTrue("$what took too long", SystemClock.elapsedRealtime() - b < 300_000); Thread.sleep(5) }; return SystemClock.elapsedRealtime() - b }
         lateinit var hub: Hub

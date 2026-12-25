@@ -1,5 +1,15 @@
 package com.bspblueprint.aihelper.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.bspblueprint.aihelper.PartShare
+import com.bspblueprint.aihelper.speedText
+import com.bspblueprint.aihelper.timeText
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -231,14 +241,30 @@ private fun ModelsPage(hub: Hub) {
 internal fun ModelDownload(hub: Hub) {
     hub.downloadProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     val missing = Models.all.filter { it.id !in hub.haveModels }
-    if (hub.downloads.size < missing.size) Button(onClick = { hub.download() }) { Text((if (missing.size == 2) "Download both" else "Download ${missing.firstOrNull()?.name}") + " (${mb(missing.sumOf { it.bytes })})") }
+    val askNotice = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    if (hub.downloads.size < missing.size) Button(onClick = {
+        // the notification shows how far it is; the download works without it too
+        if (Build.VERSION.SDK_INT >= 33) askNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
+        hub.download()
+    }) { Text((if (missing.size == 2) "Download both" else "Download ${missing.firstOrNull()?.name}") + " (${mb(missing.sumOf { it.bytes })})") }
     missing.forEach { m ->
         hub.downloads[m.id]?.let { dl ->
-            Text("${m.name}: ${dl.percent}% of ${mb(dl.total.takeIf { it > 0 } ?: m.bytes)}" + if (dl.paused) " (waiting for the network)" else "", style = MaterialTheme.typography.labelMedium)
-            LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
+            Text("${m.name}: ${dl.percent}% of ${mb(dl.total.takeIf { it > 0 } ?: m.bytes)}" + if (dl.paused) " (waiting for the network)" else if (dl.checking) " (checking the file)" else "", style = MaterialTheme.typography.labelMedium)
+            if (dl.parts.isEmpty()) LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth()) else PartsBar(dl.parts)
+            if (dl.speed > 0 && !dl.checking) Note(listOf(speedText(dl.speed), timeText(dl.total - dl.done, dl.speed), "${dl.parts.count { it.done < it.length }} connections").filter { it.isNotEmpty() }.joinToString(" · "))
         }
     }
     if (hub.downloads.isNotEmpty()) TextButton(onClick = { hub.cancelDownload() }) { Text("Cancel") }
+}
+
+/** Every part of a download fills up in its own place. */
+@Composable
+internal fun PartsBar(parts: List<PartShare>) {
+    val fill = MaterialTheme.colorScheme.primary; val track = MaterialTheme.colorScheme.secondaryContainer
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
+        drawRect(track)
+        parts.forEach { drawRect(fill, Offset(it.start * size.width, 0f), Size(it.done * size.width, size.height)) }
+    }
 }
 
 @Composable

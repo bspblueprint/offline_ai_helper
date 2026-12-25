@@ -8,6 +8,8 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
   - LFM2.5 350M (Q4_K_M, 229 MB) answers short grammar fixes and rewordings.
   - Qwen3.5 2B (Q4_K_M, 1.3 GB, thinking off) answers everything else.
 
+  Each model is downloaded over several connections at once (4 or 8), shown as parts in the bar. The download goes on with the screen off, waits when the network is gone, and continues from where it was after the app was closed. The finished file is checked against Hugging Face's checksum.
+
   Each answer shows which one wrote it. Under an answer of LFM2.5, "Ask Qwen3.5" asks the big one again.
 - **Everyday English:** corrects grammar, explains the mistake, and turns a sentence into a professional one.
 - **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. Without internet the app says that they are not available.
