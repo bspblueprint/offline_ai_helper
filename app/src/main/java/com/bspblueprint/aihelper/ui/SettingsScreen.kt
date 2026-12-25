@@ -212,7 +212,7 @@ private fun ModelsPage(hub: Hub) {
         Text("${Models.LFM.name}  ·  ${mb(Models.LFM.bytes)}", fontWeight = FontWeight.Medium); Note(Models.LFM.job)
         when (hub.model) {
             ModelState.Missing -> ModelDownload(hub)
-            ModelState.Loading -> LoadingBar(hub.loadPart)
+            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying)
             else -> {
                 (hub.model as? ModelState.Problem)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
                 hub.loadedInMs?.let { Note("Loaded with ${hub.big.name} in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
@@ -229,6 +229,7 @@ private fun ModelsPage(hub: Hub) {
                 RadioButton(selected = hub.big == m, onClick = null, enabled = here && free)
                 Column(Modifier.padding(start = 12.dp)) { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) }
             }
+            if (m == Models.QWEN && hub.fasterQwen) FasterQwen(hub)
             if (m != hub.big && !here) ModelDownload(hub, listOf(m), " and use")
             if (m != hub.big && here) TextButton(onClick = { hub.delete(m) }, enabled = free) { Text("Delete ${m.name} (${mb(m.bytes)})") }
         }
@@ -249,6 +250,17 @@ private fun ModelsPage(hub: Hub) {
             Column { Text("Reads %.1f tokens a second".format(m.now.read), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.read}.".format(m.before.read)) }
             Column { Text("Writes %.1f tokens a second".format(m.now.write), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.write}.".format(m.before.write)) }
         }
+        hub.gpuResult?.let { g ->
+            val used = g.best
+            Column {
+                Text("Graphics chip: " + if (used != null) "used" else "not used", fontWeight = FontWeight.Medium)
+                if (g.problem.isNotEmpty()) Note(listOf(g.name, g.problem).filter { it.isNotEmpty() }.joinToString(": ") + ".")
+                g.cpu?.let { Note("${g.name}. In the same test the processor alone read %.1f and wrote %.1f.".format(it.read, it.write)) }
+                g.tries.forEach { t ->
+                    Note((if (t.layers > 99) "Chip alone: " else "Shared: ") + (if (t.problem.isNotEmpty()) t.problem else (t.speed?.let { "read %.1f, wrote %.1f, ".format(it.read, it.write) } ?: "") + "${(t.same * 100).toInt()}% of the words right") + ".")
+                }
+            }
+        }
         if (now != null) { LinearProgressIndicator(progress = { now }, modifier = Modifier.fillMaxWidth()); Note("Measuring with ${hub.big.name}…") }
         else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
         Note(if (auto) "Thunai tries the thread counts that fit this phone and keeps the fastest. It does so once by itself, while the app is open and idle. A token is about three quarters of a word." else "Pick Auto below to have the fastest setting measured.")
@@ -267,6 +279,22 @@ private fun ModelsPage(hub: Hub) {
         var threads by remember { mutableStateOf(hub.store.threads) }
         Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto" else "$it" }, threads) { threads = it; hub.setThreads(it) }
         Note("Auto uses what was fastest on this phone, or its ${hub.cores.count} fast cores until that is known. Try 2 if the phone gets hot.")
+    }
+}
+
+/** Offers the faster file of Qwen3.5 to those who have the one before it. */
+@Composable
+internal fun FasterQwen(hub: Hub, modifier: Modifier = Modifier) {
+    val m = Models.QWEN; val dl = hub.downloads[m.id]
+    Column(modifier) {
+        hub.downloadProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        if (dl == null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("There is a faster ${m.name}. It takes the place of yours.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { hub.downloadFasterQwen() }) { Text("Download ${mb(m.bytes)}") }
+        } else {
+            Note("Faster ${m.name}: ${dl.percent}%" + (if (dl.paused) ", waiting for the network" else if (dl.checking) ", checking the file" else "") + ". You can go on asking.")
+            LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 

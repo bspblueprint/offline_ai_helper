@@ -9,11 +9,16 @@ object Models {
         "lfm2.5-350m", "LFM2.5 350M", "LFM2.5", "LFM2.5-350M-Q4_K_M.gguf",
         "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf", 229_312_224L, 0, "Sorts requests, and answers short grammar fixes and rewordings.",
     )
-    /** Apache-2.0. */
+    /**
+     * Apache-2.0, as a file by bartowski. Q4_0 is the form that ARM processors work with best: on an ARM server it read about 24% and wrote 10% faster than
+     * Q4_K_M with the instructions of a newer phone, at least 58% and 16% faster without them. Its answers were as good: 117 of 150 right, against 110.
+     */
     val QWEN = ModelChoice(
-        "qwen3.5-2b", "Qwen3.5 2B", "Qwen3.5", "Qwen3.5-2B-Q4_K_M.gguf",
-        "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf", 1_280_835_840L, 1, "Answers everything else: professional writing, Linux, code and explanations.",
+        "qwen3.5-2b", "Qwen3.5 2B", "Qwen3.5", "Qwen_Qwen3.5-2B-Q4_0.gguf",
+        "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf", 1_296_764_000L, 1, "Answers everything else: professional writing, Linux, code and explanations.",
     )
+    /** The file of Qwen3.5 that versions before this one downloaded (Q4_K_M). It goes on answering until the faster one is there. */
+    const val QWEN_BEFORE = "Qwen3.5-2B-Q4_K_M.gguf"
     /**
      * Apache-2.0. Google's Gemma 4 E2B from its 4-bit training, as a file by Unsloth. Text only: the parts for pictures and sound are other
      * files. Google's phone build comes in a form that llama.cpp can't read, and the 2-bit file that is offered in its place (2.19 GB) was

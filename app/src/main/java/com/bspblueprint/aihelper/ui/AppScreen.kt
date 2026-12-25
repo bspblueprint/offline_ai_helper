@@ -102,6 +102,10 @@ private enum class Page { Chat, Chats, Notes, Settings }
 
 @Composable
 fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit) {
+    // a screen that goes off would end a measurement of this phone's speed, and it would begin again each time
+    val view = androidx.compose.ui.platform.LocalView.current
+    val measures = hub.trying || hub.measuring != null
+    LaunchedEffect(measures) { view.keepScreenOn = measures }
     AppTheme(hub.theme) {
         var page by rememberSaveable { mutableStateOf(Page.Chat) }
         val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -205,8 +209,8 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
     LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
-            ModelState.Loading -> LoadingBar(hub.loadPart)
-            ModelState.Ready -> hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying)
+            ModelState.Ready -> if (hub.fasterQwen) FasterQwen(hub, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) else hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
         if (hub.messages.isEmpty() && (hub.model == ModelState.Ready || hub.model == ModelState.Loading)) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
@@ -440,10 +444,10 @@ private fun RoundButton(icon: Int, description: String, enabled: Boolean = true,
 
 /** A thin bar while the model is loaded in the background. Everything else on the screen can be used meanwhile. */
 @Composable
-internal fun LoadingBar(part: Float) {
+internal fun LoadingBar(part: Float, trying: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth().height(3.dp))
-        Text(if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (trying) "Testing this phone's graphics chip. Ask anything to stop it." else if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

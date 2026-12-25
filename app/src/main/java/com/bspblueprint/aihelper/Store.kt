@@ -19,6 +19,13 @@ class Store(context: Context) {
     var loadsCutShort: Int
         get() = p.getInt("loadsCutShort", 0)
         set(v) { p.edit().putInt("loadsCutShort", v).commit() }
+    /** What trying the graphics chip gave with the model [id] in this version of the app, see [com.bspblueprint.aihelper.llm.GpuResult]. */
+    fun gpu(id: String): String? = p.getString("gpu.$id", null)?.takeIf { it.substringBefore('\n') == "${BuildConfig.VERSION_CODE}" }?.substringAfter('\n')
+    fun setGpu(id: String, v: String) = p.edit().putString("gpu.$id", "${BuildConfig.VERSION_CODE}\n$v").apply()
+    /** True while the graphics chip works for Thunai. Still true at the next start means that the app ended in the middle of it. */
+    var gpuAtWork: Boolean
+        get() = p.getBoolean("gpuAtWork", false)
+        set(v) { p.edit().putBoolean("gpuAtWork", v).commit() }
     /** Keep the models in memory while another app is in front. */
     var keepReady: Boolean
         get() = p.getBoolean("keepReady", true)
