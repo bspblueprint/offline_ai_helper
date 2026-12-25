@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        m: [clip]
+        m: [llm-ta]
     steps:
       - uses: actions/checkout@v5
       - run: bash lab.sh ${{ matrix.m }}
