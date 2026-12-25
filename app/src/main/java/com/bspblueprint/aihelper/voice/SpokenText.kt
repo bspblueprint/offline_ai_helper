@@ -51,6 +51,9 @@ object SpokenText {
             .replace(Regex("(?m)^\\s*(\\d+)[.)]\\s+"), "$1. ")
             .replace(Regex("(?<=[0-9)])\\s*[×*]\\s*(?=[0-9(])"), " times ").replace(Regex("\\s*÷\\s*|(?<=[0-9)]) / (?=[0-9(])"), " divided by ")
             .replace(Regex("(?<=[0-9)]) - (?=[0-9(])"), " minus ")
+            // what stands in brackets is said between two pauses; the brackets of a calculation have no words in them
+            .replace(Regex("[ \\t]*\\(([^()\\n]*\\p{L}[^()\\n]*)\\)")) { "\u0001 " + it.groupValues[1].trim() + "\u0001" }
+            .replace(Regex("(?m)^\u0001 |\u0001(?=\\s*(?:[.,!?;:\u0001\\n]|$))|(?<=[.,!?;:])\u0001"), "").replace('\u0001', ',')
             .replace(Regex("(?<=[0-9)%])\\s*=\\s*(?=[0-9₹$])"), " equals ")
             .replace(Regex("[*_~|>]+"), " ").replace(Regex("[ \\t]+(?=[.,!?;:](?:\\s|$))"), "")
             .replace(Regex("https?://\\S+"), "the link on the screen")
@@ -69,7 +72,7 @@ object SpokenText {
 
     /** One written word without the signs around it, whole, and with the punctuation that gives the rhythm. Signs that are a part of the word stay: "₹500", "-5", "C++", and the vowel at the end of a Tamil word. */
     private fun word(w: String): String {
-        if (w.none { it.isLetterOrDigit() }) return if (w in listOf("+", "=", "&")) w else ""
+        if (w.none { it.isLetterOrDigit() }) return if (w in listOf("+", "&")) w else if (w == "=") "equals" else ""
         fun part(c: Char) = c.isLetterOrDigit() || c.category in MARKS || c in "₹$€£%+°#"
         val lead = w.takeWhile { !part(it) }
         val rest = w.drop(lead.length)

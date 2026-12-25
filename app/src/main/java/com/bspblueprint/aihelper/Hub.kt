@@ -754,9 +754,11 @@ class Hub(private val app: Application) {
                 val wanted = StringBuilder(); var enough = false
                 val r = withContext(Dispatchers.Default) {
                     // one line is enough; it takes no part in the chance that other answers have
-                    bigAtWork { Llm.chat(big.slot, Prompt.build(history, Sums.ask(q, sum), system = system), 60, 0f) { wanted.append(it); enough = '\n' in wanted.trimStart(); !enough } }
+                    bigAtWork { Llm.chat(big.slot, Sums.chat(q, sum, given), 60, 0f) { wanted.append(it); enough = '\n' in wanted.trimStart(); !enough } }
                 }
                 val said = if (r.done) Sums.answer(sum, wanted.toString(), (given + q).joinToString("\n")) else null
+                // the model has read something else than the chat now: it reads that again before the next question comes
+                if (said != null && !testing) scope.launch { while (busy) delay(50); if (!callOn && model == ModelState.Ready) readAhead() }
                 Log.i("AiHelper", "sum: '${wanted.toString().trim().replace("\n", " / ")}' gives $said")
                 if (said != null) {
                     onPiece?.invoke(said); reply.text = said

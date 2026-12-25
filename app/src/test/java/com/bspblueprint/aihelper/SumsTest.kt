@@ -22,6 +22,13 @@ class SumsTest {
         assertEquals(Sums.Kind.Percent, Sums.needed("We tested 200 boards and 12 failed. What percentage failed?", emptyList()))
     }
 
+    /** The model gets the text and the question by themselves, also when both came in one message. */
+    @Test fun theModelGetsOnlyTheText() {
+        val q = "What percent of the boards failed?"
+        for (c in listOf(Sums.chat(q, Sums.Kind.Percent, listOf(story)), Sums.chat("$story\n\n$q", Sums.Kind.Percent, emptyList()))) assertEquals("user" to "Text: $story\nQuestion: $q", c.last().let { it.first to it.second.replace(Regex("\n+"), "\n") })
+        assertNull(Sums.answer(Sums.Kind.Percent, "0", story))
+    }
+
     @Test fun numbersThatAreNotInTheTextAreNotTrusted() {
         listOf("5 / 40 * 100", "12 / 188 * 100", "NONE", "", "12", "about 6 percent", "12 of every 200").forEach { assertNull(it, Sums.answer(Sums.Kind.Percent, it, story)) }
         assertNull(Sums.answer(Sums.Kind.Percent, "12 / 0 * 100", "$story 0"))

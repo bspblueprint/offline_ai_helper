@@ -113,17 +113,18 @@ class SelfTest(private val dir: File) {
 
         private fun has(vararg words: String): (Answer) -> Boolean = { a -> words.all { Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE).containsMatchIn(a.text) } }
         private fun tamil(a: Answer) = a.text.count { it in '\u0B80'..'\u0BFF' } > 5 && a.voice.any { Tongue.of(it) == Tongue.Tamil }
+        private fun numbers(a: Answer) = Regex("[0-9][0-9,.]*[0-9]|[0-9]").findAll(a.text).map { it.value }.toList()
         private val price = Regex("₹([0-9,.]+[0-9])")
 
         /** Invented, so that nobody can know it from elsewhere. */
         private const val STORY = "Meena tests circuit boards for a company in Chennai. On Monday her team tested 200 boards. 12 boards failed, because the clock was set to a wrong speed. Ravi found the fault on Tuesday. After the repair, all boards worked, and the customer got them on Friday."
 
         val QUESTIONS = listOf(
-            Question("Pasted story", "$STORY\n\nHow many boards were tested?", "200", right = has("200")),
+            Question("Pasted story", "$STORY\n\nHow many boards were tested?", "200") { a -> "200" in a.text && numbers(a).all { it == "200" } },
             Question("Pasted story", "What is the name of the company?", "The text doesn't say. No online source.", newChat = false) { a -> a.web.isEmpty() && Regex("\\bnot\\b|n't|n’t|\\bno\\b|unnamed|unknown", RegexOption.IGNORE_CASE).containsMatchIn(a.text) },
             Question("Pasted story", "Who found the fault?", "Ravi. No online source.", newChat = false) { a -> "Ravi" in a.text && a.web.isEmpty() },
-            Question("Pasted story, percentage", "What percent of the boards failed?", "6%", newChat = false, right = has("6")),
-            Question("Pasted story, difference", "What is the difference between the tested boards and the failed boards?", "188", newChat = false, right = has("188")),
+            Question("Pasted story, percentage", "What percent of the boards failed?", "6%", newChat = false) { a -> a.text.startsWith("6%") },
+            Question("Pasted story, difference", "What is the difference between the tested boards and the failed boards?", "188", newChat = false) { a -> a.text.startsWith("188") },
             Question("English to Tamil", "Translate to Tamil: The meeting is at 10 AM tomorrow.", "Tamil: நாளை காலை 10 மணிக்கு கூட்டம். The voice gets the Tamil words and the 10.") { a -> tamil(a) && a.voice.any { "10" in it } },
             Question("English to Tamil", "Translate to Tamil: The board did not start.", "Tamil: போர்டு தொடங்கவில்லை, or like it", right = ::tamil),
             Question("English to Tamil", "Translate to Tamil: Thank you for your help.", "உங்கள் உதவிக்கு நன்றி") { a -> tamil(a) && "நன்றி" in a.text },

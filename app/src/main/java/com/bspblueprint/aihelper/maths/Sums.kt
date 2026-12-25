@@ -96,12 +96,17 @@ object Sums {
         Kind.Average to listOf("What is the average of blue and red pens?" to "(25 + 15) / 2"),
     )
 
-    /** Asks the model for the calculation, not for its result. */
-    fun ask(question: String, kind: Kind): String = buildString {
-        append("Write the calculation for my question, with the numbers from my text. Do not work it out. If a number is missing, write NONE.\n\n")
-        append("Example text: There are 40 pens, 25 blue and 15 red. 5 pens leaked.\n")
-        examples.getValue(kind).forEach { (q, a) -> append("Question: $q\nCalculation: $a\n") }
-        append("\nNow with my own text.\nQuestion: ").append(question.trim()).append("\nCalculation:")
+    /**
+     * Asks the model for the calculation, not for its result. It gets only the text and the question, without the rest of the chat, and the examples as if they
+     * had been said before: measured on 15 questions about four texts, Qwen3.5 and Gemma 4 then wrote 15 right ones. With the same examples inside the
+     * question, at the end of the chat, Qwen3.5 wrote 9.
+     */
+    fun chat(question: String, kind: Kind, given: List<String>): List<Pair<String, String>> {
+        val asked = asked(question)
+        val text = (given + question.trim().removeSuffix(asked)).filter { it.isNotBlank() }.joinToString("\n").takeLast(5000).ifEmpty { question }
+        val example = "There are 40 pens, 25 blue and 15 red. 5 pens leaked."
+        return listOf("system" to "Turn the question into one calculation with numbers from the text. Do not solve it. Write only the calculation. Write NONE if the text lacks a number.") +
+            examples.getValue(kind).flatMap { (q, a) -> listOf("user" to "Text: $example\nQuestion: $q", "assistant" to a) } + ("user" to "Text: $text\nQuestion: ${asked.trim()}")
     }
 
     private val calculation = Regex("[-(\\s]*[₹$]?[0-9][0-9.,()\\s+*/x×÷₹$%-]*")

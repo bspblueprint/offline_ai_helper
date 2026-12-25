@@ -75,7 +75,7 @@ class SelfTestOnPhoneTest {
         picture("self-test-running")
         until("the self-test", 1800) { !h.testing }
         val report = h.selfTest.lastReport()
-        report.lines().forEach { Log.i("AiHelperTest", "self-test| $it") }
+        report.lines().forEach { Log.i("AiHelperTest", "self-test| $it"); Thread.sleep(4) }
         Log.i("AiHelperTest", "self-test: ${h.selfTest.answers.size} questions in ${(SystemClock.elapsedRealtime() - began) / 1000} s")
         for (l in listOf("light", "dark")) { look = l; picture("self-test-done-$l") }
         screen.onNodeWithText("Share").assertIsDisplayed()
