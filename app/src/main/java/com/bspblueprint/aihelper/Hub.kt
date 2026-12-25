@@ -53,6 +53,7 @@ import com.bspblueprint.aihelper.web.Web
 import com.bspblueprint.aihelper.web.WebQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -403,7 +404,8 @@ class Hub(private val app: Application) {
     fun measureSpeed() {
         if (measureJob?.isActive == true || !idle() || store.threads > 0) return
         val m = big; val usual = cores.usual
-        measureJob = scope.launch {
+        // begun at once, so that the screen shows it and its end is always reached
+        measureJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var picked: Threads? = null
             try {
                 measuring = 0f

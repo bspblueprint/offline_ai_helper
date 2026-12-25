@@ -60,11 +60,11 @@ data class Said(val firstMs: Long, val stuckMs: Long, val speechMs: Long, val ma
 }
 
 /** Piper or Kokoro, made on the phone by sherpa-onnx. Make, use and release it only through [make] and [release]. */
-class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, threads: Int, private val phonemes: Phonemes?) : Speaker {
+class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, threads: Int, private val phonemes: Phonemes?, lively: Boolean) : Speaker {
     private val tts = OfflineTts(
         config = OfflineTtsConfig(
             model = if (choice.engine == Engine.Piper) OfflineTtsModelConfig(
-                vits = OfflineTtsVitsModelConfig(model = File(dir, choice.model).path, tokens = File(dir, "tokens.txt").path),
+                vits = OfflineTtsVitsModelConfig(model = File(dir, choice.model).path, tokens = File(dir, "tokens.txt").path).also { if (!lively) { it.noiseScale = 0f; it.noiseScaleW = 0f } },
                 numThreads = threads,
             ) else OfflineTtsModelConfig(
                 kokoro = OfflineTtsKokoroModelConfig(
@@ -188,10 +188,11 @@ class SherpaSpeaker private constructor(val choice: VoiceChoice, dir: File, thre
         /** One word list at a time: each takes 5 MB of memory. */
         private var phonemes: Pair<Boolean, Phonemes>? = null
 
-        suspend fun make(context: Context, choice: VoiceChoice, dir: File, threads: Int = 2): SherpaSpeaker = withContext(voiceThread) {
+        /** Piper says a sentence a little differently each time, as people do. Not when [lively] is off: the tests need the same recording every time. */
+        suspend fun make(context: Context, choice: VoiceChoice, dir: File, threads: Int = 2, lively: Boolean = true): SherpaSpeaker = withContext(voiceThread) {
             val p = if (choice.engine == Engine.Piper) phonemes?.takeIf { it.first == choice.american }?.second
                 ?: Phonemes(Words(context.assets.open(if (choice.american) "words-us.bin" else "words.bin")), choice.american).also { phonemes = choice.american to it } else null
-            SherpaSpeaker(choice, dir, threads, p).also { if (!isActive) it.tts.release() } // another voice was picked meanwhile
+            SherpaSpeaker(choice, dir, threads, p, lively).also { if (!isActive) it.tts.release() } // another voice was picked meanwhile
         }
 
         /** Frees a voice, once it has finished the sentence it is making. */

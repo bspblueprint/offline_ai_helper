@@ -175,9 +175,8 @@ jobs:
       - name: Another app in front, without and with keeping the models loaded
         if: success() || failure()
         run: |
-          p=com.bspblueprint.aihelper; d=/sdcard/Android/data/$p/files/models
-          adb shell mkdir -p $d
-          for m in LFM2.5-350M-Q4_K_M.gguf Qwen3.5-2B-Q4_K_M.gguf; do adb shell "run-as $p cat files/models/$m > $d/$m"; done; adb shell ls -l $d
+          p=com.bspblueprint.aihelper
+          adb shell am instrument -w -e class $p.ModelsInPlaceTest $p.test/androidx.test.runner.AndroidJUnitRunner
           for keep in false true; do
             adb shell am force-stop $p
             printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n<boolean name="keepReady" value="%s" />\n<int name="threads" value="4" />\n</map>\n' $keep > aihelper.xml
