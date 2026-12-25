@@ -123,7 +123,7 @@ Step 2 is needed because LFM2.5 350M can't sort requests by itself. Eight differ
 | **SraVaani 1.5, blank penalty 2** | 27.2 / 11.5% | 28.6 / 10.7% | 28.5 / 7.5% | 0.08 s | 502 MB |
 | SraVaani 1.5 as it comes | 32.9 / 16.3% | 27.4 / 11.5% | 29.2 / 10.2% | 0.08 s | 502 MB |
 | IndicConformer (Tamil letters only, also for English words) | 29.3 / 11.8% | 25.7 / 9.5% | 33.8 / 13.5% | 0.11 s | 138 MB |
-| Whisper small | 72 to 83% of the words | | | 0.4 s | 375 MB |
+| Whisper small | 72 to 83% of the words wrong | | | 0.4 s | |
 
 Many of the "wrong" words are only written differently: Tamil joins words, and an English word can stand in either letters. What it really gets wrong most are years and long numbers. It told the language right in all 420 Tamil and in 269 of 270 English recordings. English still goes to Parakeet, which gets more of it right (15 to 18% of the words wrong, against 22 to 23%) and is four times as fast; that is why both are used.
 
