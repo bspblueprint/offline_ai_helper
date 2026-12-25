@@ -958,7 +958,9 @@ class Hub(private val app: Application) {
                     else -> "(stopped)"
                 }
             }
-            if (r.done && r.newTokens > 0) reply.stats = "first word %.1f s · %.1f words/s".format((firstAt - asked) / 1000f, r.tokensPerSecond * 0.75)
+            // one or two words come at once from Gemma: that says nothing about its speed
+            if (r.done && r.newTokens in 1..7 && by == Models.GEMMA_LITE) reply.stats = "first word %.1f s".format((firstAt - asked) / 1000f)
+            else if (r.done && r.newTokens > 0) reply.stats = "first word %.1f s · %.1f words/s".format((firstAt - asked) / 1000f, r.tokensPerSecond * 0.75)
             return reply.text to (r.code == ChatResult.DONE)
         } finally {
             busy = false
