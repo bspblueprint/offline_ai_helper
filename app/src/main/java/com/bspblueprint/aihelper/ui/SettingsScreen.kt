@@ -64,6 +64,7 @@ import com.bspblueprint.aihelper.BuildConfig
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.R
+import com.bspblueprint.aihelper.SelfTest
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
@@ -109,7 +110,7 @@ private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
         ModelState.Ready -> "LFM2.5 and ${hub.big.short}, ready"
         is ModelState.Problem -> "Needs attention"
     }
-    SettingsPart.Voice -> hub.speakingAs ?: hub.speakerChoice.name
+    SettingsPart.Voice -> hub.tongues?.let { t -> if (t.isEmpty()) "Needs attention" else "Phone's own voice, " + t.joinToString(" and ") { it.title } } ?: "Starting…"
     SettingsPart.Speech -> when (val v = hub.voice) {
         VoiceState.Ready -> "Ready, works offline"
         VoiceState.Off -> "Not downloaded"
@@ -265,6 +266,14 @@ private fun ModelsPage(hub: Hub) {
         else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
         Note(if (auto) "Thunai tries the thread counts that fit this phone and keeps the fastest. It does so once by itself, while the app is open and idle. A token is about three quarters of a word." else "Pick Auto below to have the fastest setting measured.")
     }
+    Heading("Self-test")
+    Card {
+        Text("Check the answers on this phone", fontWeight = FontWeight.Medium)
+        Note("Thunai asks itself ${SelfTest.QUESTIONS.size} fixed questions and writes a report. Your chats and notes are left out. Nothing is sent unless you share it.")
+        Button(onClick = { hub.selfTest.open = true; hub.startSelfTest() }, enabled = hub.canSelfTest) { Text("Run self-test") }
+        if (hub.model == ModelState.Missing) Note("It needs the models first.")
+        if (hub.selfTest.hasReport) TextButton(onClick = { hub.selfTest.open = true }) { Text("Open the last report") }
+    }
     if (hub.model is ModelState.Ready || hub.model is ModelState.Problem) TextButton(onClick = { hub.deleteModels() }, enabled = !hub.busy) { Text("Delete all models") }
     if (hub.oldModelBytes > 0) {
         Heading("Old models")
@@ -356,7 +365,7 @@ private fun LookPage(hub: Hub) = Card { ChoiceList(looks, hub.theme) { hub.choos
 private fun AboutPage(hub: Hub) {
     Card {
         Text("Thunai ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Medium)
-        Note("The AI, your chats, notes and voice stay on this phone. The models always run on this phone; no cloud AI is used. The app uses the internet to download the models and voices, to check for updates, and to look up small things if that is on.")
+        Note("The AI, your chats, notes and voice stay on this phone. The models always run on this phone; no cloud AI is used. The app uses the internet to download the models, to check for updates, and to look up small things if that is on.")
     }
     Heading("Made with")
     Card { MADE_WITH.forEach { (what, licence) -> Column { Text(what, style = MaterialTheme.typography.bodyMedium); Note(licence) } } }
@@ -370,7 +379,7 @@ private fun AboutPage(hub: Hub) {
 
 private val MADE_WITH = listOf(
     "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
-    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT", "Piper voices" to "MIT, from public domain recordings. Kathleen: CC0. Danny: CC-BY-SA 4.0, from Mimic 3.", "Kokoro" to "Apache-2.0",
+    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )
 

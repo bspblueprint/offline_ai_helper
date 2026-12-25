@@ -104,10 +104,11 @@ private enum class Page { Chat, Chats, Notes, Settings }
 fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit) {
     // a screen that goes off would end a measurement of this phone's speed, and it would begin again each time
     val view = androidx.compose.ui.platform.LocalView.current
-    val measures = hub.trying || hub.measuring != null
+    val measures = hub.trying || hub.measuring != null || hub.testing
     LaunchedEffect(measures) { view.keepScreenOn = measures }
     AppTheme(hub.theme) {
         var page by rememberSaveable { mutableStateOf(Page.Chat) }
+        if (hub.selfTest.open) { SelfTestScreen(hub); return@AppTheme }
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         // which page of Settings is open; null is the list of them
@@ -227,6 +228,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 }
             }
         }
+        if (hub.askForTamil) TamilVoiceOffer(hub)
         VoiceLine(hub)
         InputBar(hub, onMic, onCall, openSettings)
     }
@@ -289,7 +291,8 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
                 SmallAction("Share") { share(context, m.text) }
                 if (onSpeak != null) SmallAction("Listen", onSpeak)
             }
-            if (m.stats.isNotEmpty()) Text(m.stats, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val stats = listOf(m.stats, m.voice).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (stats.isNotEmpty()) Text(stats, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -355,6 +358,15 @@ private fun TypingDots() {
 private fun copy(context: Context, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("text", text))
     Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+}
+
+/** An answer was in Tamil, and the phone has no voice for it. */
+@Composable
+private fun TamilVoiceOffer(hub: Hub) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("The Tamil voice isn't on this phone.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { hub.getVoices() }) { Text("Get it") }
+    }
 }
 
 @Composable

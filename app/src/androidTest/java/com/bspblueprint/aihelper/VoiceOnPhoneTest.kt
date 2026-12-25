@@ -9,23 +9,23 @@ import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.voice.Hearing
 import com.bspblueprint.aihelper.voice.Listener
-import com.bspblueprint.aihelper.voice.PhoneSpeaker
-import com.bspblueprint.aihelper.voice.SherpaSpeaker
+import com.bspblueprint.aihelper.voice.PhoneVoice
+import com.bspblueprint.aihelper.voice.SpokenText
+import com.bspblueprint.aihelper.voice.Tongue
 import com.bspblueprint.aihelper.voice.Sound
-import com.bspblueprint.aihelper.voice.VoiceChoice
-import com.bspblueprint.aihelper.voice.Voices
 import com.bspblueprint.aihelper.voice.sentences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** The voices on the test phone, with the real model writing at the same time. The numbers in the log are this phone's, not a real one's. */
+/** The voice of the test phone, with the real model writing at the same time. The numbers in the log are this phone's, not a real one's. */
 @RunWith(AndroidJUnit4::class)
 class VoiceOnPhoneTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
@@ -35,26 +35,71 @@ class VoiceOnPhoneTest {
 
     private fun log(s: String) { Log.i("AiHelperTest", s) }
 
-    private fun files(v: VoiceChoice) = File(dir, v.pack!!.key)
-
-    @Test fun piperSpeaksAndTheAppHearsIt() = runBlocking {
-        val speaker = SherpaSpeaker.make(app, Voices.CORI, files(Voices.CORI))
-        speaker.synth("Hello.")
-        val began = SystemClock.elapsedRealtime()
-        val (samples, rate) = speaker.synth("Check the kernel log for the sensor. The devices are listed in the config.")
-        log("piper made ${samples.size * 1000L / rate} ms of speech in ${SystemClock.elapsedRealtime() - began} ms")
-        SherpaSpeaker.release(speaker)
-        // speech to text takes 16 kHz
-        val n = (samples.size.toLong() * 16000 / rate).toInt()
-        val at16 = FloatArray(n + 16000) { i -> if (i >= n) 0f else { val x = i.toDouble() * rate / 16000; val j = x.toInt(); val t = (x - j).toFloat(); samples[j] * (1 - t) + samples[minOf(j + 1, samples.size - 1)] * t } }
-        val listener = Listener(File(dir, "parakeet"), 2, app.assets)
-        val heard = listener.transcribe(at16).lowercase()
-        listener.release()
-        log("heard: $heard")
-        assertTrue("heard: $heard", "kernel" in heard && "sensor" in heard)
-        assertTrue("the old voice left this word out; heard: $heard", "device" in heard)
+    /** The phone's own voice, as a recording for speech to text. */
+    private fun tape(phone: PhoneVoice, text: String): FloatArray = runBlocking {
+        val f = File(app.cacheDir, "tape.wav"); f.delete()
+        assertEquals(null, phone.toFile(text, f))
+        val b = java.nio.ByteBuffer.wrap(f.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val rate = b.getInt(24); val channels = b.getShort(22).toInt()
+        assertEquals("16 bit", 16, b.getShort(34).toInt())
+        var at = 12
+        while (b.getInt(at) != 0x61746164) at += 8 + b.getInt(at + 4) // "data"
+        at += 8
+        to16k(FloatArray((b.capacity() - at) / 2 / channels) { b.getShort(at + it * 2 * channels) / 32768f }, rate)
     }
 
+    private fun phone(): PhoneVoice { lateinit var p: PhoneVoice; inst.runOnMainSync { p = PhoneVoice(app) }; assertTrue("the test phone has an English voice", runBlocking { p.look() }); return p }
+
+    /** Units and technical words, as the voice says them and the app hears them. */
+    @Test fun theVoiceSaysEveryWord() {
+        val p = phone(); assertTrue(p.has(Tongue.English))
+        val listener = Listener(File(dir, "parakeet"), 2, app.assets)
+        for ((written, must) in listOf(
+            "Check the kernel log for the sensor." to listOf("kernel", "sensor"), "The delay is 50 milliseconds." to listOf("millisecond"), "The delay is 50\u00a0ms." to listOf("millisecond"),
+            "The clock runs at 100 MHz." to listOf("megahertz"), "It draws 5 mA." to listOf("milli"),
+        )) {
+            val said = SpokenText.sentences(written).joinToString(" ")
+            val t = tape(p, said)
+            val heard = listener.transcribe(t.copyOf(t.size + 16000)).lowercase()
+            log("voice: '$written' is said as '$said', heard: $heard")
+            must.forEach { assertTrue("$it in: $heard", it in heard || it == "megahertz" && "mhz" in heard || it.startsWith("milli") && (" ms" in heard || " ma" in heard)) }
+        }
+        listener.release()
+    }
+
+    /** With a Tamil voice it reads Tamil; without one it says so, reads the English part, and offers the voice. */
+    @Test fun tamilIsReadOrOffered() {
+        val store = Store(app); store.currentChat = null; store.speak = false
+        lateinit var hub: Hub
+        inst.runOnMainSync { hub = Hub(app) }
+        waitFor("voice", 60) { hub.tongues != null }
+        log("voice: languages on the test phone: ${hub.tongues}")
+        assertTrue(Tongue.English in hub.tongues!!)
+        inst.runOnMainSync { hub.speak("The board failed. மொத்தம் 200 பலகைகளில் 12 தோல்வியடைந்தன. Check the log.") }
+        waitFor("speaks", 30) { hub.speaking }
+        waitFor("finishes", 60) { !hub.speaking }
+        Thread.sleep(300)
+        assertEquals("it offers the Tamil voice when that is missing", hub.tamilMissing, hub.askForTamil)
+        assertNull(hub.speakerNote)
+        assertNotNull(hub.spokeAfter); log("voice: the first word after ${hub.spokeAfter} s, with nothing else to do")
+        // Android's own screen for voices
+        inst.startActivitySync(android.content.Intent(app, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        fun front() = inst.uiAutomation.executeShellCommand("dumpsys activity activities").let { fd -> android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().readText() }.lines().firstOrNull { "mResumedActivity" in it || "topResumedActivity" in it }.orEmpty()
+        inst.runOnMainSync { hub.getVoices() }
+        waitFor("the voice screen", 20) { front().let { it.isNotEmpty() && app.packageName !in it } }
+        log("voice: Android's screen: ${front().trim()}"); assertNull(hub.speakerNote)
+        inst.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+    }
+
+    @Test fun theOldVoicesFreeTheirSpace() {
+        val at = Fetcher(app).dir
+        val old = PhoneVoice.OLD_PACKS.flatMap { listOf(File(at, "$it/voice.onnx"), File(at, "$it.tar.bz2")) }
+        old.forEach { it.parentFile!!.mkdirs(); it.writeBytes(ByteArray(1000)) }
+        val stays = File(at, "parakeet-note").apply { writeText("x") }
+        inst.runOnMainSync { Hub(app) }
+        waitFor("old voices", 20) { old.none { it.exists() } && PhoneVoice.OLD_PACKS.none { File(at, it).exists() } }
+        assertTrue(stays.delete())
+    }
 
     private fun waitFor(what: String, seconds: Int, done: () -> Boolean) {
         val began = SystemClock.elapsedRealtime()
@@ -65,24 +110,22 @@ class VoiceOnPhoneTest {
         log("$what after ${SystemClock.elapsedRealtime() - began} ms")
     }
 
-    private fun put(v: VoiceChoice) = v.pack!!.files.keys.forEach { File(files(v), it).copyTo(File(Fetcher(app).dir, "${v.pack!!.key}/$it"), overwrite = true) }
-
     /** Through the same code as the screens: an answer is said while it is written, and the open chat is read before the next question. */
     @Test fun answersAreSaidWhileTheyAreWritten() {
         val store = Store(app)
-        store.speak = true; store.voiceId = Voices.CORI.id; store.currentChat = null
+        store.speak = true; store.currentChat = null
         TheModel.inPlace(app)
-        put(Voices.CORI)
         lateinit var hub: Hub
         inst.runOnMainSync { hub = Hub(app) }
-        waitFor("model and voice", 200) { hub.model == ModelState.Ready && hub.speakingAs == Voices.CORI.name }
+        waitFor("model and voice", 200) { hub.model == ModelState.Ready && hub.speakingAs != null }
         inst.runOnMainSync { hub.send(question) }
         waitFor("question", 10) { hub.busy }
         waitFor("first sound", 200) { hub.speaking || !hub.busy }
         assertTrue("it should speak before the answer is finished: ${hub.messages.last().text}", hub.busy)
         waitFor("answer", 300) { !hub.busy }
         waitFor("speech", 200) { !hub.speaking }
-        assertNotNull(hub.speakerLoad())
+        log("voice: ${hub.messages.last().stats}, ${hub.messages.last().voice}")
+        assertTrue(hub.messages.last().voice, hub.messages.last().voice.startsWith("voice after "))
 
         // stopping is quick, and the next answer is heard again
         inst.runOnMainSync { hub.speak(hub.messages.last().text) }
@@ -99,31 +142,7 @@ class VoiceOnPhoneTest {
         log("reopened chat: $r")
         assertTrue("the chat should be read already: $r", r.reused > r.promptTokens * 3 / 4)
 
-        // another voice that isn't on the phone: Android's own voice takes over, or the app says that there is none
-        inst.runOnMainSync { hub.deleteVoice(Voices.CORI) }
-        waitFor("backup", 60) { hub.speakerNote != null }
-        log("backup: speaking as ${hub.speakingAs}, note: ${hub.speakerNote}")
-        assertTrue("${hub.speakerNote}", hub.speakerNote!!.contains(Voices.CORI.name))
-        if (hub.speakingAs != null) {
-            assertEquals(Voices.PHONE.name, hub.speakingAs)
-            inst.runOnMainSync { hub.speak("The backup voice is speaking.") }
-            waitFor("backup speaks", 60) { hub.speaking }
-            waitFor("backup finishes", 60) { !hub.speaking }
-        }
         inst.runOnMainSync { store.speak = false; hub.newChat() }
-    }
-
-    /** What the phone's own voice can do here; a test phone may have none that works offline. */
-    @Test fun thePhonesOwnVoiceSaysWhetherItCanSpeak() = runBlocking {
-        lateinit var phone: PhoneSpeaker
-        inst.runOnMainSync { phone = PhoneSpeaker(app) }
-        val can = phone.ready()
-        log("the phone's own voice can speak: $can")
-        if (can) {
-            var heard = false
-            phone.sayStream(phone.sentences("Check the kernel log. Then check the clock.")) { heard = true }
-            assertTrue(heard)
-        }
     }
 
     /** A recording that arrives as fast as a microphone gives it. After its end comes a faint hiss. */
@@ -147,11 +166,10 @@ class VoiceOnPhoneTest {
 
     /** Before: Whisper began after 1.2 seconds of quiet. Now the words come during the speech. The times are this test phone's. */
     @Test fun wordsShowWhileSomeoneSpeaks() = runBlocking {
-        val speaker = SherpaSpeaker.make(app, Voices.CORI, files(Voices.CORI), lively = false)
+        val speaker = phone()
         val asked = listOf("Open YouTube." to listOf("open", "youtube"), "Which command shows why a driver did not probe?" to listOf("command", "driver", "probe"),
             "The kernel panics because it cannot mount the root file system. What should I check first, the boot arguments or the device tree?" to listOf("mount", "check", "device"))
-        val tapes = asked.map { (q, _) -> speaker.synth(q).let { (s, r) -> to16k(s, r) } }
-        SherpaSpeaker.release(speaker)
+        val tapes = asked.map { (q, _) -> tape(speaker, q) }
         val old = Listener(File(dir, "whisper"), 2, app.assets)
         val oldMs = tapes.map { t -> val b = SystemClock.elapsedRealtime(); val s = old.transcribe(t); (1200 + SystemClock.elapsedRealtime() - b).also { log("whisper: $it ms after the last word: $s") } }
         old.release()
@@ -181,41 +199,5 @@ class VoiceOnPhoneTest {
         log("stopped early: $part")
         assertTrue(part, part.isNotEmpty() && "arguments" !in part.lowercase())
         l.release()
-    }
-
-    /** The two lighter voices say every word, with less work than the main one. */
-    @Test fun theLighterVoicesAreClearAndNeedLessWork() = runBlocking {
-        val said = "Check the kernel log first, then measure the clock and the voltage of the sensor. Finally restart the board."
-        val listener = Listener(File(dir, "parakeet"), 2, app.assets)
-        val loads = (listOf(Voices.CORI) + Voices.fast).map { v ->
-            val s = SherpaSpeaker.make(app, v, files(v))
-            s.synth("Hello.")
-            val runs = (1..5).map {
-                val began = SystemClock.elapsedRealtime()
-                val (samples, rate) = s.synth(said)
-                ((SystemClock.elapsedRealtime() - began).toDouble() / (samples.size * 1000L / rate)) to to16k(samples, rate)
-            }
-            SherpaSpeaker.release(s)
-            val load = runs.map { it.first }.sorted()[2]
-            val heard = listener.transcribe(runs[0].second)
-            log("${v.name}: %.3f s of work for 1 s of speech; heard: $heard".format(load))
-            if (v != Voices.CORI) assertTrue("${v.name}: $heard", listOf("check", "log", "clock", "board").count { it in heard.lowercase() } >= 3)
-            load
-        }
-        listener.release()
-        assertTrue("work: $loads", loads.drop(1).all { it < loads[0] })
-    }
-
-    @Test fun samplesPlay() {
-        lateinit var hub: Hub
-        inst.runOnMainSync { hub = Hub(app) }
-        Voices.all.filter { it.pack != null }.forEach { v ->
-            inst.runOnMainSync { hub.sample(v) }
-            assertEquals(v.id, hub.sampling)
-        }
-        inst.runOnMainSync { hub.sample(Voices.fast[0]) }
-        waitFor("the sample ends by itself", 15) { hub.sampling == null }
-        inst.runOnMainSync { hub.sample(Voices.CORI); hub.sample(Voices.CORI) }
-        assertEquals("a second tap stops it", null, hub.sampling)
     }
 }

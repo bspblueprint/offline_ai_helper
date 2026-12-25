@@ -13,7 +13,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.voice.VoiceFiles
-import com.bspblueprint.aihelper.voice.Voices
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,7 +64,7 @@ class OnPhoneTest {
         val app = ctx.applicationContext as Application
         val store = Store(app)
         val voiceDir = Fetcher(app).dir
-        val packs = listOf(VoiceFiles.parakeet, Voices.CORI.pack!!)
+        val packs = listOf(VoiceFiles.parakeet)
         packs.forEach { p ->
             File(voiceDir, p.key).deleteRecursively()
             File(dir, "packs/${p.archiveName}").copyTo(File(voiceDir, p.archiveName), overwrite = true)
@@ -84,11 +83,10 @@ class OnPhoneTest {
         while (SystemClock.elapsedRealtime() - began < 600_000) {
             val v = hub.voice
             if (v != seen.lastOrNull()) { seen += v; Log.i("AiHelperTest", "voice after ${SystemClock.elapsedRealtime() - began} ms: $v") }
-            if ((v == VoiceState.Ready && hub.speakingAs == Voices.CORI.name) || v is VoiceState.Problem) break
+            if (v == VoiceState.Ready || v is VoiceState.Problem) break
             Thread.sleep(50)
         }
         assertEquals(VoiceState.Ready, seen.last())
-        assertEquals("the picked voice: ${hub.speakerNote}", Voices.CORI.name, hub.speakingAs)
         assertTrue("it should not ask to download again: $seen", VoiceState.Off !in seen)
         val percents = seen.filterIsInstance<VoiceState.Unpacking>().map { it.percent }
         assertTrue("progress should move: $percents", percents.size > 10 && percents == percents.sorted())
@@ -96,7 +94,7 @@ class OnPhoneTest {
             assertTrue(p.ready(File(voiceDir, p.key)))
             assertFalse("the download should be removed once unpacked", File(voiceDir, p.archiveName).exists())
         }
-        inst.runOnMainSync { hub.deleteListener(); hub.deleteVoice(Voices.CORI) }
+        inst.runOnMainSync { hub.deleteListener() }
     }
 
     /** Someone who had Whisper from an older version: it keeps working, and the faster one replaces it as soon as it is there. */
@@ -182,7 +180,7 @@ class OnPhoneTest {
             assertTrue(hub.messages.last().text, "Paris" in hub.messages.last().text)
             assertEquals("", hub.messages.last().web)
             // a number that has to be looked up is not made up, and doesn't touch the model
-            listOf("What is the temperature now?", "gold price today", "TCS share price").forEach { q ->
+            listOf("What is the temperature now?", "gold price today", "1 gram of gold", "TCS share price").forEach { q ->
                 val n = hub.messages.size
                 inst.runOnMainSync { hub.send(q) }
                 while (hub.messages.size < n + 2 && SystemClock.elapsedRealtime() - began < 260_000) Thread.sleep(20)
@@ -248,7 +246,7 @@ class OnPhoneTest {
 
     /** Prices from the real source. It may turn a server away that asks for the test phone; then the app must have nothing, not something made up. */
     @Test fun marketPrices() = kotlinx.coroutines.runBlocking {
-        for (q in listOf("NIFTY and SENSEX today", "gold rate", "TCS share price", "bitcoin price")) {
+        for (q in listOf("NIFTY and SENSEX today", "gold rate", "1 gram of gold", "8 grams of gold", "TCS share price", "bitcoin price")) {
             val f = com.bspblueprint.aihelper.web.Web.find(WebQuestion.of(q)!!)
             Log.i("AiHelperTest", "market: $q -> ${f?.text}")
             if (f != null) assertTrue(f.text, "Taken at" in f.text && Regex("\\d").containsMatchIn(f.text))

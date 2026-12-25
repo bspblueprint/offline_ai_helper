@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the one folder that can be shared from: the report of the self-test -->
+<paths>
+    <files-path name="self-test" path="self-test/" />
+</paths>

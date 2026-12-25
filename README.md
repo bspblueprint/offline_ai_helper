@@ -26,7 +26,7 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 - **Knows what the phone knows:** a question that can need it carries the phone's date and time, so the model doesn't make them up. Questions about the battery, storage, memory, internet connection, phone model, language or next alarm carry those too. All of it stays on the phone.
 - **Opens apps:** say or type "open YouTube". This doesn't use the model. If the name could mean several apps, or was only half understood, Thunai asks. The list of your apps stays on the phone.
 - **Looks up small things** when the phone is online, so that a small model can answer them too: "who is…", news, the weather in a town, and money rates. See "What is sent". It can be switched off in Settings, and without internet nothing changes.
-- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Kathleen and Danny (US) are lighter, for slower phones: about a quarter less work, with a plainer sound. Every voice has a short sample in the app, to hear before downloading. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; the words show while you speak, and it stops when you pause. Parakeet 110M (108 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
+- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words, by the phone's own voice, in English and Tamil. See "The voice".
 - **Live voice chat:** tap the robot next to the microphone and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. A small robot shows whether it listens, thinks or speaks. Tap it to cut in.
 - **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
@@ -45,15 +45,23 @@ With "Look up small things online" on, and only for a question that `web/WebQues
 | Market prices | Yahoo Finance | the index, metal or company name. This is the feed behind its website, without an official promise that it stays, and for personal use. |
 | Money rates | Frankfurter | the two currencies, not the amount |
 
-The services also see the phone's internet address, as every website does. Never sent: earlier messages, notes, voice, anything longer than 160 characters or with line breaks, code, links, e-mail addresses or long numbers, and questions with "my", "this" or board work in them, unless they start with "search for". Each answer shows what was sent.
+The services also see the phone's internet address, as every website does. Never sent: earlier messages, notes, voice, anything longer than 160 characters or with line breaks, code, links, e-mail addresses or long numbers, and questions with "my", "this" or board work in them, unless they start with "search for". Questions about a text you pasted or about an earlier message are not looked up either. Each answer shows what was sent, and names a source only if the answer came from it.
 
-Models, voices and updates come from Hugging Face and GitHub.
+Models and updates come from Hugging Face and GitHub.
 
-## Voices
+## The voice
 
-The six Piper voices were made from public domain recordings, as the MODEL_CARD in each download says. Kathleen (CC0 recordings) and Danny (CC-BY-SA 4.0) were trained on from the Ryan voice, whose recordings are for non-commercial use: take these two out before selling the app. Many other Piper voices don't allow every use, so check that card before adding one. To add a voice, add a line to `voice/Voices.kt`; to change the voice new installs start with, change `DEFAULT` there. A new voice also needs a sample, `app/src/main/assets/samples/<id>.ogg`.
+Answers are read by the phone's own text-to-speech, in English and Tamil, with voices that work offline (`voice/PhoneVoice.kt`). Each sentence is read in its language. A sentence with any Tamil in it goes to the Tamil voice, which also reads English words. If the Tamil voice isn't on the phone, Thunai says so and opens Android's screen for downloading it. The voices of earlier versions (Piper and Kokoro) are deleted from the phone at the first start.
 
-Piper's voices are made from sounds, not letters. `app/src/main/assets/words.bin` says how 189,000 words sound; `tools/make-words.py` makes it from the word list of Kokoro (Apache-2.0) and `tools/extra-words.txt`, which holds technical words. Kathleen and Danny learned American sounds, so they have a list of their own, `words-us.bin`, made by the same script. If Thunai says a word wrongly, add it there and run the script. Words that aren't in the list are built from their parts, spelled, or read by simple rules, and never left out.
+`voice/SpokenText.kt` prepares the text: units become words ("50 ms", "100 MHz"), code is not read out, and no other word is left out. Under an answer that was read aloud stands how long it took until the first word was heard.
+
+## Sums
+
+Percentages, totals, differences and averages are worked out in code (`maths/Sums.kt`), never by a model. When the numbers are in a text, the model only copies them into a calculation. It counts only if all its numbers are in the text, and the answer shows it: "6%. That is 12 ÷ 200 × 100."
+
+## Self-test
+
+Settings › Models › Run self-test asks 22 fixed questions through the same code as the chat and writes a report: question, expected answer, answer, online source, seconds to the first word, words per second, the text for the voice, and errors. The voice makes the sound of each sentence without playing it. No app is opened, and chats and notes are left out. The report is a text file on the phone, which goes out only when you share it. The questions are in `SelfTest.kt`.
 
 ## Which model answers
 

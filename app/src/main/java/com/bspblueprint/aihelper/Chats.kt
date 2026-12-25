@@ -17,6 +17,8 @@ class Msg(val role: String, text: String, var sent: String? = null, sources: Lis
     var stats by mutableStateOf(stats)
     /** Where the answer was looked up online, and the words that were sent for that. */
     var web by mutableStateOf(web)
+    /** How long it took until the first word was said aloud. Only shown, not kept. */
+    var voice by mutableStateOf("")
 
     fun toJson() = JSONObject().put("role", role).put("text", text).put("sent", sent).put("sources", JSONArray(sources)).put("stats", stats).put("model", model).put("web", web)
 

@@ -1,7 +1,6 @@
 package com.bspblueprint.aihelper
 
 import android.content.Context
-import com.bspblueprint.aihelper.voice.Voices
 
 /** The app's settings, kept on the phone. */
 class Store(context: Context) {
@@ -48,14 +47,6 @@ class Store(context: Context) {
     var speak: Boolean
         get() = p.getBoolean("speak", false)
         set(v) = p.edit().putBoolean("speak", v).apply()
-    /** The voice that reads answers aloud, by its id in Voices. */
-    var voiceId: String
-        get() = p.getString("voiceId", Voices.DEFAULT.id) ?: Voices.DEFAULT.id
-        set(v) = p.edit().putString("voiceId", v).apply()
-    /** True once the main voice was fetched for someone who had voice on before there was a Piper voice. */
-    var mainVoiceFetched: Boolean
-        get() = p.getBoolean("mainVoiceFetched", false)
-        set(v) = p.edit().putBoolean("mainVoiceFetched", v).apply()
     /** "system", "light" or "dark". */
     var theme: String
         get() = p.getString("theme", "system") ?: "system"

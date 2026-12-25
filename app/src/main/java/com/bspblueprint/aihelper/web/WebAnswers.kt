@@ -39,9 +39,33 @@ object WebAnswers {
     fun readWikipedia(json: String, max: Int, words: String = ""): List<Pair<String, String>> {
         val pages = JSONObject(json).optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
         return (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index", 99) }
+            // a page that only shares a word with the question is no answer
+            .filter { fits(words, it.getString("title") + " " + it.optString("extract")) }
             .map { it.getString("title") to fitting(it.optString("extract").replace(Regex("\\s+"), " ").trim(), words, max) }
             .filter { (_, t) -> t.length > 40 && "may refer to" !in t.take(200) }
     }
+
+    private val asking = "what when where which whose who whom name names many much does did tell about have from with that this there their your current currently latest recent today yesterday still mean search find online year date time".split(' ').toSet()
+    private fun roots(words: String) = words.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { (it.length > 3 || it.any(Char::isDigit)) && it !in asking }.map { it.take(6).removeSuffix("ed").removeSuffix("e") }.distinct()
+
+    /** Whether a page can answer a question with these [words]: it must hold every name in them, and most of the other words. */
+    fun fits(words: String, page: String): Boolean {
+        val p = page.lowercase()
+        val names = Regex("(?<=\\s)\\p{Lu}[\\p{L}\\p{N}]+").findAll(words).map { it.value.lowercase() }.filter { it !in asking }
+        if (!names.all { n -> n.take(6) in p }) return false
+        val r = roots(words)
+        return r.isEmpty() || r.count { it in p } * 3 >= r.size * 2
+    }
+
+    private val unknown = Regex("\\b(?:(?:does|do|did|is|was|are)(?:n't|n’t| not) (?:\\w+ )?(?:say|mention|state|specif\\w+|give|given|name|named|provide\\w*|contain|include|tell|know|available|clear|sure)|(?:don't|don’t|do not) know|not sure|no (?:information|mention)|(?:couldn't|couldn’t|could not|cannot|can't|can’t) (?:find|tell|say))\\b", RegexOption.IGNORE_CASE)
+
+    /** Whether the [answer] to [question] really took something from the [page] that was looked up: a word or number that wasn't in the question. */
+    fun used(answer: String, page: String, question: String): Boolean {
+        if (unknown.containsMatchIn(answer)) return false
+        val p = page.lowercase(); val q = question.lowercase()
+        return Regex("[\\p{L}]{5,}|\\d[\\d.,]*\\d").findAll(answer.lowercase()).map { it.value }.any { it !in q && it !in common && Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])").containsMatchIn(p) }
+    }
+    private val common = "which their there these those where about after before other called known first while would could should being because between through under using".split(' ').toSet()
 
     /** The newest headlines with their day and paper. */
     fun readNews(xml: String, count: Int): List<String> = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml).take(count).mapNotNull { m ->
