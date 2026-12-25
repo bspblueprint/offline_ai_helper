@@ -25,7 +25,7 @@ class TpuReportTest {
     @Test fun itSaysWhatWasMeasuredAndKeepsIt() {
         val a = side("TPU", 41, 2.0, false); val b = side("Today", 21, 2.0, true)
         assertEquals(a, Side.of(a.json().toString()))
-        assertTrue(TpuReport.verdict(a, b), "2.0 times as fast" in TpuReport.verdict(a, b) && "0 of the checked answers right" in TpuReport.verdict(a, b) && "had 1 right" in TpuReport.verdict(a, b))
+        assertTrue(TpuReport.verdict(a, b), "2.0 times as fast" in TpuReport.verdict(a, b) && "0 of the checked answers right" in TpuReport.verdict(a, b) && "Gemma 4 got 1." in TpuReport.verdict(a, b))
         assertTrue("slower" in TpuReport.verdict(b, a))
         assertTrue("no answer" in TpuReport.verdict(Side("TPU", problem = "x"), b))
         val s = Started(false, problem = "The TPU didn't start", details = "tachyon: no such library")

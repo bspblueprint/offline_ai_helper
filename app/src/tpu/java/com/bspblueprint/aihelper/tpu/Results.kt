@@ -80,7 +80,7 @@ object TpuReport {
         if (b.words <= 0) return "Only the TPU could be measured."
         val times = a.words / b.words
         val speed = if (times >= 1.1) "The TPU wrote ${d(times)} times as fast" else if (times <= 0.9) "The TPU was slower: ${d(times * 100, 0)}% of today's speed" else "Both wrote about equally fast"
-        return "$speed. It had ${a.right} of the checked answers right, today's Gemma 4 had ${b.right}. Please read the answers too: the TPU has a smaller model."
+        return "$speed. The TPU got ${a.right} of the checked answers right, and today's Gemma 4 got ${b.right}. Please read the answers too: the TPU has a smaller model."
     }
 
     fun text(started: Started?, a: Side?, b: Side?): String = buildString {
