@@ -1,4 +1,4 @@
-name: Gemma and ARM lab
+name: CPU tuning lab
 on:
   push:
     branches: [claude/tmp-asr-speed]
