@@ -154,10 +154,39 @@ class Hub(private val app: Application) {
     fun delete(m: ModelChoice) {
         if (busy || model == ModelState.Loading || m == big || m !in Models.big) return
         haveModels = haveModels - m.id; store.setMeasured(m.id, null)
-        scope.launch(Dispatchers.IO) { fileOf(m).delete() }
+        if (m == Models.QWEN) fasterQwen = false
+        scope.launch(Dispatchers.IO) { File(fetcher.dir, m.file).delete(); if (m == Models.QWEN) qwenBefore.delete() }
     }
 
-    private fun fileOf(m: ModelChoice) = File(fetcher.dir, m.file)
+    private fun fileOf(m: ModelChoice): File {
+        val f = File(fetcher.dir, m.file)
+        return if (m == Models.QWEN && !f.isFile) qwenBefore.takeIf { it.isFile } ?: f else f
+    }
+    private val qwenBefore get() = File(fetcher.dir, Models.QWEN_BEFORE)
+
+    /** True while the slower file of Qwen3.5 from an earlier version answers. */
+    var fasterQwen by mutableStateOf(false); private set
+    /** Downloads the faster one. The one that is there answers until then. */
+    fun downloadFasterQwen() {
+        val m = Models.QWEN
+        if (!fasterQwen || downloads[m.id] != null) return
+        downloadProblem = null
+        downloads[m.id] = Fetching(0, m.bytes, false, null, false)
+        split(m)
+    }
+
+    /** Lets the faster file answer, and frees the space of the one before it once that works. */
+    private suspend fun changeQwen() {
+        store.setMeasured(Models.QWEN.id, null); measuredNow++
+        fasterQwen = false
+        if (big == Models.QWEN) {
+            while (busy || callOn || model == ModelState.Loading) delay(200)
+            startModels()
+            while (model == ModelState.Loading) delay(200)
+            if (model != ModelState.Ready) return
+        }
+        withContext(Dispatchers.IO) { qwenBefore.delete() }
+    }
 
     /** The downloads that are running, by model. */
     val downloads = mutableStateMapOf<String, Fetching>()
@@ -209,9 +238,10 @@ class Hub(private val app: Application) {
 
     /** Takes a model that has come completely into use. */
     private suspend fun arrived(m: ModelChoice, file: File) {
-        val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeGguf(file) && file.renameTo(fileOf(m))).also { if (!it) SplitDownload.delete(file) } }
+        val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeGguf(file) && file.renameTo(File(fetcher.dir, m.file))).also { if (!it) SplitDownload.delete(file) } }
         downloads.remove(m.id)
-        if (ok) {
+        if (ok && m == Models.QWEN && fasterQwen) changeQwen()
+        else if (ok) {
             haveModels = haveModels + m.id
             // whoever downloads another big model wants to use it
             if (m in Models.big && m != big) pick(m) else if (haveAll() && model != ModelState.Loading) startModels()
@@ -413,7 +443,8 @@ class Hub(private val app: Application) {
         big = Models.QWEN; store.bigModel = null; pickProblem = null
         ReadyService.stop(app)
         aheadJob?.cancel(); modelJob?.cancel()
-        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); fileOf(it).delete() } }
+        fasterQwen = false
+        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); File(fetcher.dir, it.file).delete() }; qwenBefore.delete() }
     }
 
     // ---------- models of older versions ----------
@@ -1194,8 +1225,10 @@ class Hub(private val app: Application) {
         Models.all.forEach { m -> store.downloadId(m.id).takeIf { it >= 0 }?.let { downloads[m.id] = Fetching(0, m.bytes, false, null, false); watch(m, it) } }
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
         if (haveAll()) model = ModelState.Loading
+        // a faster file that came while the app was being closed leaves the one before it behind
+        if (qwenBefore.isFile) { if (File(fetcher.dir, Models.QWEN.file).isFile) scope.launch(Dispatchers.IO) { qwenBefore.delete() } else fasterQwen = true }
         // a download in parts goes on where it was when the app was closed
-        Models.all.filter { it.id !in haveModels && downloads[it.id] == null && SplitDownload.begun(splitFile(it)) }.forEach { m -> downloads[m.id] = Fetching(0, m.bytes, false, null, false); split(m) }
+        Models.all.filter { (it.id !in haveModels || it == Models.QWEN && fasterQwen) && downloads[it.id] == null && SplitDownload.begun(splitFile(it)) }.forEach { m -> downloads[m.id] = Fetching(0, m.bytes, false, null, false); split(m) }
         val last = chatId
         val open = scope.launch {
             val old = withContext(Dispatchers.IO) { chats.load(last) }

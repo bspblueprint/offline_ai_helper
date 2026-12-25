@@ -229,6 +229,7 @@ private fun ModelsPage(hub: Hub) {
                 RadioButton(selected = hub.big == m, onClick = null, enabled = here && free)
                 Column(Modifier.padding(start = 12.dp)) { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) }
             }
+            if (m == Models.QWEN && hub.fasterQwen) FasterQwen(hub)
             if (m != hub.big && !here) ModelDownload(hub, listOf(m), " and use")
             if (m != hub.big && here) TextButton(onClick = { hub.delete(m) }, enabled = free) { Text("Delete ${m.name} (${mb(m.bytes)})") }
         }
@@ -278,6 +279,22 @@ private fun ModelsPage(hub: Hub) {
         var threads by remember { mutableStateOf(hub.store.threads) }
         Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto" else "$it" }, threads) { threads = it; hub.setThreads(it) }
         Note("Auto uses what was fastest on this phone, or its ${hub.cores.count} fast cores until that is known. Try 2 if the phone gets hot.")
+    }
+}
+
+/** Offers the faster file of Qwen3.5 to those who have the one before it. */
+@Composable
+internal fun FasterQwen(hub: Hub, modifier: Modifier = Modifier) {
+    val m = Models.QWEN; val dl = hub.downloads[m.id]
+    Column(modifier) {
+        hub.downloadProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        if (dl == null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("There is a faster ${m.name}. It takes the place of yours.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { hub.downloadFasterQwen() }) { Text("Download ${mb(m.bytes)}") }
+        } else {
+            Note("Faster ${m.name}: ${dl.percent}%" + (if (dl.paused) ", waiting for the network" else if (dl.checking) ", checking the file" else "") + ". You can go on asking.")
+            LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 

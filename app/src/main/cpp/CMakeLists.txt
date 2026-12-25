@@ -50,6 +50,10 @@ if(THUNAI_GPU)
     FetchContent_MakeAvailable(vulkan_headers)
     set(Vulkan_INCLUDE_DIR "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)
     set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+    if(ANDROID)
+        # It needs Android 9's Vulkan library. On an older Android it can't be loaded, and the processor does the work.
+        set(Vulkan_LIBRARY "${CMAKE_SYSROOT}/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/28/libvulkan.so" CACHE FILEPATH "" FORCE)
+    endif()
 endif()
 
 FetchContent_MakeAvailable(llama)
