@@ -30,14 +30,10 @@ class Store(context: Context) {
     var tried: String?
         get() = p.getString("tried.$TRIED", null)
         set(v) = p.edit().putString("tried.$TRIED", v).apply()
-    /** True once all that is worth trying with the models on this phone has been tried: 1 without Gemma, 2 with it. */
+    /** True once all that is worth trying with the models on this phone has been tried: 2. (1 was without Gemma.) */
     var triedAll: Int
         get() = p.getInt("triedAll.$TRIED", 0)
         set(v) = p.edit().putInt("triedAll.$TRIED", v).apply()
-    /** True once the model for a Pixel 9 has been offered in the chat, and turned down. */
-    var gemmaOffered: Boolean
-        get() = p.getBoolean("gemmaOffered", false)
-        set(v) = p.edit().putBoolean("gemmaOffered", v).apply()
     /** The way that is at work, and how often in a row the app ended while it was. Written at once, see [gpuAtWork]. */
     var wayAtWork: String?
         get() = p.getString("wayAtWork", null)

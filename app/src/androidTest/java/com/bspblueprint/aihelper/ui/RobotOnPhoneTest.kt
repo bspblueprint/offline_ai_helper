@@ -63,7 +63,7 @@ class RobotOnPhoneTest {
         val end = SystemClock.elapsedRealtime() + 180_000
         while (hub.model == ModelState.Loading && SystemClock.elapsedRealtime() < end) Thread.sleep(200)
         assumeTrue("the models are on the phone", hub.model == ModelState.Ready)
-        fun speed(): Double = Llm.chat(Models.QWEN.slot, listOf("system" to Prompt.SYSTEM, "user" to "Explain what a device tree is, in detail."), 16, 0f) { true }.tokensPerSecond
+        fun speed(): Double = Llm.chat(Models.GEMMA.slot, listOf("system" to Prompt.SYSTEM, "user" to "Explain what a device tree is, in detail."), 16, 0f) { true }.tokensPerSecond
         speed()
         onScreen { show, _ ->
             val without = mutableListOf<Double>(); val thinking = mutableListOf<Double>(); val speaking = mutableListOf<Double>()

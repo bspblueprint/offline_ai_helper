@@ -53,7 +53,7 @@ internal class Report(val tried: List<Tried>, val used: Way?, vulkan: GpuResult?
             if (t.way.build.isEmpty() && !Ways.right(t, tried)) "Not used: " + t.wrong.ifEmpty { "wrong answers." } else "", t.way == used)
     } + vulkan?.let { v ->
         val way = v.tries.firstOrNull { it.layers > 99 }
-        listOf(Row("Qwen3.5, graphics chip (Vulkan)", "–", "–", way?.speed?.let { "%.0f / %.1f".format(it.read, it.write) } ?: "–", way?.takeIf { it.problem.isEmpty() }?.let { "${(it.same * 100).toInt()}%" } ?: "–", way?.problem?.ifEmpty { null } ?: v.problem))
+        listOf(Row("Gemma 4 with llama.cpp, graphics chip (Vulkan)", "–", "–", way?.speed?.let { "%.0f / %.1f".format(it.read, it.write) } ?: "–", way?.takeIf { it.problem.isEmpty() }?.let { "${(it.same * 100).toInt()}%" } ?: "–", way?.problem?.ifEmpty { null } ?: v.problem))
     }.orEmpty()
 
     private val today = tried.firstOrNull { it.way.engine == Way.LLAMA && it.way.team.cores == 0L && !it.way.boost && it.way.build.isEmpty() }
@@ -91,7 +91,7 @@ internal fun ComparisonScreen(hub: Hub) {
     val context = LocalContext.current
     var begun by rememberSaveable { mutableStateOf(hub.store.comparison == 1) }
     var done by remember { mutableStateOf(hub.store.comparison == 2) }
-    val needed = listOf(Models.LFM, Models.QWEN, Models.GEMMA_LITE)
+    val needed = listOf(Models.LFM, Models.GEMMA_LITE)
     val here = needed.all { it.id in hub.haveModels }
     // goes on by itself, also after the app was left in the middle
     LaunchedEffect(begun, here) { while (begun && !done) { if (here && !hub.trying) hub.tryWays(full = true); delay(1000); done = hub.store.comparison == 2 } }
@@ -103,7 +103,7 @@ internal fun ComparisonScreen(hub: Hub) {
             else {
                 Text("Speed test", style = MaterialTheme.typography.headlineSmall)
                 if (!begun) {
-                    Text("Thunai tries every way to answer on this phone, one after the other, and shows one result to send. It takes about 25 minutes after the download.")
+                    Text("Thunai tries every way to answer on this phone, one after the other, and shows one result to send. It takes about 15 minutes after the download.")
                     Text("Before you begin: close your other Thunai, switch battery saver off, and leave the phone on a table with this screen open. The screen stays on by itself.")
                     Button(onClick = { begun = true; hub.store.comparison = 0; hub.download(needed) }) { Text("Begin" + needed.filter { it.id !in hub.haveModels }.sumOf { it.bytes }.let { if (it > 0) " (downloads ${mb(it)})" else "" }) }
                 } else if (!here) { Text("Downloading the models."); ModelDownload(hub, needed) }

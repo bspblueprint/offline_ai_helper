@@ -6,7 +6,7 @@ import java.util.Locale
 
 /**
  * One way to make an answer on this phone: which engine, on what, and how. [id] is written down, so it must not change its meaning.
- * [LLAMA] runs Qwen3.5 with llama.cpp on the processor, [LITE] runs Gemma 4 with Google's LiteRT-LM.
+ * [LLAMA] runs Gemma 4 with llama.cpp on the processor, [LITE] with Google's LiteRT-LM.
  */
 data class Way(
     val engine: String, val gpu: Boolean = false, val draft: Boolean = false, val team: Team = Team(4), val boost: Boolean = false,
@@ -16,17 +16,18 @@ data class Way(
     val id get() = listOf(engine, if (gpu) "gpu" else "cpu", if (draft) "draft" else "plain", team.count, team.cores, if (boost) "boost" else "usual", build).joinToString(":")
 
     val name: String get() = if (engine == PROBE) "The phone itself" else if (engine == LITE) "Gemma 4, " + (if (gpu) "graphics chip" else "processor") + (if (draft) " + guessing ahead" else "") + (when (build) { PHOTO_GPU -> ", photo on the graphics chip"; PHOTO_CPU -> ", photo on the processor"; else -> "" })
-        else "Qwen3.5, ${team.count} threads" + (if (team.cores != 0L) " on cores ${coreNames(team.cores)}" else "") + (if (boost) ", full clock asked" else "") + (when { "sve" in build || "9.0" in build -> ", SVE2 code"; "8.2" in build -> ", without i8mm"; else -> "" })
+        else "Gemma 4 with llama.cpp, ${team.count} threads" + (if (team.cores != 0L) " on cores ${coreNames(team.cores)}" else "") + (if (boost) ", full clock asked" else "") + (when { "sve" in build || "9.0" in build -> ", SVE2 code"; "8.2" in build -> ", without i8mm"; else -> "" })
 
     companion object {
-        const val LLAMA = "llama"
+        /** Was "llama" as long as Qwen3.5 was run with it: what was measured then says nothing about Gemma. */
+        const val LLAMA = "gemma-llama"
         const val LITE = "lite"
         /** Not a way to answer: looks at the cores, their clocks and the memory. */
         const val PROBE = "probe"
         /** Where the part that looks at photos works, for trying that. */
         const val PHOTO_GPU = "photo-gpu"
         const val PHOTO_CPU = "photo-cpu"
-        fun of(id: String): Way? = runCatching { val v = id.split(':'); Way(v[0], v[1] == "gpu", v[2] == "draft", Team(v[3].toInt(), v[4].toLong()), v[5] == "boost", v.getOrElse(6) { "" }) }.getOrNull()
+        fun of(id: String): Way? = runCatching { val v = id.split(':'); require(v[0] in setOf(LLAMA, LITE, PROBE)); Way(v[0], v[1] == "gpu", v[2] == "draft", Team(v[3].toInt(), v[4].toLong()), v[5] == "boost", v.getOrElse(6) { "" }) }.getOrNull()
         fun coreNames(mask: Long): String { val on = (0 until 63).filter { mask shr it and 1L == 1L }; return if (on.size > 2 && on.last() - on.first() == on.size - 1) "${on.first()}-${on.last()}" else on.joinToString("+") }
     }
 }
@@ -63,9 +64,6 @@ data class Tried(
 
 /** Decides from what was measured on this phone. */
 object Ways {
-    /** Another way than [now] is taken only when it is clearly faster: a few percent come and go with every measurement. */
-    const val CLEARLY = 1.10
-
     /**
      * True when [t] can be trusted. The graphics chip of the Pixel 9 phones is known to change numbers now and then with some engines, mostly in long
      * texts. So each way must answer right whatever the same model answers right on the processor.
@@ -81,12 +79,6 @@ object Ways {
     fun usable(all: List<Tried>, engine: String? = null): List<Tried> =
         all.filter { it.way.build.isEmpty() && (engine == null || it.way.engine == engine) && right(it, all) }.sortedBy { it.seconds }
 
-    /** The way to answer with: the fastest right one, or [now] when nothing is clearly faster than that. */
-    fun best(all: List<Tried>, now: Way): Way {
-        val fastest = usable(all).firstOrNull() ?: return now
-        val today = all.firstOrNull { it.way == now && right(it, all) } ?: return fastest.way
-        return if (fastest.seconds * CLEARLY <= today.seconds) fastest.way else now
-    }
 }
 
 /** Questions with one right answer, that show whether a way of working gets its numbers right. */

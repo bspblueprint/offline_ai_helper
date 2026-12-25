@@ -43,13 +43,20 @@ class PixelOnPhoneTest {
     private fun hub(): Hub { lateinit var h: Hub; inst.runOnMainSync { h = Hub(app) }; until("loading") { h.model != ModelState.Loading }; return h }
     private fun ask(h: Hub, q: String): Msg { val n = h.messages.size; inst.runOnMainSync { h.send(q) }; until(q, 600) { h.messages.size == n + 2 && !h.busy }; Thread.sleep(100); return h.messages.last().also { log("pixel: '$q' -> ${it.model}, ${it.stats}: ${it.text.replace("\n", " / ").take(200)}") } }
 
+    /** Gemma's file for llama.cpp, only for as long as a test needs it. */
+    private fun withTheOtherForm(test: () -> Unit) {
+        val given = File(app.filesDir, "models/${Models.GEMMA.file}"); val place = File(Fetcher(app).dir, Models.GEMMA.file)
+        assertTrue(given.renameTo(place) || given.copyTo(place, overwrite = true).isFile)
+        try { test() } finally { if (given.isFile) place.delete() else assertTrue(place.renameTo(given) || place.copyTo(given).isFile && place.delete()) }
+    }
+
     @Before fun asAPixel() {
         val given = File(app.filesDir, "models/${Models.GEMMA_LITE.file}")
         if (!gemma.isFile && given.isFile) assertTrue(given.renameTo(gemma) || given.copyTo(gemma).exists() && given.delete())
         assumeTrue("the model for the Pixel is only on one of the test phones", gemma.isFile)
-        TheModel.inPlace(app)
+        TheModel.inPlace(app, listOf(Models.LFM))
         Tensor.here = true
-        Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = null; tried = null; triedAll = 0; comparison = 2; wayAtWork = null; wayCutShort = 0; setMeasured(Models.QWEN.id, null) }
+        Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = null; tried = null; triedAll = 0; comparison = 2; wayAtWork = null; wayCutShort = 0; setMeasured(Models.GEMMA.id, null) }
     }
 
     @After fun asBefore() {
@@ -77,7 +84,7 @@ class PixelOnPhoneTest {
     /** Every way is tried by itself. What can't work here is found out, and never answers. */
     @Test fun itFindsTheFastestRightWayByItself() {
         val h = hub()
-        assertEquals("until something has been tried, as before", Models.QWEN, h.big)
+        assertEquals(Models.GEMMA_LITE, h.big); assertFalse("the safe way, until something has been tried", h.way().gpu)
         until("the start", 90) { inst.runOnMainSync { h.tryWays() }; h.trying }
         until("trying", 1500) { !h.trying }
         until("loading") { h.model != ModelState.Loading }
@@ -85,15 +92,14 @@ class PixelOnPhoneTest {
         val cpu = h.tried.first { it.way == Way(Way.LITE, boost = true) }
         assertEquals("", cpu.problem); assertTrue("numbers right: ${cpu.right} ${cpu.wrong}", cpu.right.size >= 4)
         assertTrue("no graphics chip here", h.tried.filter { it.way.gpu }.let { l -> l.size >= 2 && l.all { it.problem.isNotEmpty() } })
-        assertEquals("the fastest right one", Ways.best(h.tried, h.way(Models.QWEN)).engine == Way.LITE, h.big == Models.GEMMA_LITE); assertFalse(h.way().gpu)
+        assertEquals("the fastest right one", Ways.usable(h.tried, Way.LITE).first().way, h.way()); assertEquals(Models.GEMMA_LITE, h.big); assertFalse(h.way().gpu)
         assertEquals(ModelState.Ready, h.model); assertEquals(2, Store(app).triedAll)
         assertTrue("Paris" in ask(h, "What is the capital of France? One word.").text)
     }
 
-    /** A photo wakes the part that reads photos, whichever model answers otherwise; follow-ups know the photo. */
+    /** It reads a photo, and follow-ups know the photo. */
     @Test fun itReadsAPhoto() {
         val h = hub()
-        assertEquals(Models.QWEN, h.big)
         val f = File(app.cacheDir, "test.png"); val b = Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888)
         Canvas(b).apply { drawColor(Color.WHITE); drawRect(200f, 300f, 2800f, 1700f, Paint().apply { color = Color.rgb(20, 60, 160) }); drawText("GATE 58", 1500f, 1150f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 460f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }) }
         f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -112,7 +118,7 @@ class PixelOnPhoneTest {
         until("the first answer of the self-test") { h.selfTest.answers.isNotEmpty() }
         inst.runOnMainSync { h.stopSelfTest() }
         until("the end of the self-test", 60) { !h.testing }
-        assertEquals(Models.QWEN.short, h.selfTest.answers.first().second.model); assertTrue(h.selfTest.lastReport(), "LFM2.5 350M and Qwen3.5 2B" in h.selfTest.lastReport())
+        assertEquals(Models.GEMMA_LITE.short, h.selfTest.answers.first().second.model); assertTrue(h.selfTest.lastReport(), "LFM2.5 350M and Gemma 4 E2B" in h.selfTest.lastReport())
         assertEquals(chat, h.messages.map { it.text to it.photo })
         val d = ask(h, "Is the sign red or blue? One word.")
         assertTrue(d.text, "blue" in d.text.lowercase()); assertEquals(Models.GEMMA_LITE, h.big)
@@ -121,7 +127,7 @@ class PixelOnPhoneTest {
         val again = h.chats.load(id); assertEquals(kept, again.first { it.role == "user" }.photo)
         inst.runOnMainSync { h.newChat(); h.deleteChat(id) }
         assertFalse(File(h.photoFile(kept)).exists())
-        assertTrue("without a photo the usual model answers again", ask(h, "What is a pointer in C? One sentence.").model == Models.QWEN.short)
+        assertTrue("and without a photo", "pointer" in ask(h, "What is a pointer in C? One sentence.").text.lowercase())
     }
 
     /** The self-test with Gemma in Google's engine: the sums come from it too, and Stop ends it in the middle of an answer. */
@@ -166,14 +172,19 @@ class PixelOnPhoneTest {
         val second = hub()
         assertEquals(ModelState.Ready, second.model); assertFalse(second.way().gpu); assertTrue(second.tried.first { it.way == chip }.problem.isNotEmpty())
         assertTrue("Tokyo" in ask(second, "What is the capital of Japan? One word.").text)
-        // nothing of Gemma can be loaded any more: Qwen answers
+        // Google's engine can't load it any more: the app asks for the other form of Gemma, and answers with that
         Lite.unload(); Llm.unload(0); Llm.unload(1)
         val aside = File(gemma.path + ".aside"); assertTrue(gemma.renameTo(aside))
         try {
             gemma.writeBytes("LITERTLM".toByteArray() + ByteArray(2_000_000))
             val third = hub()
-            assertEquals(ModelState.Ready, third.model); assertEquals(Models.QWEN, third.big); assertNotNull(third.pickProblem)
-            assertTrue("Rome" in ask(third, "What is the capital of Italy? One word.").text)
+            assertEquals(ModelState.Missing, third.model); assertEquals(Models.GEMMA, third.big); assertNotNull(third.pickProblem)
+            withTheOtherForm {
+                val fourth = hub()
+                assertEquals(ModelState.Ready, fourth.model); assertEquals(Models.GEMMA, fourth.big)
+                assertTrue("Rome" in ask(fourth, "What is the capital of Italy? One word.").text)
+                Llm.unload(1)
+            }
         } finally { gemma.delete(); assertTrue(aside.renameTo(gemma)) }
     }
 
@@ -187,10 +198,12 @@ class PixelOnPhoneTest {
     /** On every other phone nothing of this is there. */
     @Test fun otherPhonesStayAsTheyWere() {
         Tensor.here = false
-        assertEquals(listOf(Models.QWEN, Models.GEMMA), Models.big)
+        assertEquals(listOf(Models.GEMMA), Models.big)
+        withTheOtherForm {
         val h = hub()
-        assertEquals(Models.QWEN, h.big); assertEquals(ModelState.Ready, h.model); assertFalse(h.canGetLite); assertFalse(h.comparing); assertFalse(Lite.loaded)
+        assertEquals(Models.GEMMA, h.big); assertEquals(ModelState.Ready, h.model); assertFalse(h.comparing); assertFalse(Lite.loaded)
         inst.runOnMainSync { h.tryWays() }; assertFalse(h.trying)
         assertFalse(Models.GEMMA_LITE.id in h.haveModels)
+        }
     }
 }

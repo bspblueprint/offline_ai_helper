@@ -15,6 +15,6 @@ class ModelsInPlaceTest {
     @Test fun putThemThere() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         TheModel.inPlace(app)
-        assertTrue(File(Fetcher(app).dir, Models.QWEN.file).length() == Models.QWEN.bytes)
+        assertTrue(File(Fetcher(app).dir, Models.GEMMA.file).length() == Models.GEMMA.bytes)
     }
 }

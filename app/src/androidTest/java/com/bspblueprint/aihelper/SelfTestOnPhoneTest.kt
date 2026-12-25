@@ -73,7 +73,7 @@ class SelfTestOnPhoneTest {
         fun picture(name: String) { screen.waitForIdle(); File(app.filesDir, "pictures").apply { mkdirs() }.let { File(it, "$name.png") }.outputStream().use { screen.onNodeWithTag("test").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) } }
         until("five answers", 600) { h.selfTest.answers.size >= 5 }
         picture("self-test-running")
-        until("the self-test", 1800) { !h.testing }
+        until("the self-test", 2700) { !h.testing }
         val report = h.selfTest.lastReport()
         report.lines().forEach { Log.i("AiHelperTest", "self-test| $it"); Thread.sleep(4) }
         Log.i("AiHelperTest", "self-test: ${h.selfTest.answers.size} questions in ${(SystemClock.elapsedRealtime() - began) / 1000} s")
@@ -89,7 +89,7 @@ class SelfTestOnPhoneTest {
         // YouTube isn't on every test phone; Settings is
         assertEquals("Opening Settings.", all.first { it.first.ask == "Open settings" }.second.text)
         all.filter { it.first.group == "English to Tamil" }.forEach { (q, a) -> assertTrue("${q.ask}: ${a.voice}", a.voice.any { s -> s.any { it in '\u0B80'..'\u0BFF' } }) }
-        for (must in listOf("App version: ", "Models: LFM2.5 350M and Qwen3.5 2B", "Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", "Seconds to the first word: ", "Words per second: ", "Sent to the voice:", "Online source: ", "Error: ")) assertTrue(must, must in report)
+        for (must in listOf("App version: ", "Models: LFM2.5 350M and Gemma 4 E2B", "Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", "Seconds to the first word: ", "Words per second: ", "Sent to the voice:", "Online source: ", "Error: ")) assertTrue(must, must in report)
         // no chats in the report, no report in the chats
         assertFalse("Zanzibarium" in report)
         assertEquals(listOf("My secret word is Zanzibarium", "I will keep it."), h.messages.map { it.text })

@@ -136,7 +136,7 @@ class Hub(private val app: Application) {
     // They stay in memory for as long as the app runs, see ReadyService.
 
     /** The model that answers what isn't a short correction. */
-    var big by mutableStateOf(Models.big.firstOrNull { it.id == store.bigModel } ?: Models.QWEN); private set
+    var big by mutableStateOf(Models.big.firstOrNull { it.id == store.bigModel } ?: Models.big.first()); private set
     /** The models that must be there to answer. */
     val inUse get() = listOf(Models.LFM, big)
     /** Why another model than the picked one is in use. */
@@ -162,39 +162,10 @@ class Hub(private val app: Application) {
         if (busy || model == ModelState.Loading || m == big || m !in Models.big) return
         haveModels = haveModels - m.id; store.setMeasured(m.id, null)
         if (m == Models.GEMMA_LITE) { tried = tried.filter { it.way.engine != Way.LITE }; store.triedAll = 0; scope.launch(Dispatchers.IO) { WayTrial.cache(app).deleteRecursively() } }
-        if (m == Models.QWEN) fasterQwen = false
-        scope.launch(Dispatchers.IO) { File(fetcher.dir, m.file).delete(); if (m == Models.QWEN) qwenBefore.delete() }
+        scope.launch(Dispatchers.IO) { File(fetcher.dir, m.file).delete() }
     }
 
-    private fun fileOf(m: ModelChoice): File {
-        val f = File(fetcher.dir, m.file)
-        return if (m == Models.QWEN && !f.isFile) qwenBefore.takeIf { it.isFile } ?: f else f
-    }
-    private val qwenBefore get() = File(fetcher.dir, Models.QWEN_BEFORE)
-
-    /** True while the slower file of Qwen3.5 from an earlier version answers. */
-    var fasterQwen by mutableStateOf(false); private set
-    /** Downloads the faster one. The one that is there answers until then. */
-    fun downloadFasterQwen() {
-        val m = Models.QWEN
-        if (!fasterQwen || downloads[m.id] != null) return
-        downloadProblem = null
-        downloads[m.id] = Fetching(0, m.bytes, false, null, false)
-        split(m)
-    }
-
-    /** Lets the faster file answer, and frees the space of the one before it once that works. */
-    private suspend fun changeQwen() {
-        store.setMeasured(Models.QWEN.id, null); measuredNow++
-        fasterQwen = false
-        if (big == Models.QWEN) {
-            while (busy || callOn || model == ModelState.Loading) delay(200)
-            startModels()
-            while (model == ModelState.Loading) delay(200)
-            if (model != ModelState.Ready) return
-        }
-        withContext(Dispatchers.IO) { qwenBefore.delete() }
-    }
+    private fun fileOf(m: ModelChoice) = File(fetcher.dir, m.file)
 
     /** The downloads that are running, by model. */
     val downloads = mutableStateMapOf<String, Fetching>()
@@ -248,11 +219,10 @@ class Hub(private val app: Application) {
     private suspend fun arrived(m: ModelChoice, file: File) {
         val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeModel(file, m.file) && file.renameTo(File(fetcher.dir, m.file))).also { if (!it) SplitDownload.delete(file) } }
         downloads.remove(m.id)
-        if (ok && m == Models.QWEN && fasterQwen) changeQwen()
-        else if (ok) {
+        if (ok) {
             haveModels = haveModels + m.id
-            // the one for this Pixel has to show first that it is faster and right, see tryWays
-            if (m == Models.GEMMA_LITE) { photoWaits = false; if (haveAll() && model == ModelState.Missing) startModels(); measureWhenIdle() }
+            // how it works fastest here is found out later, see tryWays
+            if (m == Models.GEMMA_LITE) { if (haveAll() && model == ModelState.Missing) startModels(); measureWhenIdle() }
             // whoever downloads another big model wants to use it
             else if (m in Models.big && m != big) pick(m) else if (haveAll() && model != ModelState.Loading) startModels()
         }
@@ -311,10 +281,13 @@ class Hub(private val app: Application) {
 
     private suspend fun load(): Unit = coroutineScope {
         stopMeasuring()
-        // Android ended the app twice while it was loading this model: it doesn't fit in this phone's memory
-        if (big == Models.GEMMA_LITE && store.loadsCutShort >= 2) { store.loadsCutShort = 0; wayFailed("Thunai ended twice while it was being loaded") }
-        if (big != Models.QWEN && store.loadsCutShort >= 2) backToQwen()
-        if (!haveAll()) { if (Tensor.here) model = ModelState.Missing; return@coroutineScope }
+        // Android ended the app twice while it was loading this model: another try would end it again
+        if (store.loadsCutShort >= 2) {
+            store.loadsCutShort = 0
+            if (big != Models.GEMMA_LITE) { model = ModelState.Problem("Android closed Thunai twice while ${big.name} was being loaded, because the phone's memory was too full. Close other apps, then tap Try again."); return@coroutineScope }
+            wayFailed("Thunai ended twice while it was being loaded")
+        }
+        if (!haveAll()) { model = ModelState.Missing; return@coroutineScope }
         val began = SystemClock.elapsedRealtime()
         val two = inUse
         val all = two.sumOf { it.bytes }.toFloat()
@@ -323,7 +296,7 @@ class Hub(private val app: Application) {
         val r = withContext(Dispatchers.Default) {
             Llm.init(app.applicationInfo.nativeLibraryDir)
             gpuLayers = if (big == Models.GEMMA_LITE) 0 else prepareGpu()
-            if (big != Models.QWEN) store.loadsCutShort++
+            store.loadsCutShort++
             // first the room that the model before it took
             Llm.unload(big.slot)
             if (Tensor.here) Lite.unload()
@@ -331,7 +304,7 @@ class Hub(private val app: Application) {
             for (m in two) {
                 share.value = 0f; before.value = two.takeWhile { it != m }.sumOf { it.bytes } / all
                 val showShare = launch { delay(60); share.value = m.bytes / all }
-                bad = if (m == Models.GEMMA_LITE) (if (Lite.load(fileOf(m).path, WayTrial.cache(app), way(), CONTEXT, photosOnGpu()) == null) 0 else 2) else Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN, gpuLayers = if (m == big) gpuLayers else 0)
+                bad = if (m == Models.GEMMA_LITE) (if (Lite.load(fileOf(m).path, WayTrial.cache(app), way(), CONTEXT, photosOnGpu()) == null) 0 else 2) else Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m.noThink, gpuLayers = if (m == big) gpuLayers else 0)
                 showShare.cancel()
                 if (bad != 0) break
                 if (m == Models.LFM) warm(m, Route.START, listOf("system" to Prompt.SMALL)) else if (m != Models.GEMMA_LITE) warm(m, listOf("system" to Prompt.SYSTEM))
@@ -343,28 +316,30 @@ class Hub(private val app: Application) {
         store.loadsCutShort = 0
         if (r != 0 && gpuLayers > 0) { gpuFailed("the model couldn't be loaded with it"); return@coroutineScope load() }
         if (r != 0 && big == Models.GEMMA_LITE) { wayFailed("it couldn't be loaded"); return@coroutineScope load() }
-        if (r != 0 && big != Models.QWEN && Models.QWEN.id in haveModels) { backToQwen(); return@coroutineScope load() }
         loadedInMs = SystemClock.elapsedRealtime() - began
         memoryUsed = withContext(Dispatchers.Default) { android.os.Debug.getPss() * 1024 }
         Log.i("AiHelper", "models loaded ($r) in $loadedInMs ms, the app uses ${memoryUsed!! / 1_000_000} MB")
         model = when (r) {
             0 -> ModelState.Ready
             1 -> ModelState.Problem("A model file couldn't be read. Delete the models and download them again.")
-            else -> ModelState.Problem("There wasn't enough memory for both models. Close other apps, then open Thunai again.")
+            else -> ModelState.Problem("There wasn't enough memory for both models. Close other apps, then tap Try again.")
         }
         if (onScreen) stayReady()
     }
 
-    /** The picked model can't be used on this phone: rather another answer than none. */
-    private fun backToQwen() {
-        pickProblem = "${big.name} couldn't be loaded, probably because the phone's memory is too full. ${Models.QWEN.name} answers instead."
+    /** After "Close other apps": loads the models once more. */
+    fun tryAgain() { if (model is ModelState.Problem && haveAll()) startModels() }
+
+    /** Google's engine doesn't work on this phone: Gemma then answers with llama.cpp, for which it is another file. */
+    private fun useOtherForm() {
+        big = Models.GEMMA; store.bigModel = null; store.loadsCutShort = 0
+        pickProblem = "Google's engine for this Pixel doesn't work here, so ${big.name} answers in another form, without photos."
         Log.w("AiHelper", pickProblem!!)
-        big = Models.QWEN; store.bigModel = null; store.loadsCutShort = 0
-        if (Models.QWEN.id !in haveModels) model = ModelState.Missing
+        if (big.id !in haveModels) model = ModelState.Missing
     }
 
     // ---------- the fastest way on a Pixel 9 phone ----------
-    // Which engine and which part of the chip answers is not guessed: each way is tried on this phone, by itself, and must get its numbers right.
+    // Which part of the chip answers best is not guessed: each way is tried on this phone, by itself, and must get its numbers right.
     // On other phones nothing here is used.
 
     /** What trying gave, on this phone. */
@@ -373,24 +348,26 @@ class Hub(private val app: Application) {
 
     /** How [big] works now. */
     fun way(m: ModelChoice = big): Way =
-        if (m == Models.GEMMA_LITE) Ways.usable(tried, Way.LITE).firstOrNull()?.way ?: Way(Way.LITE, boost = true)
+        if (m == Models.GEMMA_LITE) liteWay() ?: Way(Way.LITE, boost = true)
         else Way(Way.LLAMA, team = threads().write, boost = Tensor.here && Ways.usable(tried, Way.LLAMA).firstOrNull()?.way?.boost == true)
+    /** The fastest right way of Google's engine; until they have been tried, a safe one on the processor that hasn't failed. Null when none is left. */
+    private fun liteWay(): Way? = Ways.usable(tried, Way.LITE).firstOrNull()?.way
+        ?: WayTrial.plan(null, lite = true).firstOrNull { w -> !w.gpu && tried.none { it.way == w && (it.problem.isNotEmpty() || it.right.size * 2 <= it.asked) } }
     private fun photosOnGpu() = tried.any { it.way.build == Way.PHOTO_GPU && it.problem.isEmpty() && it.right.isNotEmpty() }
 
-    /** The model that answers: the one picked in Settings, or else the one that is fastest here. */
-    private fun fastest(): ModelChoice {
+    /** The model that answers: the one picked in Settings, or else the usual one, if it works here. */
+    private fun usual(): ModelChoice {
         store.bigModel?.let { id -> Models.big.firstOrNull { it.id == id }?.let { return it } }
-        if (!Tensor.here || !File(fetcher.dir, Models.GEMMA_LITE.file).isFile) return Models.QWEN
-        return if (Ways.best(tried, way(Models.QWEN)).engine == Way.LITE) Models.GEMMA_LITE else Models.QWEN
+        return if (Tensor.here && liteWay() == null) Models.GEMMA else Models.big.first()
     }
 
-    /** The way at work can't be used on this phone: the next one takes its place, in the end Qwen3.5 on the processor. */
+    /** The way at work can't be used on this phone: the next one takes its place, in the end llama.cpp. */
     private fun wayFailed(why: String) {
         val w = way()
         Log.w("AiHelper", "way ${w.id} no longer used: $why")
         keepTried(if (tried.any { it.way == w }) tried.map { if (it.way == w) it.copy(problem = why) else it } else tried + Tried(w, problem = why))
         store.wayCutShort = 0; store.wayAtWork = null
-        if (Ways.usable(tried, Way.LITE).isEmpty()) backToQwen()
+        if (liteWay() == null) useOtherForm()
     }
 
     /** One answer of the big model, on whatever it works. */
@@ -417,8 +394,8 @@ class Hub(private val app: Application) {
      */
     fun tryWays(full: Boolean = false) {
         if (!Tensor.here || trialJob?.isActive == true || !idle(full) || store.threads > 0) return
-        val lite = File(fetcher.dir, Models.GEMMA_LITE.file).takeIf { it.isFile }; val qwen = fileOf(Models.QWEN).takeIf { it.isFile } ?: return
-        val now = way(Models.QWEN)
+        val lite = fileOf(Models.GEMMA_LITE).takeIf { it.isFile } ?: return; val other = fileOf(Models.GEMMA).takeIf { it.isFile }
+        val now = if (other != null) way(Models.GEMMA) else null
         val had = if (full && store.comparison == 0) emptyList() else tried
         if (full) store.comparison = 1
         trying = true; model = ModelState.Loading; loadPart = 0f
@@ -426,52 +403,44 @@ class Hub(private val app: Application) {
             try {
                 withContext(Dispatchers.Default) { inUse.forEach { Llm.unload(it.slot) }; Lite.unload() }
                 keepTried(had)
-                val steps = if (full) WayTrial.fullPlan(cores, now, lite != null) else WayTrial.plan(now, lite != null)
-                val more = if (lite != null) 2 else 0
+                val steps = if (full) WayTrial.fullPlan(cores, now, true) else WayTrial.plan(null, true)
+                val more = 2; val vulkan = full && other != null
                 suspend fun step(i: Int, w: Way) {
                     if (tried.any { it.way == w }) return
-                    tryingWay = Trying(i, steps.size + more + if (full) 1 else 0, w.name)
+                    tryingWay = Trying(i, steps.size + more + if (vulkan) 1 else 0, w.name)
                     if (i > 1) WayTrial.rest(app)
-                    keepTried(tried + WayTrial.run(app, w, if (w.engine == Way.LITE) lite!! else qwen))
+                    keepTried(tried + WayTrial.run(app, w, if (w.engine == Way.LITE) lite else other ?: lite))
                 }
                 steps.forEachIndexed { i, w -> step(i + 1, w) }
                 // the photo part, with the way that will answer
-                if (lite != null) WayTrial.photoWays(tried).forEachIndexed { i, w -> if (i == 0 || !photosOnGpu()) step(steps.size + 1 + i, w) }
-                if (full && GpuTrial.possible(app) && store.gpu(Models.QWEN.id) == null) {
-                    tryingWay = Trying(steps.size + more + 1, steps.size + more + 1, "Qwen3.5, graphics chip (Vulkan)")
+                WayTrial.photoWays(tried).forEachIndexed { i, w -> if (i == 0 || !photosOnGpu()) step(steps.size + 1 + i, w) }
+                if (vulkan && GpuTrial.possible(app) && store.gpu(Models.GEMMA.id) == null) {
+                    tryingWay = Trying(steps.size + more + 1, steps.size + more + 1, "Gemma 4 with llama.cpp, graphics chip (Vulkan)")
                     WayTrial.rest(app)
-                    store.setGpu(Models.QWEN.id, GpuTrial.run(app, qwen, threads(), noThink = true, careful = true).toString()); measuredNow++
+                    store.setGpu(Models.GEMMA.id, GpuTrial.run(app, other!!, threads(), noThink = Models.GEMMA.noThink, careful = true).toString()); measuredNow++
                 }
-                store.triedAll = if (lite != null) 2 else 1
+                store.triedAll = 2
                 if (full) store.comparison = 2
                 pickProblem = null
             } finally {
                 trying = false; tryingWay = null
-                big = fastest()
+                big = usual()
                 startModels()
             }
         }
     }
 
     /** True when there is something to try that hasn't been tried in this version of the app. */
-    private fun waysLeft() = Tensor.here && store.threads == 0 && store.triedAll < (if (File(fetcher.dir, Models.GEMMA_LITE.file).isFile) 2 else 1)
-
-    /** True while the model for this Pixel isn't here yet. */
-    val canGetLite get() = Tensor.here && Models.GEMMA_LITE.id !in haveModels
+    private fun waysLeft() = Tensor.here && store.threads == 0 && store.triedAll < 2 && fileOf(Models.GEMMA_LITE).isFile
 
     // ---------- photos ----------
 
     /** The photo that goes with the next question. */
     var photo by mutableStateOf<String?>(null); private set
     var photoProblem by mutableStateOf<String?>(null); private set
-    /** Someone wanted to add a photo, and the model that reads photos isn't here. */
-    var photoWaits by mutableStateOf(Tensor.here && !store.gemmaOffered); private set
-    /** True when the chat should offer the model for this Pixel: when a photo needs it, and once by itself. */
-    val offersGemma get() = canGetLite && (photoWaits || downloads[Models.GEMMA_LITE.id] != null)
     fun photoFile(name: String): String = photos.file(name).path
-    /** False when the model has to be downloaded first; the screen then offers that. */
-    fun mayAddPhoto(): Boolean { photoWaits = canGetLite; return !photoWaits }
-    fun leavePhotoOffer() { photoWaits = false; store.gemmaOffered = true }
+    /** False when the model that reads photos isn't here. The chat offers its download then. */
+    fun mayAddPhoto(): Boolean { val here = Models.GEMMA_LITE.id in haveModels; photoProblem = if (here) null else "Photos need ${Models.GEMMA_LITE.name}. Download it first."; return here }
 
     fun addPhoto(uri: Uri?) { if (uri != null) take { photos.add(uri) } }
     fun addShot(taken: Boolean) { if (taken) take { photos.fromCamera() } }
@@ -484,12 +453,11 @@ class Hub(private val app: Application) {
     }
     fun removePhoto() { photo?.let { old -> scope.launch(Dispatchers.IO) { photos.delete(listOf(old)) } }; photo = null }
 
-    /** Photos need Gemma. When another model answers here, Gemma takes over for the chat that has the photo. */
+    /** Photos need Gemma in Google's form. When another model answers here, it takes over for the chat that has the photo. */
     private suspend fun rightModelFor(withPhoto: Boolean) {
         if (!Tensor.here) return
-        val gemma = way(Models.GEMMA_LITE)
-        val works = Models.GEMMA_LITE.id in haveModels && tried.none { it.way == gemma && it.problem.isNotEmpty() }
-        val want = if (withPhoto && works) Models.GEMMA_LITE else fastest()
+        val works = Models.GEMMA_LITE.id in haveModels && liteWay() != null
+        val want = if (withPhoto && works) Models.GEMMA_LITE else usual()
         if (want == big || want.id !in haveModels) return
         big = want
         loadNow()
@@ -548,8 +516,8 @@ class Hub(private val app: Application) {
         trialJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(Dispatchers.Default) { inUse.forEach { Llm.unload(it.slot) } }
-                var r = GpuTrial.run(app, fileOf(m), threads(), noThink = m == Models.QWEN, careful = false)
-                if (r.wrong) GpuTrial.run(app, fileOf(m), threads(), noThink = m == Models.QWEN, careful = true).let { if (it.tries.isNotEmpty()) r = it }
+                var r = GpuTrial.run(app, fileOf(m), threads(), noThink = m.noThink, careful = false)
+                if (r.wrong) GpuTrial.run(app, fileOf(m), threads(), noThink = m.noThink, careful = true).let { if (it.tries.isNotEmpty()) r = it }
                 store.setGpu(m.id, r.toString()); measuredNow++
             } finally {
                 trying = false
@@ -593,23 +561,26 @@ class Hub(private val app: Application) {
     fun deleteModels() {
         if (busy || model == ModelState.Loading) return
         model = ModelState.Missing; loadedInMs = null; memoryUsed = null; haveModels = emptySet()
-        big = Models.QWEN; store.bigModel = null; pickProblem = null
+        store.bigModel = null; big = Models.big.first(); pickProblem = null
         ReadyService.stop(app)
         aheadJob?.cancel(); modelJob?.cancel()
-        fasterQwen = false
-        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); File(fetcher.dir, it.file).delete() }; if (Tensor.here) { Lite.unload(); WayTrial.cache(app).deleteRecursively() }; qwenBefore.delete() }
+        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); File(fetcher.dir, it.file).delete() }; if (Tensor.here) { Lite.unload(); WayTrial.cache(app).deleteRecursively() } }
     }
 
     // ---------- models of older versions ----------
 
     /** How much room the models take that older versions downloaded and this one doesn't use. */
     var oldModelBytes by mutableStateOf(0L); private set
-    private fun oldFiles() = (Models.OLD.values + if (Tensor.here) listOf(Models.GEMMA.file) else emptyList()).flatMap { listOf(File(fetcher.dir, it), File(fetcher.dir, "$it.part")) }.filter { it.isFile }
+    /** True when Qwen3.5, which answered until version 1.0.96, is still on the phone. */
+    var oldQwen by mutableStateOf(false); private set
+    /** The models themselves, and what is left of downloads that were begun. */
+    private fun oldFiles() = Models.OLD.values.flatMap { listOf(it, "$it.part", "$it.split", "$it.split.parts") }.map { File(fetcher.dir, it) }.filter { it.isFile }
 
     private suspend fun lookForOldModels() {
         oldModelBytes = withContext(Dispatchers.IO) {
             // a download that an older version began is of no use any more
             Models.OLD.keys.forEach { id -> store.downloadId(id).takeIf { it >= 0 }?.let { fetcher.cancel(it); store.setDownloadId(id, -1) } }
+            oldQwen = oldFiles().any { "Qwen3.5" in it.name }
             oldFiles().sumOf { it.length() }
         }
     }
@@ -622,7 +593,7 @@ class Hub(private val app: Application) {
 
     /** The threads that answer: the number picked in Settings, or what was fastest when it was measured, or else as many as the phone has fast cores. */
     private fun threads(): Threads = store.threads.takeIf { it > 0 }?.let { Threads(Team(it), Team(it)) }
-        ?: (if (Tensor.here) Ways.usable(tried, Way.LLAMA).firstOrNull()?.way?.team else null)?.let { Threads(it, Measured.of(store.measured(Models.QWEN.id))?.threads?.read ?: it) }
+        ?: (if (Tensor.here) Ways.usable(tried, Way.LLAMA).firstOrNull()?.way?.team else null)?.let { Threads(it, Measured.of(store.measured(Models.GEMMA.id))?.threads?.read ?: it) }
         ?: Measured.of(store.measured(big.id))?.threads ?: Threads(cores.usual, cores.usual)
 
     /** What was measured on this phone with the model in use. Read [measuredNow] with it, so that the screen follows. */
@@ -653,7 +624,7 @@ class Hub(private val app: Application) {
     /** True while the test APK's comparison is open: it decides itself what runs when. */
     var comparing by mutableStateOf(BuildConfig.TRIAL && Tensor.here && store.comparison < 2); private set
     fun leaveComparison() { store.comparison = 2; trialJob?.cancel(); comparing = false; if (onScreen) measureWhenIdle() }
-    fun compareAgain() { if (store.comparison == 2) { store.comparison = 0; store.triedAll = 0; store.clearGpu(Models.QWEN.id); comparing = true } }
+    fun compareAgain() { if (store.comparison == 2) { store.comparison = 0; store.triedAll = 0; store.clearGpu(Models.GEMMA.id); comparing = true } }
 
     /** Asked for in Settings: on a Pixel 9 that means every way, from the beginning. */
     fun measureAgain() { if (Tensor.here && idle()) { store.triedAll = 0; keepTried(emptyList()) }; measureSpeed(); if (Tensor.here) measureWhenIdle() }
@@ -1447,13 +1418,11 @@ class Hub(private val app: Application) {
             store.wayAtWork = null; store.wayCutShort++
             if (Tensor.here && store.wayCutShort >= 2) { store.wayCutShort = 0; keepTried(tried.map { if (it.way.id == id) it.copy(problem = "Thunai ended twice while it was working") else it }) }
         }
-        if (Tensor.here) big = fastest()
+        if (Tensor.here) big = usual()
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
         if (haveAll()) model = ModelState.Loading
-        // a faster file that came while the app was being closed leaves the one before it behind
-        if (qwenBefore.isFile) { if (File(fetcher.dir, Models.QWEN.file).isFile) scope.launch(Dispatchers.IO) { qwenBefore.delete() } else fasterQwen = true }
         // a download in parts goes on where it was when the app was closed
-        Models.all.filter { (it.id !in haveModels || it == Models.QWEN && fasterQwen) && downloads[it.id] == null && SplitDownload.begun(splitFile(it)) }.forEach { m -> downloads[m.id] = Fetching(0, m.bytes, false, null, false); split(m) }
+        Models.all.filter { it.id !in haveModels && downloads[it.id] == null && SplitDownload.begun(splitFile(it)) }.forEach { m -> downloads[m.id] = Fetching(0, m.bytes, false, null, false); split(m) }
         val last = chatId
         val open = scope.launch {
             val old = withContext(Dispatchers.IO) { chats.load(last) }

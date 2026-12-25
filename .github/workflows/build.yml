@@ -124,7 +124,6 @@ jobs:
         run: |
           mkdir -p models
           curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
-          curl -fsSL --retry 3 -o models/Qwen_Qwen3.5-2B-Q4_0.gguf https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf
           curl -fsSL --retry 3 -o models/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
           mkdir -p models/whisper models/packs
           curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
@@ -218,7 +217,7 @@ jobs:
         run: |
           mkdir -p models
           curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
-          curl -fsSL --retry 3 -o models/Qwen_Qwen3.5-2B-Q4_0.gguf https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf
+          curl -fsSL --retry 3 -o models/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
           curl -fsSL --retry 3 -o models/gemma-4-E2B-it.litertlm https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
           ls -l models; df -h . | tail -1
       - name: Start Android 15

@@ -70,7 +70,7 @@ class WayTrial : Service() {
             Lite.ready(listOf(system), ANSWER, 0f)
         } else {
             Llm.init(applicationInfo.nativeLibraryDir, way.build.ifEmpty { null } ?: com.bspblueprint.aihelper.llm.Tensor.PROCESSOR_BUILD)
-            if (Llm.load(SLOT, model, Hub.CONTEXT, Threads(way.team, way.team), noThink = true) != 0) return t.copy(problem = "there wasn't enough memory")
+            if (Llm.load(SLOT, model, Hub.CONTEXT, Threads(way.team, way.team), noThink = false) != 0) return t.copy(problem = "there wasn't enough memory")
             Llm.warm(SLOT, Prompt.SYSTEM)
         }
         t = t.copy(loadSeconds = (SystemClock.elapsedRealtime() - began) / 1000.0)
@@ -187,20 +187,20 @@ class WayTrial : Service() {
             while (SystemClock.elapsedRealtime() - began < 60_000 && Watch.heat(power).let { !it.isNaN() && it > 0.75f }) delay(3000)
         }
 
-        /** What is worth trying in every version of the app. [now] is how it answers today. */
-        fun plan(now: Way, lite: Boolean): List<Way> = buildList {
-            add(now.copy(boost = false)); add(now.copy(boost = true))
+        /** What is worth trying in every version of the app. [now] is how llama.cpp works here, or null when its file isn't on the phone. */
+        fun plan(now: Way?, lite: Boolean): List<Way> = buildList {
+            if (now != null) { add(now.copy(boost = false)); add(now.copy(boost = true)) }
             if (lite) for (gpu in listOf(false, true)) for (draft in listOf(false, true)) add(Way(Way.LITE, gpu = gpu, draft = draft, team = Team(4), boost = true))
         }
 
         /** What the test APK compares as well: each possible reason for a slow phone by itself. */
-        fun fullPlan(cores: Cores, now: Way, lite: Boolean): List<Way> {
+        fun fullPlan(cores: Cores, now: Way?, lite: Boolean): List<Way> {
             val today = Way(Way.LLAMA, team = cores.usual)
             val top = cores.speeds; val slowest = top.minOrNull() ?: 0; val fast = top.indices.filter { top[it] > slowest }
             fun mask(l: List<Int>) = l.fold(0L) { m, i -> m or (1L shl i) }
             return buildList {
-                add(Way(Way.PROBE)); add(today)
-                if (fast.size in 2 until top.size) {
+                add(Way(Way.PROBE)); if (now != null) add(today)
+                if (now != null && fast.size in 2 until top.size) {
                     val best = top.max(); val middle = fast.filter { top[it] < best }
                     val pinned = Way(Way.LLAMA, team = Team(minOf(fast.size, 4), mask(fast)))
                     add(pinned); add(pinned.copy(boost = true))

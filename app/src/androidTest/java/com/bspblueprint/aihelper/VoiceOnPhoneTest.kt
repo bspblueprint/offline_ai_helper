@@ -137,7 +137,7 @@ class VoiceOnPhoneTest {
         waitFor("model again", 200) { hub.model == ModelState.Ready }
         val chat = Prompt.build(hub.messages.toList(), "Thanks. And what is a device tree overlay?")
         Thread.sleep(1000) // the reading has begun
-        val r = Llm.chat(Models.QWEN.slot, chat, 1, 0f) { true }
+        val r = Llm.chat(Models.GEMMA.slot, chat, 1, 0f) { true }
         log("reopened chat: $r")
         assertTrue("the chat should be read already: $r", r.reused > r.promptTokens * 3 / 4)
 
