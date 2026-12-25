@@ -1,11 +1,29 @@
-name: CPU tuning lab
+name: Quantization and graphics lab
 on:
   push:
     branches: [claude/tmp-asr-speed]
 jobs:
   lab:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v5
       - run: bash tmp-lab/lab.sh
+  gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan-dev vulkan-tools >/dev/null
+          vulkaninfo --summary 2>/dev/null | grep -E "deviceName|apiVersion"
+          JH=$JAVA_HOME_21_X64; [ -d "$JH" ] || JH=$(dirname $(dirname $(readlink -f $(which javac))))
+          cmake -B b -S tmp-lab/cpp -DCMAKE_BUILD_TYPE=Release -DTHUNAI_GPU=ON -DGGML_NATIVE=ON "-DCMAKE_CXX_FLAGS=-I$JH/include -I$JH/include/linux" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=$PWD/o -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$PWD/o > cm.log 2>&1 || tail -20 cm.log
+          cmake --build b -j4 > bl.log 2>&1 || grep -iE "error" -A3 bl.log | head -40
+          find b o -name "*.so*" | head -20
+          curl -fsSL -o q.gguf https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_0.gguf
+          mkdir -p c; javac -d c tmp-lab/Llm.java
+          ls -l o; G=$(find $PWD/o $PWD/b -name "libthunaigpu.so" | head -1)
+          export LD_LIBRARY_PATH=$PWD/o
+          echo "-- without"; timeout 900 java -cp c com.bspblueprint.aihelper.llm.Llm $PWD/o $PWD/q.gguf - 2>&1 | tail -20
+          echo "-- with"; timeout 1800 java -cp c com.bspblueprint.aihelper.llm.Llm $PWD/o $PWD/q.gguf $G 2>&1 | tail -30

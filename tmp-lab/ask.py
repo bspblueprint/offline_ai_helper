@@ -1,13 +1,17 @@
-import json,sys,urllib.request
-m,mode=sys.argv[1:3]
-def post(p,b):
-    r=urllib.request.Request('http://127.0.0.1:8081'+p,json.dumps(b).encode(),{'Content-Type':'application/json'}); return json.load(urllib.request.urlopen(r,timeout=900))
-S="You are Thunai, a helpful assistant. Answer briefly, in simple and correct English. If you are not sure, say so. Never invent facts or numbers."
-P={'temperature':0,'repeat_penalty':1.05} if mode!='card' else {'temperature':1.0,'top_p':.95,'top_k':64,'seed':1}
-Q=["Make this professional: send me the file fast.\n\n(Reply with the professional version only.)","Rewrite this as a formal email to the customer: fix will come next week\n\n(Reply with the professional version only.)",
-"Which Linux command lists the I2C buses?\n\n(Give the command or code in a code block first, then one or two lines of explanation.)","What does -EPROBE_DEFER mean in the Linux kernel?","What is the difference between insmod and modprobe?",
-"Write a C function to set bit 5 of a register\n\n(Give the command or code in a code block first, then one or two lines of explanation.)","My board hangs at \"Starting kernel\". What should I check?","Write a shell loop that renames all .txt files to .md.\n\n(Give the command or code in a code block first, then one or two lines of explanation.)",
-"If a UART clock runs at 24 MHz with 16x oversampling, what divider gives 115200 baud?","Translate this to Tamil: The meeting is at five","Explain what a mutex is and when to use a spinlock instead.","What is the capital of Australia?","Explain the grammar mistake: He go to school yesterday","How can I say politely that I disagree in a meeting?","What is a device tree?"]
-for q in Q:
-    r=post('/v1/chat/completions',{'messages':([] if mode=='none' else [{'role':'system','content':S}])+[{'role':'user','content':q}],'max_tokens':260,'chat_template_kwargs':{'enable_thinking':False},**P})
-    print('ANS',m,mode,'|',q.split('\n')[0][:60],'|',json.dumps(r['choices'][0]['message'].get('content'),ensure_ascii=False)[:520])
+import json,sys,re,urllib.request
+m=sys.argv[1]
+def ask(S,q,n=200):
+    b={'messages':[{'role':'system','content':S},{'role':'user','content':q}],'max_tokens':n,'temperature':0,'repeat_penalty':1.05,'chat_template_kwargs':{'enable_thinking':False}}
+    r=urllib.request.Request('http://127.0.0.1:8081/v1/chat/completions',json.dumps(b).encode(),{'Content-Type':'application/json'}); return json.load(urllib.request.urlopen(r,timeout=900))['choices'][0]['message'].get('content') or ''
+SYS="You are Thunai, a helpful assistant. Answer briefly, in simple and correct English. If you are not sure, say so. Never invent facts or numbers."
+SM="Correct or reword the user's sentence. Reply with the corrected or reworded sentence only."
+# each with what a right answer must hold (a pattern), written before looking at any answer
+SMALL=[("Correct this: He do not know the answer","does(n't| not) know"),("Correct this: I am having two brothers","I have two brothers"),("Correct this: She have a car","She has a car"),("Correct this: They was late yesterday","They were late"),("Correct this: I didn't got your mail","didn't (get|receive)|did not (get|receive)"),("Correct this: The driver are failing on boot","driver (is|fails)|drivers are"),("Correct this: He go to school daily","He goes"),("Correct this: I has completed the work","I have completed|I completed"),("Correct this: Why you are not coming to office?","Why are(n't)? you|Why aren't you"),("Correct this: One of my friend is coming","One of my friends"),("Correct this: I am working here since five years","for (the (last|past) )?five years"),("Correct this: Did you went to the office?","Did you go"),("Correct this: He is senior than me","senior to me"),("Correct this: The boards was sent yesterday","boards were"),("Correct this: I am agree with you","I agree"),("Correct this: Neither of them are ready","Neither of them is"),("Correct this: We discussed about the issue","discussed the issue"),("Correct this: Please revert back to me","revert to me|get back to me|reply|respond"),("Correct this: She don't like coffee","doesn't like|does not like"),("Correct this: Each of the boards have a serial number","has a serial")]
+BIG=[("What is the capital of Australia?","Canberra"),("Which Linux command loads a kernel module?","modprobe|insmod"),("Which Linux command lists loaded kernel modules?","lsmod"),("Which Linux command shows kernel messages?","dmesg"),("Which Linux command shows free memory?","free"),("Which Linux command shows disk space?","\\bdf\\b"),("Write a shell loop that renames all .txt files to .md.",r"\$\{\w+%\.txt\}\.md|rename"),("Write a C expression that sets bit 5 of the variable reg.",r"reg \|= *\(?(1U? *<< *5|0x20|32)|reg \| *\(1U? *<< *5"),("What is 17 times 6?","102"),("What does DMA stand for?","Direct Memory Access"),("What does I2C stand for?","Inter[- ]Integrated"),("In C, what is the size of a uint32_t in bytes?","4|four"),("What is the past tense of teach?","taught"),("Which file system is read-only and compressed: ext4 or squashfs?","squashfs"),("Which tool compiles a device tree source file?","\\bdtc\\b"),("What is the boiling point of water in Celsius at sea level?","100"),("Who wrote Hamlet?","Shakespeare"),("Make this professional: send me the file fast.","(?i)please|could you|kindly"),("What signal does kill -9 send?","SIGKILL"),("What is the default SSH port?","22"),("What is 0xFF in decimal?","255"),("Which command changes file permissions in Linux?","chmod"),("What is the opposite of 'increase'?","(?i)decrease|reduce"),("How many bits are in a byte?","8|eight"),("Which keyword in C prevents compiler optimization of a register read?","volatile")]
+for name,S,L in (('small',SM,SMALL),('big',SYS,BIG)):
+    if name=='big' and m.startswith('lfm') or name=='small' and not m.startswith('lfm'): continue
+    ok=0
+    for q,p in L:
+        a=ask(S,q); hit=bool(re.search(p,a)); ok+=hit
+        if not hit: print('MISS',m,'|',q,'|',json.dumps(a,ensure_ascii=False)[:160])
+    print('SCORE',m,name,ok,'of',len(L))
