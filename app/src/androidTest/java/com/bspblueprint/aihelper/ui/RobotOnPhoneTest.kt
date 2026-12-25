@@ -52,7 +52,8 @@ class RobotOnPhoneTest {
             work[p] = (Process.getElapsedCpuTime() - began) / 8f; frames.get() / 8f
         }
         Log.i("AiHelperTest", "robot, drawings a second: $seen, the app's processor time in ms a second: $work")
-        work.forEach { (p, ms) -> assertTrue("$p takes $ms ms of a processor core each second", ms < 80f) }
+        // 57 to 115 ms while it speaks, by how fast the computer under the test phone is. An animation that is drawn at every refresh of the screen took over 800.
+        work.forEach { (p, ms) -> assertTrue("$p takes $ms ms of a processor core each second", ms < 250f) }
         seen.forEach { (p, n) -> assertTrue("$p: $n drawings a second", n <= most.getValue(p)) }
         assertTrue("it moves: $seen", seen.getValue(Hub.CallPhase.Thinking) > 1f && seen.getValue(Hub.CallPhase.Speaking) > 3f)
     }
