@@ -65,6 +65,7 @@ import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.VoiceState
+import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.update.UpdateState
 
@@ -105,7 +106,7 @@ private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
     SettingsPart.Models -> hub.downloads.values.takeIf { it.isNotEmpty() }?.let { d -> "Downloading ${d.sumOf { it.done } * 100 / d.sumOf { it.total }.coerceAtLeast(1)}%" } ?: when (hub.model) {
         ModelState.Missing -> "Not downloaded"
         ModelState.Loading -> "Loading…"
-        ModelState.Ready -> "LFM2.5 and Qwen3.5, ready"
+        ModelState.Ready -> "LFM2.5 and ${hub.big.short}, ready"
         is ModelState.Problem -> "Needs attention"
     }
     SettingsPart.Voice -> hub.speakingAs ?: hub.speakerChoice.name
@@ -208,18 +209,51 @@ internal fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T
 @Composable
 private fun ModelsPage(hub: Hub) {
     Card {
-        Models.all.forEach { m -> Column { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) } }
-        Note("Both always run on this phone. They are loaded when the app opens, and stay loaded. Each answer shows which one wrote it.")
+        Text("${Models.LFM.name}  ·  ${mb(Models.LFM.bytes)}", fontWeight = FontWeight.Medium); Note(Models.LFM.job)
         when (hub.model) {
             ModelState.Missing -> ModelDownload(hub)
             ModelState.Loading -> LoadingBar(hub.loadPart)
             else -> {
                 (hub.model as? ModelState.Problem)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
-                hub.loadedInMs?.let { Note("Loaded in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
-                TextButton(onClick = { hub.deleteModels() }, enabled = !hub.busy) { Text("Delete both (${mb(Models.all.sumOf { it.bytes })})") }
+                hub.loadedInMs?.let { Note("Loaded with ${hub.big.name} in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
             }
         }
     }
+    Heading("Who answers everything else")
+    Card {
+        hub.pickProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        val free = hub.model != ModelState.Loading && !hub.busy
+        Models.big.forEach { m ->
+            val here = m.id in hub.haveModels
+            Row(Modifier.fillMaxWidth().selectable(hub.big == m, enabled = here && free, role = Role.RadioButton) { hub.pick(m) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = hub.big == m, onClick = null, enabled = here && free)
+                Column(Modifier.padding(start = 12.dp)) { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) }
+            }
+            if (m != hub.big && !here) ModelDownload(hub, listOf(m), " and use")
+            if (m != hub.big && here) TextButton(onClick = { hub.delete(m) }, enabled = free) { Text("Delete ${m.name} (${mb(m.bytes)})") }
+        }
+        Note("All models run on this phone. Only the picked one is loaded, next to ${Models.LFM.name}. Each answer shows who wrote it.")
+    }
+    Heading("When I use another app")
+    Card {
+        var keep by remember { mutableStateOf(hub.store.keepReady) }
+        SwitchRow("Keep the models loaded", keep) { keep = it; hub.chooseKeepReady(it) }
+        Note("Android then doesn't end Thunai when you leave it for a while. A quiet notification shows it, and can free the memory. Swiping Thunai away closes it.")
+    }
+    Heading("Speed on this phone")
+    Card {
+        val auto = hub.store.threads == 0
+        val now = hub.measuring
+        val m = hub.measured
+        if (m != null) {
+            Column { Text("Reads %.1f tokens a second".format(m.now.read), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.read}.".format(m.before.read)) }
+            Column { Text("Writes %.1f tokens a second".format(m.now.write), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.write}.".format(m.before.write)) }
+        }
+        if (now != null) { LinearProgressIndicator(progress = { now }, modifier = Modifier.fillMaxWidth()); Note("Measuring with ${hub.big.name}…") }
+        else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
+        Note(if (auto) "Thunai tries the thread counts that fit this phone and keeps the fastest. It does so once by itself, while the app is open and idle. A token is about three quarters of a word." else "Pick Auto below to have the fastest setting measured.")
+    }
+    if (hub.model is ModelState.Ready || hub.model is ModelState.Problem) TextButton(onClick = { hub.deleteModels() }, enabled = !hub.busy) { Text("Delete all models") }
     if (hub.oldModelBytes > 0) {
         Heading("Old models")
         Card {
@@ -231,22 +265,22 @@ private fun ModelsPage(hub: Hub) {
     Heading("Processor cores for answers")
     Card {
         var threads by remember { mutableStateOf(hub.store.threads) }
-        Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto (${hub.autoThreads})" else "$it" }, threads) { threads = it; hub.setThreads(it) }
-        Note("Auto uses this phone's fast cores. Try 2 if the phone gets hot.")
+        Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto" else "$it" }, threads) { threads = it; hub.setThreads(it) }
+        Note("Auto uses what was fastest on this phone, or its ${hub.cores.count} fast cores until that is known. Try 2 if the phone gets hot.")
     }
 }
 
-/** The button that downloads the models, or how that stands. */
+/** The button that downloads the [wanted] models, or how that stands. */
 @Composable
-internal fun ModelDownload(hub: Hub) {
+internal fun ModelDownload(hub: Hub, wanted: List<ModelChoice> = hub.inUse, also: String = "") {
     hub.downloadProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-    val missing = Models.all.filter { it.id !in hub.haveModels }
+    val missing = wanted.filter { it.id !in hub.haveModels }
     val askNotice = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    if (hub.downloads.size < missing.size) Button(onClick = {
+    if (missing.any { hub.downloads[it.id] == null }) Button(onClick = {
         // the notification shows how far it is; the download works without it too
         if (Build.VERSION.SDK_INT >= 33) askNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
-        hub.download()
-    }) { Text((if (missing.size == 2) "Download both" else "Download ${missing.firstOrNull()?.name}") + " (${mb(missing.sumOf { it.bytes })})") }
+        hub.download(missing)
+    }) { Text((if (missing.size == 2) "Download both" else "Download$also") + " (${mb(missing.sumOf { it.bytes })})") }
     missing.forEach { m ->
         hub.downloads[m.id]?.let { dl ->
             Text("${m.name}: ${dl.percent}% of ${mb(dl.total.takeIf { it > 0 } ?: m.bytes)}" + if (dl.paused) " (waiting for the network)" else if (dl.checking) " (checking the file)" else "", style = MaterialTheme.typography.labelMedium)
@@ -254,7 +288,7 @@ internal fun ModelDownload(hub: Hub) {
             if (dl.speed > 0 && !dl.checking) Note(listOf(speedText(dl.speed), timeText(dl.total - dl.done, dl.speed), "${dl.parts.count { it.done < it.length }} connections").filter { it.isNotEmpty() }.joinToString(" · "))
         }
     }
-    if (hub.downloads.isNotEmpty()) TextButton(onClick = { hub.cancelDownload() }) { Text("Cancel") }
+    if (missing.any { hub.downloads[it.id] != null }) TextButton(onClick = { hub.cancelDownload(missing) }) { Text("Cancel") }
 }
 
 /** Every part of a download fills up in its own place. */
@@ -307,7 +341,7 @@ private fun AboutPage(hub: Hub) {
 }
 
 private val MADE_WITH = listOf(
-    "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
+    "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
     "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT", "Piper voices" to "MIT, from public domain recordings. Kathleen: CC0. Danny: CC-BY-SA 4.0, from Mimic 3.", "Kokoro" to "Apache-2.0",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )

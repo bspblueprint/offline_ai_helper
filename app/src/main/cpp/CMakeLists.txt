@@ -33,7 +33,8 @@ else()
     # Phones: the CPU part is built several times, for older and newer processors, and the app loads the fastest one the phone can run.
     set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
     set(GGML_SYSTEM_ARCH "ARM" CACHE STRING "" FORCE)
-    # Arm's own routines for these processors (KleidiAI, Apache-2.0): with Qwen2.5 1.5B they wrote 20% faster on an ARM server.
+    # Arm's own routines for these processors (KleidiAI, Apache-2.0): on an ARM server Qwen3.5 2B wrote 26 to 36% faster
+    # with them and read 11 to 16% faster, with the builds for older and for newer processors alike.
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 endif()
 

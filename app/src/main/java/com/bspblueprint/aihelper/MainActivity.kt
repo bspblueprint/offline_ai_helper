@@ -41,5 +41,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() { super.onStart(); hub.shown(true) }
+    override fun onStop() { hub.shown(false); super.onStop() }
     override fun onResume() { super.onResume(); hub.updater.checkQuietly(); hub.keepDownloading() }
 }

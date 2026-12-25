@@ -147,7 +147,7 @@ class VoiceOnPhoneTest {
 
     /** Before: Whisper began after 1.2 seconds of quiet. Now the words come during the speech. The times are this test phone's. */
     @Test fun wordsShowWhileSomeoneSpeaks() = runBlocking {
-        val speaker = SherpaSpeaker.make(app, Voices.CORI, files(Voices.CORI))
+        val speaker = SherpaSpeaker.make(app, Voices.CORI, files(Voices.CORI), lively = false)
         val asked = listOf("Open YouTube." to listOf("open", "youtube"), "Which command shows why a driver did not probe?" to listOf("command", "driver", "probe"),
             "The kernel panics because it cannot mount the root file system. What should I check first, the boot arguments or the device tree?" to listOf("mount", "check", "device"))
         val tapes = asked.map { (q, _) -> speaker.synth(q).let { (s, r) -> to16k(s, r) } }

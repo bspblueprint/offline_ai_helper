@@ -23,6 +23,7 @@ android {
         versionName = "1.0.$build"
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/thunai"}\"")
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
+        manifestPlaceholders["label"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -47,6 +48,8 @@ android {
         debug { ndk { abiFilters += if (testPhone) "x86_64" else "arm64-v8a" } }
         release {
             ndk { abiFilters += "arm64-v8a" }
+            // the APK of a pull request is an app of its own: it can be tried next to the installed one, whose key it doesn't have
+            if (testPhone) { applicationIdSuffix = ".trial"; manifestPlaceholders["label"] = "Thunai test" }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -66,6 +69,9 @@ android {
     // the CPU builds of llama.cpp are found as files in the app's library folder, so the libraries are unpacked when it is installed
     packaging {
         jniLibs.useLegacyPackaging = true
+        // One of the CPU builds is left out: on an ARM server that can run both, the one with SVE2 read 6% (Qwen3.5) to 20% (Gemma 4) slower than
+        // the one with i8mm, and wrote equally fast. A Pixel 9a would have taken it. llama.cpp then takes the next best one.
+        jniLibs.excludes += "**/libggml-cpu-android_armv9.0_1.so"
         resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*")
     }
     testOptions { unitTests.isReturnDefaultValues = true }

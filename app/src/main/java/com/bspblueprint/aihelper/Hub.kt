@@ -15,6 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bspblueprint.aihelper.llm.ChatResult
 import com.bspblueprint.aihelper.llm.Cores
+import com.bspblueprint.aihelper.llm.Measured
+import com.bspblueprint.aihelper.llm.Speed
+import com.bspblueprint.aihelper.llm.Team
+import com.bspblueprint.aihelper.llm.Threads
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
@@ -49,6 +53,7 @@ import com.bspblueprint.aihelper.web.Web
 import com.bspblueprint.aihelper.web.WebQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -119,7 +124,37 @@ class Hub(private val app: Application) {
     private var listener: Listener? = null
 
     // ---------- the models ----------
-    // Two models, loaded once in the background when the app opens. They stay in memory for as long as the app runs.
+    // Two models at a time, loaded once in the background when the app opens: the small one, and the picked one of the big ones.
+    // They stay in memory for as long as the app runs, see ReadyService.
+
+    /** The model that answers what isn't a short correction. */
+    var big by mutableStateOf(Models.big.firstOrNull { it.id == store.bigModel } ?: Models.QWEN); private set
+    /** The models that must be there to answer. */
+    val inUse get() = listOf(Models.LFM, big)
+    /** Why another model than the picked one is in use. */
+    var pickProblem by mutableStateOf<String?>(null); private set
+
+    /** Lets [m] answer from now on. It takes the place of the other big model in memory. */
+    fun pick(m: ModelChoice) {
+        if (m == big || m !in Models.big || m.id !in haveModels) return
+        pickProblem = null; store.loadsCutShort = 0
+        scope.launch {
+            // not in the middle of an answer
+            while (busy || model == ModelState.Loading || callOn) delay(200)
+            if (m == big || m.id !in haveModels) return@launch
+            big = m; store.bigModel = m.id
+            if (haveAll()) startModels()
+        }
+    }
+
+    private fun haveAll() = inUse.all { it.id in haveModels }
+
+    /** Frees the space of a big model that isn't needed to answer. */
+    fun delete(m: ModelChoice) {
+        if (busy || model == ModelState.Loading || m == big || m !in Models.big) return
+        haveModels = haveModels - m.id; store.setMeasured(m.id, null)
+        scope.launch(Dispatchers.IO) { fileOf(m).delete() }
+    }
 
     private fun fileOf(m: ModelChoice) = File(fetcher.dir, m.file)
 
@@ -135,10 +170,10 @@ class Hub(private val app: Application) {
     var loadedInMs by mutableStateOf<Long?>(null); private set
     var memoryUsed by mutableStateOf<Long?>(null); private set
 
-    /** Downloads the models that are missing. */
-    fun download() {
+    /** Downloads those of [models] that are missing. */
+    fun download(models: List<ModelChoice> = inUse) {
         downloadProblem = null
-        Models.all.filter { it.id !in haveModels && downloads[it.id] == null }.forEach { m ->
+        models.filter { it.id !in haveModels && downloads[it.id] == null }.forEach { m ->
             downloads[m.id] = Fetching(0, m.bytes, false, null, false)
             split(m)
         }
@@ -175,12 +210,16 @@ class Hub(private val app: Application) {
     private suspend fun arrived(m: ModelChoice, file: File) {
         val ok = withContext(Dispatchers.IO) { (Fetcher.looksLikeGguf(file) && file.renameTo(fileOf(m))).also { if (!it) SplitDownload.delete(file) } }
         downloads.remove(m.id)
-        if (ok) { haveModels = haveModels + m.id; if (haveModels.size == Models.all.size) startModels() }
+        if (ok) {
+            haveModels = haveModels + m.id
+            // whoever downloads another big model wants to use it
+            if (m in Models.big && m != big) pick(m) else if (haveAll() && model != ModelState.Loading) startModels()
+        }
         else downloadProblem = "The downloaded file of ${m.name} isn't a model. Download it again."
     }
 
-    fun cancelDownload() {
-        Models.all.filter { downloads[it.id] != null }.forEach { m ->
+    fun cancelDownload(models: List<ModelChoice> = Models.all) {
+        models.filter { downloads[it.id] != null }.forEach { m ->
             watchers.remove(m.id)?.cancel(); downloads.remove(m.id)
             val id = store.downloadId(m.id); store.setDownloadId(m.id, -1)
             val job = splits.remove(m.id)
@@ -215,7 +254,7 @@ class Hub(private val app: Application) {
 
     private fun startModels() {
         aheadJob?.cancel()
-        model = ModelState.Loading; loadPart = 0f
+        model = ModelState.Loading; loadPart = 0f; loadedInMs = null; memoryUsed = null
         modelJob = scope.launch { load() }
         readAhead()
     }
@@ -229,16 +268,24 @@ class Hub(private val app: Application) {
         starts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}$end").path) }
     }
 
-    private suspend fun load() = coroutineScope {
+    private suspend fun load(): Unit = coroutineScope {
+        stopMeasuring()
+        // Android ended the app twice while it was loading this model: it doesn't fit in this phone's memory
+        if (big != Models.QWEN && store.loadsCutShort >= 2) backToQwen()
+        if (!haveAll()) return@coroutineScope
         val began = SystemClock.elapsedRealtime()
-        val all = Models.all.sumOf { it.bytes }.toFloat()
+        val two = inUse
+        val all = two.sumOf { it.bytes }.toFloat()
         val before = MutableStateFlow(0f); val share = MutableStateFlow(0f)
         val showing = launch(Dispatchers.Default) { while (true) { val p = before.value + share.value * Llm.progress(); main.post { if (p > loadPart) loadPart = p }; delay(100) } }
         val r = withContext(Dispatchers.Default) {
             Llm.init(app.applicationInfo.nativeLibraryDir)
+            if (big != Models.QWEN) store.loadsCutShort++
+            // first the room that the model before it took
+            Llm.unload(big.slot)
             var bad = 0
-            for (m in Models.all) {
-                share.value = 0f; before.value = Models.all.takeWhile { it != m }.sumOf { it.bytes } / all
+            for (m in two) {
+                share.value = 0f; before.value = two.takeWhile { it != m }.sumOf { it.bytes } / all
                 val showShare = launch { delay(60); share.value = m.bytes / all }
                 bad = Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m == Models.QWEN)
                 showShare.cancel()
@@ -248,6 +295,8 @@ class Hub(private val app: Application) {
             bad
         }
         showing.cancel()
+        store.loadsCutShort = 0
+        if (r != 0 && big != Models.QWEN && Models.QWEN.id in haveModels) { backToQwen(); return@coroutineScope load() }
         loadedInMs = SystemClock.elapsedRealtime() - began
         memoryUsed = withContext(Dispatchers.Default) { android.os.Debug.getPss() * 1024 }
         Log.i("AiHelper", "models loaded ($r) in $loadedInMs ms, the app uses ${memoryUsed!! / 1_000_000} MB")
@@ -256,13 +305,53 @@ class Hub(private val app: Application) {
             1 -> ModelState.Problem("A model file couldn't be read. Delete the models and download them again.")
             else -> ModelState.Problem("There wasn't enough memory for both models. Close other apps, then open Thunai again.")
         }
+        if (onScreen) stayReady()
+    }
+
+    /** The picked model can't be used on this phone: rather another answer than none. */
+    private fun backToQwen() {
+        pickProblem = "${big.name} couldn't be loaded, probably because the phone's memory is too full. ${Models.QWEN.name} answers instead."
+        Log.w("AiHelper", pickProblem!!)
+        big = Models.QWEN; store.bigModel = null; store.loadsCutShort = 0
+        if (Models.QWEN.id !in haveModels) model = ModelState.Missing
+    }
+
+    // ---------- another app in front ----------
+
+    private var onScreen = false
+    /** True while the models have been put out of memory until the app is opened again. */
+    private var resting = false
+
+    /** Called when the app comes to the screen, and when it leaves it. */
+    fun shown(yes: Boolean) {
+        onScreen = yes
+        if (!yes) return
+        if (resting) { resting = false; startModels() }
+        stayReady()
+        measureWhenIdle()
+    }
+
+    /** Android ends apps that aren't on the screen when it needs memory, the biggest first. This asks it not to; it is allowed only from the screen. */
+    private fun stayReady() { if (store.keepReady && model == ModelState.Ready) ReadyService.start(app) }
+
+    fun chooseKeepReady(on: Boolean) { store.keepReady = on; if (on) stayReady() else ReadyService.stop(app) }
+
+    /** Gives the memory back until the app is opened again. */
+    fun rest() {
+        ReadyService.stop(app)
+        if (onScreen || busy || callOn || model != ModelState.Ready) return
+        resting = true; model = ModelState.Loading; loadPart = 0f
+        aheadJob?.cancel()
+        scope.launch(Dispatchers.Default) { stopMeasuring(); if (resting) inUse.forEach { Llm.unload(it.slot) } }
     }
 
     fun deleteModels() {
         if (busy || model == ModelState.Loading) return
         model = ModelState.Missing; loadedInMs = null; memoryUsed = null; haveModels = emptySet()
+        big = Models.QWEN; store.bigModel = null; pickProblem = null
+        ReadyService.stop(app)
         aheadJob?.cancel(); modelJob?.cancel()
-        scope.launch(Dispatchers.Default) { Models.all.forEach { Llm.unload(it.slot); fileOf(it).delete() } }
+        scope.launch(Dispatchers.Default) { stopMeasuring(); Models.all.forEach { Llm.unload(it.slot); fileOf(it).delete() } }
     }
 
     // ---------- models of older versions ----------
@@ -283,15 +372,88 @@ class Hub(private val app: Application) {
 
     // ---------- processor cores ----------
 
-    /** How many cores answer: what was picked in Settings, or else the phone's fast ones. */
-    fun threads(): Int = store.threads.takeIf { it > 0 } ?: autoThreads
+    val cores = Cores.ofThisPhone()
 
-    val autoThreads = Cores.fast()
+    /** The threads that answer: the number picked in Settings, or what was fastest when it was measured, or else as many as the phone has fast cores. */
+    private fun threads(): Threads = store.threads.takeIf { it > 0 }?.let { Threads(Team(it), Team(it)) } ?: Measured.of(store.measured(big.id))?.threads ?: Threads(cores.usual, cores.usual)
+
+    /** What was measured on this phone with the model in use. Read [measuredNow] with it, so that the screen follows. */
+    val measured: Measured? get() { measuredNow; return Measured.of(store.measured(big.id)) }
+    private var measuredNow by mutableStateOf(0)
+    /** How far a measurement is, 0 to 1. */
+    var measuring by mutableStateOf<Float?>(null); private set
+    private var measureJob: Job? = null
+    private var idleJob: Job? = null
+
+    private fun idle() = model == ModelState.Ready && !busy && !checking && waiting == null && !listening && !transcribing && !speaking && !callOn && !splitting && noteWork == null && aheadJob?.isActive != true
+
+    /** Measures once for each model, while the app is open and has nothing to do. A question ends it; it then begins again later. */
+    private fun measureWhenIdle() {
+        if (idleJob?.isActive == true) return
+        idleJob = scope.launch {
+            var quiet = 0
+            while (onScreen && (store.threads > 0 || store.measured(big.id) == null)) {
+                delay(1000)
+                quiet = if (idle() && !phone.savesPower()) quiet + 1 else 0
+                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { measureSpeed(); quiet = 0 }
+            }
+        }
+    }
+
+    /** Tries the thread counts that fit this phone, in turns, and keeps the fastest for writing and for reading. */
+    fun measureSpeed() {
+        if (measureJob?.isActive == true || !idle() || store.threads > 0) return
+        val m = big; val usual = cores.usual
+        // begun at once, so that the screen shows it and its end is always reached
+        measureJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var picked: Threads? = null
+            try {
+                measuring = 0f
+                val steps = cores.teams.size * 2 + 4; var step = 0
+                suspend fun speed(t: Threads): Speed {
+                    if (big != m || model != ModelState.Ready) throw CancellationException()
+                    val s = withContext(Dispatchers.Default) { Llm.use(m.slot, t); Llm.speed(m.slot, 48, 10) } ?: throw CancellationException()
+                    measuring = ++step / steps.toFloat()
+                    return s
+                }
+                val best = mutableMapOf<Team, Speed>()
+                repeat(2) { for (t in cores.teams) { val s = speed(Threads(t, t)); val had = best[t]; best[t] = if (had == null) s else Speed(maxOf(s.read, had.read), maxOf(s.write, had.write)) } }
+                var choice = Cores.best(usual, best)
+                // the fastest of many can be so by chance: once more, in turns with what was used before
+                val old = mutableListOf<Speed>(); val new = mutableListOf<Speed>()
+                repeat(2) { old += speed(Threads(usual, usual)); new += speed(choice) }
+                fun List<Speed>.mean() = Speed(sumOf { it.read } / size, sumOf { it.write } / size)
+                val before = old.mean(); var now = new.mean()
+                if (now.read < before.read || now.write < before.write) {
+                    choice = Threads(if (now.write < before.write) usual else choice.write, if (now.read < before.read) usual else choice.read)
+                    now = Speed(maxOf(now.read, before.read), maxOf(now.write, before.write))
+                }
+                if (choice == Threads(usual, usual)) now = before
+                picked = choice
+                store.setMeasured(m.id, Measured(choice, before, now).toString()); measuredNow++
+                Log.i("AiHelper", "measured ${m.id}: $best; $choice; before $before, now $now")
+            } finally {
+                // one block for all: coming back from another thread, a cancelled job would not get to the last line
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.Default) { if (big == m) { val t = picked ?: threads(); Llm.use(m.slot, t); Llm.use(Models.LFM.slot, t) } }
+                    measuring = null
+                }
+            }
+        }
+    }
+
+    /** A question goes first. */
+    private suspend fun stopMeasuring() {
+        val job = measureJob?.takeIf { !it.isCompleted } ?: return
+        job.cancel()
+        while (!job.isCompleted) { Llm.stop(); delay(20) }
+    }
 
     fun setThreads(n: Int) {
         if (n == store.threads) return
         store.threads = n
         if (model == ModelState.Ready && !busy) startModels()
+        if (n == 0 && onScreen) measureWhenIdle()
     }
 
     fun systemInfo(): String = runCatching { Llm.systemInfo() }.getOrDefault("")
@@ -311,7 +473,7 @@ class Hub(private val app: Application) {
             if (model != ModelState.Ready || busy) return@launch
             val history = messages.toList()
             withContext(Dispatchers.Default) {
-                Llm.chat(Models.QWEN.slot, Prompt.build(history, ""), 0, 0f) { false }
+                Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false }
             }
         }
     }
@@ -335,7 +497,7 @@ class Hub(private val app: Application) {
     }
 
     /** Has the big model answer the last question, when the small one's answer wasn't good enough. */
-    fun askQwen() {
+    fun askBig() {
         val last = messages.lastOrNull() ?: return
         val q = messages.getOrNull(messages.size - 2)?.takeIf { it.role == "user" && last.model == Models.LFM.short } ?: return
         if (busy || waiting != null || checking || model != ModelState.Ready) return
@@ -351,14 +513,14 @@ class Hub(private val app: Application) {
     /** The apps that were asked about: "Which one, Maps or Google Maps?" */
     private var whichApp: List<AppName>? = null
 
-    /** The model for [q]: the small one only for a short correction or rewording that it calls SIMPLE itself. */
+    /** The model for [q]: the small one, only for a short correction or rewording that it calls SIMPLE itself. */
     private suspend fun route(q: String): ModelChoice {
-        if (!Route.maybeSimple(q)) return Models.QWEN
+        if (!Route.maybeSimple(q)) return big
         val began = SystemClock.elapsedRealtime()
         val label = StringBuilder()
         withContext(Dispatchers.Default) { Llm.chat(Models.LFM.slot, Route.question(q), 4, 0f) { label.append(it); true } }
         Log.i("AiHelper", "label '$label' in ${SystemClock.elapsedRealtime() - began} ms")
-        return if (Route.isSimple(label.toString())) Models.LFM else Models.QWEN
+        return if (Route.isSimple(label.toString())) Models.LFM else big
     }
 
     /** Does what [q] asks for, if the app can do that itself. False when it is a question for the model. */
@@ -462,7 +624,8 @@ class Hub(private val app: Application) {
         messages += reply
         busy = true
         try {
-            val by = if (again) Models.QWEN else route(q)
+            stopMeasuring()
+            val by = if (again) big else route(q)
             reply.model = by.short
             val small = by == Models.LFM
             val found: List<Hit> = if (store.useNotes && !small && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
@@ -959,7 +1122,7 @@ class Hub(private val app: Application) {
         // nothing slow happens here: this runs while the screen is being drawn
         Models.all.forEach { m -> store.downloadId(m.id).takeIf { it >= 0 }?.let { downloads[m.id] = Fetching(0, m.bytes, false, null, false); watch(m, it) } }
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
-        if (haveModels.size == Models.all.size) model = ModelState.Loading
+        if (haveAll()) model = ModelState.Loading
         // a download in parts goes on where it was when the app was closed
         Models.all.filter { it.id !in haveModels && downloads[it.id] == null && SplitDownload.begun(splitFile(it)) }.forEach { m -> downloads[m.id] = Fetching(0, m.bytes, false, null, false); split(m) }
         val last = chatId
