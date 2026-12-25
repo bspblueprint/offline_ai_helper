@@ -23,6 +23,7 @@ android {
         versionName = "1.0.$build"
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/thunai"}\"")
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
+        manifestPlaceholders["label"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -47,6 +48,8 @@ android {
         debug { ndk { abiFilters += if (testPhone) "x86_64" else "arm64-v8a" } }
         release {
             ndk { abiFilters += "arm64-v8a" }
+            // the APK of a pull request is an app of its own: it can be tried next to the installed one, whose key it doesn't have
+            if (testPhone) { applicationIdSuffix = ".trial"; manifestPlaceholders["label"] = "Thunai test" }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
