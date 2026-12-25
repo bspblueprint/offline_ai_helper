@@ -116,7 +116,7 @@ fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = page == Page.Chat,
-            drawerContent = { ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant) { Drawer(hub, go) } },
+            drawerContent = { ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant, drawerContentColor = MaterialTheme.colorScheme.onSurface) { Drawer(hub, go) } },
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding()) {

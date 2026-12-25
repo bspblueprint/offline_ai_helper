@@ -128,7 +128,7 @@ private fun SettingsList(hub: Hub, open: (SettingsPart?) -> Unit) {
         listOf(SettingsPart.Models, SettingsPart.Voice, SettingsPart.Speech, SettingsPart.Internet),
         listOf(SettingsPart.Look, SettingsPart.Updates, SettingsPart.About),
     ).forEach { group ->
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Column {
                 group.forEachIndexed { i, p ->
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 64.dp))
@@ -157,7 +157,7 @@ internal fun PartRow(part: SettingsPart, summary: String, onClick: () -> Unit) {
 
 @Composable
 internal fun Card(content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }

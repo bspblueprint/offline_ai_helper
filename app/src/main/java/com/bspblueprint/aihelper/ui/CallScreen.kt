@@ -31,6 +31,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.R
 import kotlinx.coroutines.delay
+
+/** The same red in the light and in the dark, as on the phone's own call screen. */
+private val EndRed = Color(0xFFC93B33)
 
 /** The live voice chat: a robot that listens, thinks and speaks, with what was said under it. */
 @Composable
@@ -83,12 +88,12 @@ internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level:
                 },
                 style = type.titleMedium, textAlign = TextAlign.Center,
             )
-            // a place of its own, so that the robot doesn't move when the words come
-            Column(Modifier.weight(0.6f).fillMaxWidth().padding(vertical = 16.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            // a place of its own, so that the robot doesn't move when the words come; larger text gets more of it
+            Column(Modifier.weight((0.6f * LocalDensity.current.fontScale).coerceIn(0.6f, 1.1f)).fillMaxWidth().padding(vertical = 16.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 if (heard.isNotEmpty()) Text("You: $heard", style = type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 if (reply.isNotEmpty()) Text(reply.replace(Regex("```[\\s\\S]*?(```|$)"), "[command on screen]").takeLast(220), style = type.bodyLarge, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            Surface(onClick = onEnd, shape = CircleShape, color = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError, modifier = Modifier.size(64.dp)) {
+            Surface(onClick = onEnd, shape = CircleShape, color = EndRed, contentColor = Color.White, modifier = Modifier.size(64.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), contentDescription = "End live chat", modifier = Modifier.size(28.dp)) }
             }
             Spacer(Modifier.height(6.dp))
