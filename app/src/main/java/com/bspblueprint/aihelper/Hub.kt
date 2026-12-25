@@ -427,7 +427,7 @@ class Hub(private val app: Application) {
                 if (vulkan && GpuTrial.possible(app) && store.gpu(Models.GEMMA.id) == null) {
                     tryingWay = Trying(steps.size + more + 1, steps.size + more + 1, "Gemma 4 with llama.cpp, graphics chip (Vulkan)")
                     WayTrial.rest(app)
-                    store.setGpu(Models.GEMMA.id, GpuTrial.run(app, other!!, threads(), noThink = Models.GEMMA.noThink, careful = true).toString()); measuredNow++
+                    store.setGpu(Models.GEMMA.id, GpuTrial.run(app, other, threads(), noThink = Models.GEMMA.noThink, careful = true).toString()); measuredNow++
                 }
                 store.triedAll = 2
                 if (full) store.comparison = 2
