@@ -22,7 +22,7 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 - **Opens apps:** say or type "open YouTube". This doesn't use the model. If the name could mean several apps, or was only half understood, Thunai asks. The list of your apps stays on the phone.
 - **Looks up small things** when the phone is online, so that a small model can answer them too: "who is…", news, the weather in a town, and money rates. See "What is sent". It can be switched off in Settings, and without internet nothing changes.
 - **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words. The main voice is [Piper](https://github.com/rhasspy/piper): Cori (UK), Kristin, Linda, Norman, John or Bryce (US), 67 MB each. Kathleen and Danny (US) are lighter, for slower phones: about a quarter less work, with a plainer sound. Every voice has a short sample in the app, to hear before downloading. Android's own voice needs no download and is the backup when the picked voice isn't there. Kokoro is still there for very fast phones. To speak your questions, tap the microphone; the words show while you speak, and it stops when you pause. Parakeet 110M (108 MB) turns speech into text. Everything is run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). English only.
-- **Live voice chat:** tap the round button and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. Tap the circle to cut in.
+- **Live voice chat:** tap the robot next to the microphone and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. A small robot shows whether it listens, thinks or speaks. Tap it to cut in.
 - **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
 
@@ -84,7 +84,7 @@ A model this small is good for everyday questions, short writing and explanation
 
 ## Building
 
-GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models.
+GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK is called "Thunai trial" and installs beside the released app, with its own chats and models.
 
 ## Licences
 

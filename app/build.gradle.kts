@@ -23,6 +23,8 @@ android {
         versionName = "1.0.$build"
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/thunai"}\"")
         externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared") } }
+        buildConfigField("boolean", "TRIAL", "false")
+        manifestPlaceholders["label"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -51,6 +53,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (keyFile != null) "fixed" else "debug")
+            // An APK that isn't built from main is a trial: another app to Android, with its own name, chats and models. It installs beside Thunai.
+            if (testPhone) {
+                applicationIdSuffix = ".trial"
+                versionNameSuffix = "-trial"
+                manifestPlaceholders["label"] = "Thunai trial"
+                buildConfigField("boolean", "TRIAL", "true")
+            }
         }
     }
 

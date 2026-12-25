@@ -1,0 +1,68 @@
+package com.bspblueprint.aihelper.ui
+
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.bspblueprint.aihelper.AiApp
+import com.bspblueprint.aihelper.Hub
+import com.bspblueprint.aihelper.ModelState
+import com.bspblueprint.aihelper.Prompt
+import com.bspblueprint.aihelper.llm.Llm
+import com.bspblueprint.aihelper.llm.Models
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
+
+/** The robot on a real screen, with the phone's own clock: how often it is drawn, and whether the model writes slower next to it. */
+@RunWith(AndroidJUnit4::class)
+class RobotOnPhoneTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+
+    private fun onScreen(test: (show: (Hub.CallPhase?) -> Unit, frames: AtomicInteger) -> Unit) {
+        val activity = inst.startActivitySync(Intent(inst.targetContext, ComponentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ComponentActivity
+        var phase by mutableStateOf<Hub.CallPhase?>(null)
+        val frames = AtomicInteger()
+        val counter = Window.OnFrameMetricsAvailableListener { _, _, dropped -> frames.addAndGet(1 + dropped) }
+        inst.runOnMainSync {
+            activity.window.addOnFrameMetricsAvailableListener(counter, Handler(Looper.getMainLooper()))
+            activity.setContent { AppTheme("dark") { phase?.let { CallView(it, "What is a device tree?", "A device tree describes the hardware.", { 0f }, {}, {}) } } }
+        }
+        try { test({ p -> inst.runOnMainSync { phase = p }; Thread.sleep(1500) }, frames) } finally { inst.runOnMainSync { activity.finish() } }
+    }
+
+    @Test fun itIsDrawnOnlyAFewTimesASecond() = onScreen { show, frames ->
+        val most = mapOf(Hub.CallPhase.Listening to 4f, Hub.CallPhase.Thinking to 6f, Hub.CallPhase.Speaking to 14f)
+        val seen = most.keys.associateWith { p -> show(p); frames.set(0); Thread.sleep(8000); frames.get() / 8f }
+        Log.i("AiHelperTest", "robot, drawings a second: $seen")
+        seen.forEach { (p, n) -> assertTrue("$p: $n drawings a second", n <= most.getValue(p)) }
+        assertTrue("it moves: $seen", seen.getValue(Hub.CallPhase.Thinking) > 1.5f && seen.getValue(Hub.CallPhase.Speaking) > 4f)
+    }
+
+    @Test fun theModelWritesAsFastBesideIt() {
+        val hub = (inst.targetContext.applicationContext as AiApp).hub
+        val end = SystemClock.elapsedRealtime() + 180_000
+        while (hub.model == ModelState.Loading && SystemClock.elapsedRealtime() < end) Thread.sleep(200)
+        assumeTrue("the models are on the phone", hub.model == ModelState.Ready)
+        fun speed(): Double = Llm.chat(Models.QWEN.slot, listOf("system" to Prompt.SYSTEM, "user" to "Explain what a device tree is, in detail."), 40, 0f) { true }.tokensPerSecond
+        speed()
+        onScreen { show, _ ->
+            val without = mutableListOf<Double>(); val beside = mutableListOf<Double>()
+            repeat(4) { show(null); without += speed(); show(Hub.CallPhase.Thinking); beside += speed() }
+            Log.i("AiHelperTest", "tokens a second with nothing on the screen $without, beside the thinking robot $beside")
+            // the test phone shares its computer with others, so single runs differ; the best ones are compared
+            assertTrue("$without, beside the robot $beside", beside.max() > without.max() * 0.8)
+        }
+    }
+}
