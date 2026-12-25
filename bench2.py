@@ -15,7 +15,7 @@ rng=np.random.default_rng(1)
 for sec in (1,3,5,10):
     x=rng.normal(0,0.02,16000*sec); t0=time.time(); h=hear(x); print('NOISE',sec,'s ->',repr(h),'%.2f s'%(time.time()-t0),rss())
     print('SILENCE',sec,repr(hear(np.zeros(16000*sec))))
-x=rng.normal(0,0.02,16000*25);hear(x);print('MEM after 25 s of sound',rss())
+x=rng.normal(0,0.02,16000*25);hear(x);print('MEM after 25 s of sound',rss()); import ctypes; ctypes.CDLL('libc.so.6').malloc_trim(0); print('MEM trimmed',rss())
 ta=lambda s:sum('\u0b80'<=c<='\u0bff' for c in s); la=lambda s:sum(c.isascii() and c.isalpha() for c in s)
 if sys.argv[1]=='detect':
     S=sets(['ta_ask','ta_ask_noisy','en_ask','en_lecture','en_ask_noisy'])
@@ -29,7 +29,7 @@ if sys.argv[1]=='detect':
             print('DETECT',k,'first',cut,'s',c,'%.2f s each'%(t/len(v)))
 else:
     from huggingface_hub import HfApi
-    a=HfApi(); f=[(x.path,getattr(x,'size',0)) for x in a.list_repo_tree('espnet/yodas2','data/ta100',repo_type='dataset',recursive=True)]
+    a=HfApi(); f=[(x.path,getattr(x,'size',0)) for x in a.list_repo_tree('espnet/yodas2','data/ta000',repo_type='dataset',recursive=True)]
     ts=[q for q,_ in f if q.endswith('.json') and 'text' in q]; au=[(q,s) for q,s in f if q.endswith('.tar.gz')]; print('yodas',len(f),ts[:3])
     for k0 in range(3):
         T=json.load(open(get('espnet/yodas2',ts[k0],repo_type='dataset'))); T={v['audio_id']:v['text'] for v in T}
@@ -42,9 +42,9 @@ else:
             c=0
             for k,t in T[i].items():
                 e=re.search(r'-(\d+)-(\d+)$',k); s0,s1=int(e[1])/100,int(e[2])/100
-                if 3<s1-s0<12 and ta(t)>15:
+                if 3<s1-s0<12 and len(t)>15:
                     y=x[int(s0*sr):int(s1*sr)]; y=soxr.resample(y,sr,16000) if sr!=16000 else y
                     print('  CAP',t,'\n  HYP',hear(y)); c+=1
-                    if c>=4: break
+                    if c>=2: break
             vids+=c>0
-            if vids>=15: break
+            if vids>=18: break
