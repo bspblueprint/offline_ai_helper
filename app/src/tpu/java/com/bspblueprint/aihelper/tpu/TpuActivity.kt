@@ -87,6 +87,7 @@ internal fun TpuScreen(t: TpuTest, onOpen: () -> Unit) {
             when {
                 started == null -> {
                     Note("Thunai asks Google's TPU service on this phone to run a small model, Gemma 3 1B.")
+                    Note("First tap \"Free the memory\" in the notification of your other Thunai: it keeps Gemma 4 loaded, and both together may be too much.")
                     if (!t.have(TpuTest.GEMMA3)) {
                         Note("The model comes from Hugging Face. It is Google's, and using it means accepting the Gemma terms of use.")
                         TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TpuTest.TERMS))) } }) { Text("Read the terms") }

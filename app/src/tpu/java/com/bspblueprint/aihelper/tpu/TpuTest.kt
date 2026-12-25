@@ -124,7 +124,7 @@ class TpuTest(private val app: Context) {
     /** What Android wrote about this app's own processes since then, only the lines about the TPU. An app can't see those of others. */
     private fun log(since: Date): String = runCatching {
         val p = ProcessBuilder("logcat", "-d", "-v", "brief", "-T", SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(since)).redirectErrorStream(true).start()
-        p.inputStream.bufferedReader().useLines { l -> l.filter { it.firstOrNull() in "WEF" && Regex("tachyon|edgetpu|darwinn|tpu|npu|hetero|linker|avc:|DEBUG|libc ", RegexOption.IGNORE_CASE).containsMatchIn(it) }.map { it.take(220) }.toList().takeLast(30).joinToString("\n") }
+        p.inputStream.bufferedReader().useLines { l -> l.filter { (it.startsWith("W/") || it.startsWith("E/") || it.startsWith("F/")) && Regex("tachyon|edgetpu|darwinn|tpu|npu|hetero|linker|avc:|DEBUG|libc ", RegexOption.IGNORE_CASE).containsMatchIn(it) }.map { it.take(220) }.toList().takeLast(30).joinToString("\n") }
     }.getOrDefault("")
 
     // ---------- 2. is it better? ----------
