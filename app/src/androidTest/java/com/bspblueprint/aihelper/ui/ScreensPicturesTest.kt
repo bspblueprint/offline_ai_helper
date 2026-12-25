@@ -70,7 +70,7 @@ class ScreensPicturesTest {
             phase = Hub.CallPhase.Listening; heard = ""; reply = ""; still = Moves.face(Mood.Idle, 0); picture("$name-call-1-idle")
             still = Moves.face(Mood.Attentive, 0, 0.7f); heard = q; picture("$name-call-2-attentive")
             phase = Hub.CallPhase.Thinking; still = Moves.face(Mood.Thinking, 600); picture("$name-call-3-thinking")
-            phase = Hub.CallPhase.Speaking; reply = a; still = Moves.face(Mood.Speaking, 150); picture("$name-call-4-speaking")
+            phase = Hub.CallPhase.Speaking; reply = a; still = Moves.face(Mood.Speaking, 180); picture("$name-call-4-speaking")
             screen.onNodeWithContentDescription("End live chat", useUnmergedTree = true).assertIsDisplayed()
             val robot = screen.onNodeWithContentDescription("Thunai").getUnclippedBoundsInRoot()
             assertTrue("the robot keeps its size: $name $robot", robot.width >= 130.dp && robot.height >= 140.dp)

@@ -3,6 +3,7 @@ package com.bspblueprint.aihelper.ui
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Window
@@ -44,8 +45,14 @@ class RobotOnPhoneTest {
 
     @Test fun itIsDrawnOnlyAFewTimesASecond() = onScreen { show, frames ->
         val most = mapOf(Hub.CallPhase.Listening to 4f, Hub.CallPhase.Thinking to 4f, Hub.CallPhase.Speaking to 9f)
-        val seen = most.keys.associateWith { p -> show(p); frames.set(0); Thread.sleep(8000); frames.get() / 8f }
-        Log.i("AiHelperTest", "robot, drawings a second: $seen")
+        val work = mutableMapOf<Hub.CallPhase, Float>()
+        val seen = most.keys.associateWith { p ->
+            show(p); frames.set(0); val began = Process.getElapsedCpuTime()
+            Thread.sleep(8000)
+            work[p] = (Process.getElapsedCpuTime() - began) / 8f; frames.get() / 8f
+        }
+        Log.i("AiHelperTest", "robot, drawings a second: $seen, the app's processor time in ms a second: $work")
+        work.forEach { (p, ms) -> assertTrue("$p takes $ms ms of a processor core each second", ms < 80f) }
         seen.forEach { (p, n) -> assertTrue("$p: $n drawings a second", n <= most.getValue(p)) }
         assertTrue("it moves: $seen", seen.getValue(Hub.CallPhase.Thinking) > 1f && seen.getValue(Hub.CallPhase.Speaking) > 3f)
     }
@@ -61,8 +68,9 @@ class RobotOnPhoneTest {
             val without = mutableListOf<Double>(); val thinking = mutableListOf<Double>(); val speaking = mutableListOf<Double>()
             repeat(3) { show(null); without += speed(); show(Hub.CallPhase.Thinking); thinking += speed(); show(Hub.CallPhase.Speaking); speaking += speed() }
             Log.i("AiHelperTest", "tokens a second with nothing on the screen $without, beside the thinking robot $thinking, beside the speaking robot $speaking")
-            // the test phone shares its computer with others, so single runs differ; the best ones are compared
-            assertTrue("$without, thinking $thinking, speaking $speaking", minOf(thinking.max(), speaking.max()) > without.max() * 0.7)
+            // The test phone has no graphics chip: its processor paints every picture, and the model waits for that. A real phone's doesn't, so
+            // this only catches an animation that takes the processor away, as the screen before this robot did: next to it the model wrote 0.1 tokens a second here.
+            assertTrue("$without, thinking $thinking, speaking $speaking", minOf(thinking.max(), speaking.max()) > without.max() * 0.5)
         }
     }
 }

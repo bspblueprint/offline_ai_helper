@@ -68,7 +68,7 @@ internal object Moves {
     private val syllables = floatArrayOf(0.35f, 0.9f, 0.5f, 0.15f, 0.7f, 1f, 0.4f, 0f, 0.6f, 0.25f, 0.85f, 0.45f, 0f)
 
     /** How often the face can change in a mood, in milliseconds. */
-    fun step(mood: Mood) = when (mood) { Mood.Idle -> 60L; Mood.Attentive -> 100L; Mood.Thinking -> 100L; Mood.Speaking -> 150L }
+    fun step(mood: Mood) = when (mood) { Mood.Idle -> 60L; Mood.Attentive -> 100L; Mood.Thinking -> 100L; Mood.Speaking -> 180L }
 
     /** The face after [ms] in [mood]. [level] is how loud the voice is, 0 to 1. */
     fun face(mood: Mood, ms: Long, level: Float = 0f): Face {
