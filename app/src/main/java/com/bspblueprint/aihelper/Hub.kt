@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.bspblueprint.aihelper.commands.CommandList
 import com.bspblueprint.aihelper.llm.ChatResult
 import com.bspblueprint.aihelper.llm.Cores
 import com.bspblueprint.aihelper.llm.Measured
@@ -98,6 +99,8 @@ class Hub(private val app: Application) {
     val phone = Phone(app)
     val apps = Apps(app)
     val photos = Photos(app)
+    /** The commands of assets/commands.tsv. Read when the first question comes, which takes a few milliseconds. */
+    private val commands by lazy { app.assets.open("commands.tsv").bufferedReader().useLines { CommandList(it) } }
     val chats = Chats(app.filesDir)
     private val scope = MainScope()
     private val main = Handler(Looper.getMainLooper())
@@ -915,8 +918,9 @@ class Hub(private val app: Application) {
             val hits = if (inCall) found.take(1) else found
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
             val added = (if (WebQuestion.isWriting(q)) "" else PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() })) + if (inCall) Prompt.SPOKEN else ""
+            val listed = if (small || with != null) emptyList() else withContext(Dispatchers.Default) { commands.find(q, asked(history).lastOrNull()) }
             // small things that a small model can't know are looked up, when the phone is online; the notes come first
-            val lookup = if (!store.useWeb || small || with != null || hits.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
+            val lookup = if (!store.useWeb || small || with != null || hits.isNotEmpty() || listed.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
             val web = if (lookup != null && withContext(Dispatchers.IO) { phone.network() } != null) Web.find(lookup, brief = inCall) else null
             if (web == null && lookup is Lookup.News) {
                 val said = "News isn't available right now, because I can't reach it on the internet."
@@ -925,7 +929,7 @@ class Hub(private val app: Application) {
             }
             // a percentage, total, difference or average: the model finds the numbers, the code does the sum
             val given = WebQuestion.given(asked(history))
-            val sum = if (small || with != null || hits.isNotEmpty()) null else Sums.needed(q, given)
+            val sum = if (small || with != null || hits.isNotEmpty() || listed.isNotEmpty()) null else Sums.needed(q, given)
             if (sum != null) {
                 val wanted = StringBuilder(); var enough = false
                 val r = withContext(Dispatchers.Default) {
@@ -944,8 +948,9 @@ class Hub(private val app: Application) {
                 if (r.code == ChatResult.STOPPED && !enough) { reply.text = "(stopped)"; return reply.text to false }
                 // the numbers weren't there, or not where the model looked: an ordinary answer then
             }
-            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + (if (hits.isEmpty() && web == null) (if (sum != null) Prompt.SUM else Prompt.hint(q)) else "") + added
+            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromList(listed) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + (if (hits.isEmpty() && web == null) (if (sum != null) Prompt.SUM else Prompt.hint(q)) else "") + added
             user.sent = withNotes
+            reply.commands = listed.map { it.text }
             if (hits.isNotEmpty()) { reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()
             var shown = 0L

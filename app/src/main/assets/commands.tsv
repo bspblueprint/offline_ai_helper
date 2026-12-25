@@ -1,0 +1,283 @@
+# Thunai's own command list: what Gemma is given for a question about Linux, U-Boot or GDB. See "The command list" in the README.
+# One entry a line, five fields with a tab between them:
+#   group     linux, uboot or gdb
+#   command   as it is typed. Example values: bus 1, address 0x50, eth0, /dev/mmcblk0
+#   what      what it does, in one or two short sentences. This is what the model explains from
+#   words     other words people ask with
+#   source    where it was checked
+#
+# ---------------- Linux: I2C, SPI, GPIO and other buses ----------------
+linux	i2cdetect -l	Lists the I2C buses of the board, with the number and name of each.	i2c buses adapters show available	i2cdetect(8)
+linux	i2cdetect -y 1	Scans I2C bus 1 and shows the addresses that answer. UU means that a driver is using that address.	i2c bus scan find devices addresses connected	i2cdetect(8)
+linux	i2cdetect -F 1	Shows which functions the adapter of I2C bus 1 supports.	i2c adapter functionality functions supported	i2cdetect(8)
+linux	i2cget -y 1 0x50 0x00	Reads one byte from register 0x00 of the chip at address 0x50 on I2C bus 1. A w at the end reads a word.	i2c read register byte chip device eeprom	i2cget(8)
+linux	i2cset -y 1 0x50 0x10 0xff	Writes the byte 0xff to register 0x10 of the chip at address 0x50 on I2C bus 1. A wrong write can change or damage a chip.	i2c write register byte chip device set	i2cset(8)
+linux	i2cdump -y 1 0x50	Shows all registers of the chip at address 0x50 on I2C bus 1.	i2c dump read all registers eeprom contents	i2cdump(8)
+linux	i2ctransfer -y 1 w2@0x50 0x00 0x10 r4	Sends the two bytes 0x00 0x10 to address 0x50 on I2C bus 1, then reads four bytes back in the same transfer. It fits chips with 16-bit registers.	i2c combined transfer message 16-bit register repeated start	i2ctransfer(8)
+linux	echo tmp102 0x48 > /sys/bus/i2c/devices/i2c-1/new_device	Tells the kernel by hand that a tmp102 is at address 0x48 on I2C bus 1. Needs root. delete_device with the address removes it again.	i2c instantiate add device manually sysfs driver bind new_device	kernel Documentation/i2c/instantiating-devices.rst
+linux	ls /sys/bus/i2c/devices/	Lists the I2C devices and buses that the kernel knows, such as 1-0050 for address 0x50 on bus 1.	i2c devices registered kernel sysfs known	kernel Documentation/i2c/dev-interface.rst
+linux	ls /dev/spidev*	Lists the SPI devices that programs can use directly, such as /dev/spidev0.0 for bus 0, chip select 0.	spi devices buses available show userspace	kernel Documentation/spi/spidev.rst
+linux	spidev_test -D /dev/spidev0.0 -v	Sends a test pattern over SPI and shows what was sent and received. With MOSI and MISO joined, both are the same. It is in tools/spi of the kernel source.	spi loopback test transfer check	kernel tools/spi/spidev_test.c
+linux	ls /sys/bus/spi/devices/	Lists the SPI devices that the kernel knows, such as spi0.0.	spi devices registered kernel sysfs known	kernel Documentation/spi/spi-summary.rst
+linux	gpiodetect	Lists the GPIO chips of the board, with their labels and number of lines.	gpio chips controllers show available libgpiod	gpiodetect(1)
+linux	gpioinfo	Shows every GPIO line: its number, name, direction and who uses it.	gpio lines pins used consumer state direction show libgpiod	gpioinfo(1)
+linux	gpioget -c gpiochip0 5	Reads GPIO line 5 of gpiochip0, with libgpiod version 2. With version 1 it is: gpioget gpiochip0 5	gpio read value pin input libgpiod userspace	gpioget(1), libgpiod 2 and 1.6
+linux	gpioset -c gpiochip0 5=1	Sets GPIO line 5 of gpiochip0 high, with libgpiod version 2, and holds it until the command ends. With version 1 it is: gpioset gpiochip0 5=1	gpio write drive output high low pin toggle libgpiod userspace	gpioset(1), libgpiod 2 and 1.6
+linux	gpiomon -c gpiochip0 5	Waits for changes on GPIO line 5 of gpiochip0 and prints each edge, with libgpiod version 2. With version 1 it is: gpiomon gpiochip0 5	gpio monitor edge interrupt events watch pin libgpiod	gpiomon(1), libgpiod 2 and 1.6
+linux	cat /sys/kernel/debug/gpio	Shows the GPIO lines that the kernel has given out, with their direction and level. Needs root and debugfs.	gpio debugfs state requested lines kernel	kernel drivers/gpio/gpiolib.c
+linux	cat /sys/kernel/debug/pinctrl/*/pinmux-pins	Shows which function and driver each pin has been given. Needs root and debugfs.	pinctrl pinmux pin mux multiplexing function owner conflict	kernel drivers/pinctrl/pinmux.c
+linux	lsusb	Lists the USB devices with bus number, vendor and product ID.	usb devices show connected vendor product id	lsusb(8)
+linux	lsusb -t	Shows the USB devices as a tree, with the driver and speed of each.	usb devices tree driver speed	lsusb(8)
+linux	lspci -nnk	Lists the PCI devices with their vendor and device IDs and the kernel driver in use.	pci pcie devices driver in use vendor id show	lspci(8)
+linux	lspci -vvv	Shows all details of the PCI devices, such as BARs, link speed and capabilities. Root sees more.	pci pcie details bar link speed width capabilities verbose	lspci(8)
+linux	setpci -s 01:00.0 COMMAND	Reads the COMMAND register of PCI device 01:00.0. With =value after the name it writes it.	pci pcie config space register read write	setpci(8)
+linux	echo 1 > /sys/bus/pci/rescan	Makes the kernel look for PCI devices again. Needs root.	pci pcie rescan hotplug detect again	kernel Documentation/ABI/testing/sysfs-bus-pci
+# ---------------- Linux: kernel log, modules, device tree ----------------
+linux	dmesg	Shows the messages of the running kernel, from its ring buffer.	kernel log messages boot see print ring buffer basics	dmesg(1)
+linux	dmesg -w	Shows the kernel messages and goes on showing new ones as they come.	kernel log follow live continuously wait new messages watch	dmesg(1)
+linux	dmesg -T	Shows the kernel messages with readable times. They can be wrong after the system was suspended.	kernel log human readable timestamps clock	dmesg(1)
+linux	dmesg --level=err,warn	Shows only the errors and warnings of the kernel.	kernel log errors warnings filter only	dmesg(1)
+linux	dmesg -n 8	Lets kernel messages of every level, also debug, appear on the console. Needs root.	kernel console loglevel printk level verbose	dmesg(1)
+linux	journalctl -k -b -1	Shows the kernel messages of the boot before this one, on a system with systemd that keeps its journal.	kernel log previous last boot crash systemd journal	journalctl(1)
+linux	journalctl -u name.service -f	Follows the log of one systemd service.	service log follow systemd unit journal	journalctl(1)
+linux	echo 'file mydriver.c +p' > /proc/dynamic_debug/control	Turns on the pr_debug and dev_dbg messages of mydriver.c. Needs CONFIG_DYNAMIC_DEBUG and root.	dynamic debug dev_dbg pr_debug enable messages driver	kernel Documentation/admin-guide/dynamic-debug-howto.rst
+linux	lsmod	Lists the loaded kernel modules, their size and what uses them.	kernel modules loaded drivers show	lsmod(8)
+linux	insmod ./mydriver.ko	Loads exactly the one module file that is named. It does not load the modules that this one depends on.	kernel module insert load file driver	insmod(8)
+linux	modprobe mydriver	Loads a module by its name from /lib/modules, and first the modules it depends on, as listed in modules.dep.	kernel module load dependencies driver	modprobe(8)
+linux	rmmod mydriver	Removes a module from the running kernel, if nothing uses it.	kernel module unload remove driver	rmmod(8)
+linux	modprobe -r mydriver	Removes a module, and the modules it needed if nothing else uses them.	kernel module unload remove dependencies	modprobe(8)
+linux	modinfo mydriver	Shows a module's file, licence, parameters, dependencies and the devices it is for.	kernel module information parameters alias details	modinfo(8)
+linux	depmod -a	Makes modules.dep and the other lists that modprobe needs, for the modules in /lib/modules. Run it after new modules were copied there.	kernel modules dependencies list update rebuild	depmod(8)
+linux	cat /sys/module/mydriver/parameters/debug	Shows the value that the parameter debug of a loaded module has now.	kernel module parameter value current	kernel Documentation/admin-guide/kernel-parameters.rst
+linux	ls /proc/device-tree/	Shows the device tree that the kernel was booted with, as folders. Each file is a property.	device tree live running nodes show sysfs	kernel Documentation/ABI/testing/sysfs-firmware-ofw
+linux	dtc -I fs -O dts /proc/device-tree	Turns the device tree of the running kernel back into readable source.	device tree live running decompile dump source	dtc(1)
+linux	dtc -I dtb -O dts -o board.dts board.dtb	Turns a compiled device tree into readable source.	device tree decompile convert turn back dtb blob file to dts source	dtc(1)
+linux	dtc -I dts -O dtb -o board.dtb board.dts	Compiles a device tree source without #include lines. make dtbs in the kernel source also handles the includes.	device tree compile build dts to dtb	dtc(1)
+linux	dtc -@ -I dts -O dtb -o my.dtbo my.dtso	Compiles a device tree overlay. -@ keeps the names that overlays need.	device tree overlay compile symbols dtbo	dtc(1)
+linux	fdtoverlay -i base.dtb -o out.dtb my.dtbo	Applies a device tree overlay to a base device tree on the computer.	device tree overlay apply merge test	fdtoverlay(1)
+linux	fdtdump board.dtb	Shows the contents of a compiled device tree.	device tree blob dump show dtb	fdtdump(1)
+linux	make dtbs_check	Checks the device trees of the kernel tree against their binding schemas.	device tree validate schema binding yaml check	kernel Documentation/devicetree/bindings/writing-schema.rst
+linux	cat /proc/cmdline	Shows the command line that the boot loader gave to the kernel.	kernel boot arguments bootargs parameters passed	proc(5)
+linux	cat /proc/interrupts	Shows how often each interrupt came, per CPU, and which driver owns it.	interrupts irq count per cpu driver handler	proc(5)
+linux	cat /proc/iomem	Shows which physical addresses belong to which device or to RAM. Real addresses are shown only to root.	physical memory map io addresses registers regions	proc(5)
+linux	cat /proc/meminfo	Shows how the memory is used, in detail.	memory usage ram details available slab	proc(5)
+linux	cat /proc/cpuinfo	Shows the processor cores and their features.	cpu processor cores information features	proc(5)
+linux	cat /proc/mtd	Lists the flash partitions that the kernel knows as MTD devices.	mtd flash nand nor partitions show	kernel Documentation/ABI/testing/sysfs-class-mtd
+linux	uname -r	Shows the version of the running kernel.	kernel version release running	uname(1)
+linux	zcat /proc/config.gz	Shows the configuration of the running kernel, if it was built with CONFIG_IKCONFIG_PROC.	kernel config configuration options running enabled	proc(5)
+linux	cat /sys/kernel/debug/clk/clk_summary	Shows all clocks as a tree, with their rates and users. Needs root and debugfs.	clock clocks tree rate frequency enabled	kernel drivers/clk/clk.c
+linux	cat /sys/kernel/debug/regulator/regulator_summary	Shows the voltage regulators, their voltages and who uses them. Needs root and debugfs.	regulator voltage supply power rails users	kernel drivers/regulator/core.c
+linux	cat /sys/kernel/debug/devices_deferred	Lists the devices whose driver is still waiting for something, called deferred probe. Needs root and debugfs.	deferred probe waiting driver not probing eprobe_defer	kernel drivers/base/dd.c
+linux	mount -t debugfs none /sys/kernel/debug	Makes debugfs available, if it isn't mounted yet. Needs root.	debugfs mount missing sys kernel debug	kernel Documentation/filesystems/debugfs.rst
+linux	devmem 0x40020000 32	Reads a 32-bit register at a physical address. It is a BusyBox tool, needs root, and a wrong address can hang the board.	physical register read write memory address peek poke devmem2 busybox	busybox.net, devmem
+linux	echo c > /proc/sysrq-trigger	Crashes the kernel at once, on purpose, to test panic handling or kdump. Needs root, and unsaved data is lost.	sysrq crash panic trigger test kdump	kernel Documentation/admin-guide/sysrq.rst
+linux	echo t > /proc/sysrq-trigger	Writes the state and call trace of every task to the kernel log. Needs root.	sysrq tasks hung blocked stack trace	kernel Documentation/admin-guide/sysrq.rst
+linux	scripts/decode_stacktrace.sh vmlinux < oops.txt	Turns the addresses of a kernel oops into file names and line numbers. vmlinux needs debug information.	oops panic decode call trace address line number backtrace file number	kernel Documentation/admin-guide/bug-hunting.rst
+linux	addr2line -e vmlinux -f -i ffffffc010123456	Gives the function, file and line for a kernel address. vmlinux needs debug information.	address line number source function oops binutils	addr2line(1)
+linux	scripts/faddr2line vmlinux my_probe+0x1c/0x80	Gives the file and line for function+offset as it stands in an oops.	oops function offset line number source	kernel scripts/faddr2line
+linux	objdump -dS mydriver.ko	Shows a module's machine code next to its source, if it was built with debug information.	disassemble module assembly source binary	objdump(1)
+# ---------------- Linux: building ----------------
+linux	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig	Makes the default configuration for a 64-bit ARM kernel.	cross compile kernel configure default arm64 config	kernel Documentation/kbuild/kbuild.rst
+linux	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- menuconfig	Opens the menu for choosing the kernel's options.	kernel configure options menu select cross	kernel Documentation/kbuild/kconfig.rst
+linux	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image modules dtbs	Builds the kernel image, the modules and the device trees for 64-bit ARM.	cross compile kernel build arm64 image	kernel Documentation/kbuild/kbuild.rst
+linux	make -C /lib/modules/$(uname -r)/build M=$PWD modules	Builds the module in this folder, outside the kernel tree, for the running kernel.	external out-of-tree module build compile makefile	kernel Documentation/kbuild/modules.rst
+linux	make modules_install INSTALL_MOD_PATH=/path/to/rootfs	Copies the built modules into the root file system of the board.	install modules rootfs target copy	kernel Documentation/kbuild/modules.rst
+linux	scripts/checkpatch.pl --strict my.patch	Checks a patch against the kernel's coding style before it is sent.	patch coding style check submit upstream	kernel Documentation/dev-tools/checkpatch.rst
+linux	scripts/get_maintainer.pl my.patch	Says to whom a kernel patch should be sent.	patch maintainer mailing list send upstream	kernel Documentation/process/submitting-patches.rst
+# ---------------- Linux: storage ----------------
+linux	lsblk -f	Lists the disks and partitions with their file systems and mount points.	disk partitions block devices filesystem uuid show emmc sd card	lsblk(8)
+linux	blkid	Shows the UUID, label and file system of each partition.	uuid partition label filesystem type	blkid(8)
+linux	df -h	Shows how much space is free on each mounted file system.	disk space free used filesystem full	df(1)
+linux	du -sh /var/log	Shows how much space a folder takes.	folder directory size space used	du(1)
+linux	mount /dev/mmcblk0p2 /mnt	Mounts partition 2 of the first MMC device at /mnt. Needs root.	mount partition sd card emmc filesystem attach	mount(8)
+linux	umount /mnt	Unmounts what is mounted at /mnt, after writing everything to it.	unmount eject partition remove	umount(8)
+linux	mount -o remount,rw /	Makes the root file system writable, when it was mounted read-only.	remount root read-only write filesystem	mount(8)
+linux	dd if=image.img of=/dev/sdX bs=4M conv=fsync status=progress	Writes an image to a whole SD card or disk. Everything on /dev/sdX is lost, so check the name with lsblk first.	flash write image sd card emmc copy raw	dd(1)
+linux	mkfs.ext4 /dev/mmcblk0p2	Makes a new ext4 file system on the partition. Everything on it is lost.	format create filesystem ext4 partition	mke2fs(8)
+linux	fsck /dev/mmcblk0p2	Checks a file system for faults. It must not be mounted.	check repair filesystem corrupt	fsck(8)
+linux	flash_erase /dev/mtd3 0 0	Erases the whole MTD partition 3. The 0 after the start means up to its end.	mtd flash erase nand nor partition	mtd-utils, flash_erase
+linux	nandwrite -p /dev/mtd3 image.bin	Writes an image to erased NAND flash and skips bad blocks. -p fills up the last page.	mtd nand flash write image	mtd-utils, nandwrite
+linux	flashcp -v image.bin /dev/mtd2	Erases, writes and checks a NOR flash partition.	mtd nor spi flash write image program	mtd-utils, flashcp
+linux	fw_printenv	Shows the U-Boot environment from inside Linux. It needs a right /etc/fw_env.config.	u-boot environment variables from linux read userspace	U-Boot tools/env/README
+linux	fw_setenv bootdelay 3	Changes a U-Boot environment variable from inside Linux. It needs a right /etc/fw_env.config.	u-boot environment variable from linux write change userspace	U-Boot tools/env/README
+# ---------------- Linux: serial and network ----------------
+linux	picocom -b 115200 /dev/ttyUSB0	Opens the serial console of a board at 115200 baud. Ctrl-A, then Ctrl-X, ends it.	serial console terminal uart connect board minicom screen	picocom(1)
+linux	stty -F /dev/ttyS1 115200 raw	Sets a serial port to 115200 baud and raw mode.	uart serial port baud rate configure set	stty(1)
+linux	ip addr	Shows the network interfaces and their addresses.	network interface ip address show ifconfig	ip-address(8)
+linux	ip link set eth0 up	Turns the network interface eth0 on.	network interface enable bring up eth0 ethernet	ip-link(8)
+linux	ip addr add 192.168.1.50/24 dev eth0	Gives eth0 the address 192.168.1.50 until the next boot.	network set static ip address assign	ip-address(8)
+linux	ip route	Shows the routes, with the default gateway.	network route gateway routing table	ip-route(8)
+linux	ethtool eth0	Shows whether eth0 has a link, and its speed and duplex.	ethernet link speed duplex status phy	ethtool(8)
+linux	ethtool -S eth0	Shows the counters of the Ethernet driver, such as errors and drops.	ethernet statistics errors dropped packets counters	ethtool(8)
+linux	ethtool -i eth0	Shows which driver and firmware eth0 uses.	ethernet driver information firmware version bus	ethtool(8)
+linux	tcpdump -i eth0 -w capture.pcap	Records the packets on eth0 in a file that Wireshark can open. Needs root.	network packets capture sniff trace wireshark	tcpdump(8)
+linux	ss -tlnp	Lists the TCP ports that programs are listening on. Root sees every program's name.	network ports open listening sockets netstat	ss(8)
+linux	iperf3 -c 192.168.1.10	Measures the network speed to a machine that runs iperf3 -s.	network bandwidth throughput speed measure	iperf3(1)
+linux	scp app root@192.168.1.50:/usr/bin/	Copies a file to a board over SSH.	copy file board transfer ssh network	scp(1)
+# ---------------- Linux: processes, performance, tracing ----------------
+linux	top -H	Shows the running threads, with the busiest first.	cpu usage threads busy process load	top(1)
+linux	ps -eo pid,ppid,stat,wchan:20,cmd	Lists all processes with their state and the kernel function they sleep in.	processes show state sleeping stuck d state wchan	ps(1)
+linux	free -h	Shows the used and free memory.	memory ram used free	free(1)
+linux	kill -9 1234	Ends process 1234 at once. It gets no chance to clean up, so try kill 1234 first.	process stop end force pid signal	kill(1)
+linux	strace -f -o trace.txt ./app	Writes down every system call of a program and its child processes.	system calls trace program follow	strace(1)
+linux	strace -p 1234	Shows the system calls of a process that is already running.	system calls trace attach running process pid stuck	strace(1)
+linux	lsof /dev/ttyS1	Shows which program has the file or device open.	open files device busy who uses process serial port	lsof(8)
+linux	taskset -c 2,3 ./app	Runs a program only on CPUs 2 and 3.	cpu affinity pin core bind process	taskset(1)
+linux	chrt -f 80 ./app	Runs a program with the real-time policy SCHED_FIFO at priority 80. Needs root.	real-time priority scheduling fifo realtime	chrt(1)
+linux	perf top	Shows live which functions use the most CPU time, in programs and in the kernel.	profile performance hot functions cpu	perf-top(1)
+linux	perf record -g ./app	Records where a program spends its time, with call chains. perf report shows it afterwards.	profile performance record call graph flame	perf-record(1)
+linux	trace-cmd record -p function_graph -g my_probe	Records with ftrace what the kernel function my_probe calls. trace-cmd report shows it.	ftrace kernel function trace graph	trace-cmd-record(1)
+linux	echo function > /sys/kernel/tracing/current_tracer	Starts the ftrace function tracer. The file trace in the same folder shows the result. Needs root.	ftrace kernel function tracer enable start	kernel Documentation/trace/ftrace.rst
+linux	watch -n 1 cat /proc/interrupts	Shows a command's output again every second, here the interrupt counters.	repeat every second monitor output changes	watch(1)
+linux	systemctl status name.service	Shows whether a systemd service runs, and its last log lines.	service running status systemd failed	systemctl(1)
+linux	systemctl enable --now name.service	Starts a systemd service now and at every boot.	service start boot autostart systemd enable	systemctl(1)
+linux	systemd-analyze blame	Lists how long each systemd service took to start at boot, the slowest first.	boot time slow startup services analyze	systemd-analyze(1)
+linux	ulimit -c unlimited	Lets programs started from this shell write a core dump when they crash.	core dump enable crash limit size coredump file	bash(1), core(5)
+linux	cat /proc/sys/kernel/core_pattern	Shows where core dumps are written, or which program gets them.	core dump location where file pattern	core(5)
+linux	date	Shows the date and time. As root, date -s "2026-12-25 23:40:00" sets them until the next boot.	clock current today time date set	man page of date(1)
+linux	hwclock -w	Writes the system time to the real-time clock chip, as root. hwclock -r reads the chip.	rtc real-time clock date time save hardware	man page of hwclock(8)
+linux	grep -rn "text" .	Finds a text in all files of this folder and below, with file name and line number.	search text string word files source recursive find	man page of grep(1)
+linux	find . -name "*.dts"	Finds files by their name in this folder and below.	search find files name path where directory	man page of find(1)
+linux	tail -f /var/log/syslog	Shows the end of a file and goes on showing what is added to it.	follow file log end last lines live	man page of tail(1)
+linux	tar -czf backup.tar.gz folder	Packs a folder into a compressed file. tar -xf backup.tar.gz unpacks it.	archive compress pack extract unpack zip gz	man page of tar(1)
+linux	chmod +x script.sh	Makes a file executable, so that it can be started with ./script.sh	permission executable run script denied	man page of chmod(1)
+linux	uptime	Shows how long the system has been running, and its load.	since boot load average time running	man page of uptime(1)
+# ---------------- U-Boot: environment ----------------
+uboot	printenv	Shows all U-Boot environment variables. With a name after it, as in printenv bootcmd, it shows only that one.	environment variables show print list all env see basics	U-Boot doc/usage/cmd/printenv.rst
+uboot	setenv bootdelay 3	Sets an environment variable in memory only. saveenv keeps it for the next boot. Without a value, setenv deletes the variable.	environment variable set change create delete env	U-Boot cmd/nvedit.c
+uboot	saveenv	Writes the environment to storage, so that changes are still there after a reset.	environment variables save store permanent persist keep env change after	U-Boot cmd/nvedit.c
+uboot	editenv bootargs	Lets you edit the value of a variable on the command line.	environment variable edit modify env	U-Boot cmd/nvedit.c
+uboot	env default -a	Resets all variables to the defaults built into U-Boot, in memory. saveenv then keeps that.	environment variables factory default restore env	U-Boot doc/usage/cmd/env.rst
+uboot	env delete myvar	Deletes a variable from the environment in memory.	environment variable delete remove unset env	U-Boot doc/usage/cmd/env.rst
+uboot	run mycmd	Runs the commands that are stored in the variable mycmd.	execute environment variable script commands stored	U-Boot doc/usage/cmd/env.rst
+uboot	bootcmd	It is an environment variable, not a command. It holds the commands that U-Boot runs by itself when bootdelay is over and nobody has pressed a key.	autoboot automatic boot commands variable	U-Boot doc/usage/environment.rst
+uboot	bootdelay	It is an environment variable: the seconds U-Boot waits before it runs bootcmd. 0 boots at once but a key can still stop it, and -1 turns automatic booting off.	autoboot delay seconds wait stop countdown variable	U-Boot doc/usage/environment.rst
+uboot	bootargs	It is an environment variable: the command line that U-Boot passes to the Linux kernel, such as console=ttyS0,115200 root=/dev/mmcblk0p2 rootwait.	kernel command line arguments console root variable parameters	U-Boot doc/usage/environment.rst
+uboot	loadaddr	It is an environment variable: the memory address where load commands such as tftpboot and loadb put a file when no address is given.	default load address memory variable	U-Boot doc/usage/environment.rst
+uboot	setenv serverip 192.168.1.10; setenv ipaddr 192.168.1.50	Sets the address of the TFTP server and the address of the board. tftpboot needs both.	network ip address tftp server board set	U-Boot doc/usage/environment.rst
+# ---------------- U-Boot: loading and booting ----------------
+uboot	tftpboot ${loadaddr} Image	Loads the file Image from the TFTP server into memory at loadaddr. It needs ipaddr and serverip.	tftp network load download kernel ethernet	U-Boot cmd/net.c
+uboot	dhcp	Gets an IP address from the network's DHCP server and, unless autoload is no, then loads the boot file over TFTP.	network ip address automatic dhcp	U-Boot cmd/net.c
+uboot	ping 192.168.1.10	Checks whether another machine on the network answers.	network test connection reach host	U-Boot cmd/net.c
+uboot	load mmc 0:1 ${loadaddr} Image	Loads the file Image from partition 1 of MMC device 0 into memory. It works with FAT and ext4.	load file mmc sd card emmc read	U-Boot doc/usage/cmd/load.rst
+uboot	fatload mmc 0:1 ${loadaddr} Image	Loads a file from a FAT partition of an MMC device into memory.	load file fat mmc sd card read	U-Boot doc/usage/cmd/fatload.rst
+uboot	ext4load mmc 0:2 ${loadaddr} /boot/Image	Loads a file from an ext4 partition of an MMC device into memory.	load file ext4 mmc sd card read	U-Boot cmd/ext4.c
+uboot	ls mmc 0:1	Lists the files on partition 1 of MMC device 0.	files directory mmc sd card	U-Boot cmd/fs.c
+uboot	loady ${loadaddr}	Receives a file over the serial line with the YMODEM protocol.	serial uart transfer file ymodem load	U-Boot doc/usage/cmd/loady.rst
+uboot	booti ${kernel_addr_r} - ${fdt_addr_r}	Boots a 64-bit ARM or RISC-V kernel Image that is in memory. The - means that there is no initial ramdisk.	boot arm64 kernel image linux start	U-Boot doc/usage/cmd/booti.rst
+uboot	bootz ${kernel_addr_r} - ${fdt_addr_r}	Boots a compressed 32-bit ARM zImage that is in memory. The - means that there is no initial ramdisk.	boot arm zimage kernel linux start 32-bit	U-Boot doc/usage/cmd/bootz.rst
+uboot	bootm ${loadaddr}	Boots an image made with mkimage, such as a FIT image or a uImage, that is in memory.	boot fit uimage image kernel mkimage	U-Boot doc/usage/cmd/bootm.rst
+uboot	boot	Runs bootcmd now, without waiting for bootdelay.	boot start default now continue bootd	U-Boot cmd/bootm.c
+uboot	bootflow scan -lb	Looks for something to boot on all boot devices, lists what it finds and boots it, with standard boot.	standard boot find operating system bootstd sd card emmc usb	U-Boot doc/usage/cmd/bootflow.rst
+uboot	source ${loadaddr}	Runs a U-Boot script that was made with mkimage and is in memory.	script boot.scr run execute	U-Boot doc/usage/cmd/source.rst
+uboot	mkimage -A arm64 -T script -C none -d boot.cmd boot.scr	On the computer: turns a text file with U-Boot commands into a script that source can run.	script boot.scr make create host	mkimage(1)
+uboot	mkimage -f image.its image.itb	On the computer: builds a FIT image from its description.	fit image build create its itb host	mkimage(1)
+uboot	reset	Restarts the board.	reboot restart board cpu	U-Boot doc/usage/cmd/reset.rst
+# ---------------- U-Boot: storage ----------------
+uboot	mmc list	Lists the MMC devices, that is eMMC and SD cards.	mmc emmc sd card devices show	U-Boot doc/usage/cmd/mmc.rst
+uboot	mmc dev 0	Selects MMC device 0 for the mmc commands that follow. mmc dev 0 1 selects its first boot partition.	mmc emmc sd card select switch device boot partition	U-Boot doc/usage/cmd/mmc.rst
+uboot	mmc info	Shows the maker, size, bus width and speed of the selected MMC device.	mmc emmc sd card information size details	U-Boot doc/usage/cmd/mmc.rst
+uboot	mmc part	Shows the partition table of the selected MMC device.	mmc emmc sd card partitions show table	U-Boot doc/usage/cmd/mmc.rst
+uboot	mmc read ${loadaddr} 0x800 0x100	Reads 0x100 blocks, starting at block 0x800, into memory. The numbers are hexadecimal.	mmc emmc sd card read raw blocks sectors	U-Boot doc/usage/cmd/mmc.rst
+uboot	mmc write ${loadaddr} 0x800 0x100	Writes 0x100 blocks from memory to the MMC device, starting at block 0x800. What was there is lost.	mmc emmc sd card write flash raw blocks sectors	U-Boot doc/usage/cmd/mmc.rst
+uboot	sf probe	Finds the SPI flash and gets it ready. It must come before the other sf commands.	spi nor flash detect init find	U-Boot doc/usage/cmd/sf.rst
+uboot	sf read ${loadaddr} 0x100000 0x80000	Reads 0x80000 bytes from offset 0x100000 of the SPI flash into memory.	spi nor flash read	U-Boot doc/usage/cmd/sf.rst
+uboot	sf update ${loadaddr} 0x100000 ${filesize}	Erases and writes only the parts of the SPI flash that differ from memory. filesize is set by the load commands.	spi nor flash write program erase update	U-Boot doc/usage/cmd/sf.rst
+uboot	nand info	Shows the NAND flash devices.	nand flash devices show information	U-Boot cmd/nand.c
+uboot	mtd list	Lists the flash devices and their partitions.	mtd flash nand nor partitions show	U-Boot cmd/mtd.c
+uboot	ubi part rootfs	Attaches the MTD partition rootfs as UBI. ubi info l then lists its volumes.	ubi ubifs nand volume attach partition	U-Boot cmd/ubi.c
+uboot	part list mmc 0	Shows the partition table of MMC device 0.	partitions show table disk uuid	U-Boot doc/usage/cmd/part.rst
+uboot	usb start	Turns USB on and looks for devices. usb storage then shows the USB sticks.	usb stick storage detect scan init	U-Boot cmd/usb.c
+uboot	ums 0 mmc 0	Shows MMC device 0 to a computer as a USB drive, through USB port 0 of the board.	usb mass storage expose emmc computer drive flash	U-Boot doc/usage/cmd/ums.rst
+# ---------------- U-Boot: hardware ----------------
+uboot	md.l 0x40020000 4	Shows four 32-bit words of memory or registers from address 0x40020000. The count is hexadecimal.	memory register read display dump show address	U-Boot doc/usage/cmd/md.rst
+uboot	mw.l 0x40020000 0x1	Writes the 32-bit value 0x1 to address 0x40020000.	memory register write poke address value	U-Boot cmd/mem.c
+uboot	mtest 0x80000000 0x80100000	Tests the RAM between two addresses. What is there is lost, so stay away from U-Boot's own memory. Ctrl-C stops it.	memory ram test check ddr	U-Boot doc/usage/cmd/mtest.rst
+uboot	bdinfo	Shows the board information, such as where RAM begins and its size.	board information ram size memory address relocation	U-Boot doc/usage/cmd/bdinfo.rst
+uboot	i2c bus	Lists the I2C buses.	i2c buses show list	U-Boot cmd/i2c.c
+uboot	i2c dev 1	Selects I2C bus 1 for the i2c commands that follow.	i2c bus select switch	U-Boot cmd/i2c.c
+uboot	i2c probe	Shows which addresses answer on the selected I2C bus.	i2c bus scan devices detect find addresses address	U-Boot cmd/i2c.c
+uboot	i2c md 0x50 0x0 0x10	Reads 0x10 bytes from register 0 of the chip at address 0x50 on the selected I2C bus.	i2c read register chip display dump	U-Boot cmd/i2c.c
+uboot	i2c mw 0x50 0x10 0xff	Writes 0xff to register 0x10 of the chip at address 0x50 on the selected I2C bus.	i2c write register chip	U-Boot cmd/i2c.c
+uboot	gpio status -a	Shows all GPIO pins and what they are used for.	gpio pins state show all	U-Boot doc/usage/cmd/gpio.rst
+uboot	gpio set 12	Makes GPIO pin 12 an output and sets it high. gpio clear 12 sets it low.	gpio pin output high low write	U-Boot doc/usage/cmd/gpio.rst
+uboot	mii info	Shows the Ethernet PHYs that answer, with their link state.	ethernet phy link mdio show	U-Boot cmd/mii.c
+uboot	mdio list	Lists the MDIO buses and the Ethernet PHYs on them.	ethernet phy mdio bus show	U-Boot cmd/mdio.c
+uboot	pci enum	Looks for PCI devices. pci then lists them.	pci pcie devices scan show enumerate	U-Boot cmd/pci.c
+uboot	fdt addr ${fdt_addr_r}; fdt print /chosen	Selects the device tree at that address and shows its node /chosen.	device tree show print node view fdt	U-Boot cmd/fdt.c
+uboot	fdt set /soc/serial@40011000 status okay	Changes a property in the selected device tree, in memory only.	device tree property change enable node status fdt	U-Boot cmd/fdt.c
+uboot	fdt apply ${fdtoverlay_addr_r}	Applies an overlay to the selected device tree. Run fdt resize first to make room.	device tree overlay apply fdt	U-Boot cmd/fdt.c
+uboot	dm tree	Shows the devices of U-Boot's driver model and which driver each one has.	driver model devices tree drivers bound probed	U-Boot doc/usage/cmd/dm.rst
+uboot	version	Shows the version of U-Boot and the compiler it was built with.	u-boot version build date	U-Boot cmd/version.c
+uboot	help md	Explains a command. help alone lists every command that this U-Boot has.	help commands available list usage basics	U-Boot cmd/help.c
+# ---------------- GDB: programs ----------------
+gdb	gcc -g -O0 app.c -o app	Builds a program for debugging: -g adds the debug information, and -O0 keeps the code in the order of the source.	compile build debug symbols flags prepare basics	gcc(1)
+gdb	gdb --args ./app arg1 arg2	Starts GDB with a program and its arguments. Then type run.	start begin launch program arguments open basics	gdb(1)
+gdb	run	Starts the program from its beginning. start does the same but stops at main.	start program execute begin main	GDB manual, Starting
+gdb	break main.c:42	Stops the program each time it gets to line 42 of main.c. A function name works too: break my_function.	breakpoint set stop line function basics	GDB manual, Set Breaks
+gdb	break main.c:42 if count == 10	Stops at that line only when the condition is true.	breakpoint conditional condition only when if	GDB manual, Conditions
+gdb	tbreak main	Sets a breakpoint that is used once and then goes away.	breakpoint temporary once	GDB manual, Set Breaks
+gdb	info breakpoints	Lists all breakpoints and watchpoints with their numbers.	breakpoints watchpoints show list	GDB manual, Set Breaks
+gdb	delete 2	Deletes breakpoint 2. Without a number it deletes all of them. disable 2 only switches it off.	breakpoint remove clear disable	GDB manual, Delete Breaks
+gdb	watch counter	Stops the program when the value of counter changes. rwatch stops when it is read, awatch at both.	watchpoint variable changes memory written who modifies when where changed see	GDB manual, Set Watchpoints
+gdb	next	Runs one source line and goes over function calls.	step over line function execute one	GDB manual, Continuing and Stepping
+gdb	step	Runs one source line and goes into function calls.	step into function line	GDB manual, Continuing and Stepping
+gdb	stepi	Runs one machine instruction. nexti does the same but goes over calls.	step instruction assembly single machine	GDB manual, Continuing and Stepping
+gdb	finish	Runs until the function that it is in returns, and shows the value it returned.	step out return function end leave	GDB manual, Continuing and Stepping
+gdb	continue	Lets the program go on until the next breakpoint.	resume go on run after breakpoint	GDB manual, Continuing and Stepping
+gdb	bt	Shows the call stack: which function called which. bt full shows the local variables too.	backtrace call stack frames trace who called crash where basics	GDB manual, Backtrace
+gdb	frame 2	Goes to frame 2 of the call stack, so that its variables can be seen. up and down move by one.	stack frame select switch caller	GDB manual, Selection
+gdb	print variable	Shows the value of a variable or expression. print/x shows it in hexadecimal, print *ptr what a pointer points to.	variable value show display hex pointer struct	GDB manual, Data
+gdb	set var count = 5	Changes a variable of the program while it is stopped.	variable change modify value assign	GDB manual, Assignment
+gdb	display count	Shows the value of count again each time the program stops.	variable automatic every step show	GDB manual, Auto Display
+gdb	info locals	Shows the local variables of the function it is in. info args shows its arguments.	local variables arguments show function	GDB manual, Frame Info
+gdb	ptype struct device	Shows how a type is made up. ptype /o also shows the offset and size of each member.	type struct members layout offset size definition	GDB manual, Symbols
+gdb	list	Shows the source around the place where the program is.	source code show lines	GDB manual, List
+gdb	x/16xw 0x20000000	Shows 16 words of memory in hexadecimal from that address. x/s shows a string, x/10i shows instructions.	memory examine dump address read hex show	GDB manual, Memory
+gdb	info registers	Shows the processor's registers.	cpu registers show values pc sp	GDB manual, Registers
+gdb	disassemble /s my_function	Shows the machine code of a function together with its source lines.	assembly disassembly instructions machine code	GDB manual, Machine Code
+gdb	layout src	Shows the source in a window above the commands. Ctrl-X then A closes it again.	tui text window source view interface	GDB manual, TUI
+gdb	gdb -p 1234	Joins a process that is already running, and stops it. detach lets it go on.	attach running process pid live hang stuck	GDB manual, Attach
+gdb	set follow-fork-mode child	After a fork, GDB goes on with the child process, not the parent.	fork child process multi	GDB manual, Forks
+gdb	handle SIGUSR1 nostop noprint pass	Lets a signal go to the program without stopping it.	signal sigusr1 ignore pass stop	GDB manual, Signals
+gdb	set logging enabled on	Writes what GDB shows to the file gdb.txt too. Before GDB 12 it is set logging on.	log output file save record	GDB manual, Logging Output
+gdb	gdb -batch -ex run -ex bt --args ./app	Runs a program without questions, shows the call stack if it crashes, and ends.	script automatic batch non-interactive commands	GDB manual, Mode Options
+# ---------------- GDB: core dumps ----------------
+gdb	gdb ./app core	Opens a core dump together with the same program that crashed. Then bt shows where it crashed.	core dump coredump open analyze crash post-mortem segfault	GDB manual, Files
+gdb	ulimit -c unlimited	In the shell, before the program is started: lets it write a core dump when it crashes.	core dump enable create coredump not generated	core(5)
+gdb	gcore 1234	In the shell: writes a core dump of a running process without ending it. Inside GDB it is generate-core-file.	core dump running process create coredump snapshot	gcore(1)
+gdb	coredumpctl gdb	Opens the newest core dump that systemd has kept in GDB.	core dump systemd latest coredump	coredumpctl(1)
+gdb	set sysroot /path/to/rootfs	Tells GDB where the board's libraries are on the computer. It is needed for a core dump or program from another machine.	core dump board target libraries rootfs cross shared symbols missing	GDB manual, Files
+# ---------------- GDB: threads ----------------
+gdb	info threads	Lists all threads and where each of them is. The * marks the one GDB is looking at.	threads show list all	GDB manual, Threads
+gdb	thread 2	Goes to thread 2.	threads switch select change	GDB manual, Threads
+gdb	thread apply all bt	Shows the call stack of every thread. It is the first thing to look at in a deadlock.	threads backtrace all deadlock hang stuck stack	GDB manual, Threads
+gdb	set scheduler-locking on	Only the current thread runs while stepping. The others stay stopped until it is set to off.	threads step only one lock others stop	GDB manual, All-Stop Mode
+gdb	break worker.c:30 thread 3	Stops there only when thread 3 gets to that line.	threads breakpoint specific one	GDB manual, Thread-Specific Breakpoints
+# ---------------- GDB: a board over the network or a serial line ----------------
+gdb	gdbserver :2345 ./app	On the board: starts the program and waits for GDB on TCP port 2345.	remote board target start gdbserver program connect	gdbserver(1)
+gdb	gdbserver --attach :2345 1234	On the board: joins process 1234, which is already running, and waits for GDB on port 2345.	remote board target attach running process gdbserver pid	gdbserver(1)
+gdb	target remote 192.168.1.50:2345	On the computer: connects GDB to the gdbserver on the board. Start GDB with the unstripped program first, as in gdb-multiarch ./app.	remote board target connect network gdbserver host program	GDB manual, Connecting
+gdb	target extended-remote 192.168.1.50:2345	Like target remote, but the connection stays when the program ends, so it can be run again. Start gdbserver with --multi for that.	remote connect stay run again gdbserver multi	GDB manual, Connecting
+gdb	target remote /dev/ttyUSB0	Connects GDB over a serial line. Set its speed before that with set serial baud 115200.	remote serial uart connect board baud	GDB manual, Connecting
+gdb	gdb-multiarch ./app	A GDB that knows many processors, for debugging an ARM program on a PC. A cross toolchain has its own, such as aarch64-none-linux-gnu-gdb.	cross arm aarch64 architecture host pc which gdb	Debian and Ubuntu package gdb-multiarch
+# ---------------- GDB: the kernel ----------------
+gdb	gdb vmlinux	Opens the kernel with its symbols. Build it with CONFIG_DEBUG_INFO, and with CONFIG_GDB_SCRIPTS for the lx- commands.	kernel linux symbols debug start vmlinux	kernel Documentation/process/debugging/gdb-kernel-debugging.rst
+gdb	list *(my_probe+0x1c)	With gdb vmlinux or gdb mydriver.ko: shows the source line for an address from an oops.	kernel oops panic address line source offset find	kernel Documentation/admin-guide/bug-hunting.rst
+gdb	qemu-system-aarch64 -s -S	QEMU option -s waits for GDB on port 1234, and -S keeps the machine stopped at its start. Boot the kernel with nokaslr, then use target remote :1234.	kernel qemu virtual machine debug start nokaslr	kernel Documentation/process/debugging/gdb-kernel-debugging.rst
+gdb	hbreak start_kernel	Sets a hardware breakpoint. Early in the boot a normal breakpoint may not work, because the kernel's memory isn't mapped yet.	kernel hardware breakpoint early boot flash rom	GDB manual, Set Breaks
+gdb	kgdboc=ttyS0,115200 kgdbwait	Kernel command line for KGDB over a serial line. kgdbwait makes the kernel stop during boot and wait for GDB. It needs CONFIG_KGDB and CONFIG_KGDB_SERIAL_CONSOLE.	kgdb kernel serial boot wait enable setup	kernel Documentation/process/debugging/kgdb.rst
+gdb	echo ttyS0 > /sys/module/kgdboc/parameters/kgdboc	On the board: turns on KGDB over ttyS0 while the kernel runs.	kgdb kernel serial enable runtime running	kernel Documentation/process/debugging/kgdb.rst
+gdb	echo g > /proc/sysrq-trigger	On the board: stops the whole kernel and gives it to KGDB or KDB. Then connect GDB.	kgdb kdb kernel stop break enter sysrq	kernel Documentation/process/debugging/kgdb.rst
+gdb	lx-symbols	Loads the symbols of the kernel and of all loaded modules at the right addresses. It is one of the kernel's own GDB scripts.	kernel module symbols load driver addresses scripts	kernel Documentation/process/debugging/gdb-kernel-debugging.rst
+gdb	add-symbol-file mydriver.ko 0xffffffc000a50000	Loads a module's symbols by hand. The address is that of its .text, from /sys/module/mydriver/sections/.text on the board.	kernel module symbols load driver address manually text	GDB manual, Files
+gdb	lx-dmesg	Shows the kernel log from inside GDB, also when the kernel is stopped.	kernel log messages dmesg inside scripts	kernel Documentation/process/debugging/gdb-kernel-debugging.rst
+gdb	lx-ps	Lists the kernel's tasks from inside GDB. lx-lsmod lists the loaded modules.	kernel tasks processes modules list scripts	kernel scripts/gdb/linux/tasks.py
+# ---------------- GDB: bare metal and U-Boot over JTAG or SWD ----------------
+gdb	openocd -f interface/stlink.cfg -f target/stm32f4x.cfg	On the computer: connects to the chip over JTAG or SWD, and waits for GDB on port 3333. Take the files for your own adapter and chip.	jtag swd openocd start bare metal adapter probe	OpenOCD manual, Running
+gdb	target extended-remote :3333	Connects GDB to OpenOCD on the same computer.	jtag swd openocd connect bare metal	OpenOCD manual, GDB and OpenOCD
+gdb	monitor reset halt	Has OpenOCD reset the chip and stop it before its first instruction. monitor sends the words after it to OpenOCD.	jtag swd openocd reset stop chip halt reset	OpenOCD manual, General Commands
+gdb	load	Writes the program into the chip's memory or flash through the debugger.	jtag swd openocd flash program download firmware write	GDB manual, Target Commands
+gdb	thbreak main	Sets a hardware breakpoint that is used once. Code in flash needs hardware breakpoints, and a chip has only a few.	jtag swd hardware breakpoint flash temporary	GDB manual, Set Breaks
+gdb	add-symbol-file u-boot 0x7ff50000	Loads U-Boot's symbols again at the address it moved itself to in RAM. bdinfo shows that address as relocaddr.	u-boot relocation symbols jtag after address uboot	U-Boot doc/README.arm-relocation
+gdb	gdb-multiarch u-boot	Opens U-Boot's own ELF file with its symbols. Then connect to the JTAG debugger with target extended-remote :3333.	u-boot jtag bootloader debug start uboot	U-Boot doc/README.arm-relocation

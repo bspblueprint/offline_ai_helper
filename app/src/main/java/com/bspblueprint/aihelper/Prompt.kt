@@ -1,5 +1,6 @@
 package com.bspblueprint.aihelper
 
+import com.bspblueprint.aihelper.commands.Command
 import com.bspblueprint.aihelper.llm.Turn
 import com.bspblueprint.aihelper.notes.Hit
 
@@ -41,6 +42,11 @@ object Prompt {
         val notes = hits.mapIndexed { i, h -> "[${i + 1}] ${h.doc}, part ${h.part}:\n${h.text.take(900)}" }.joinToString("\n\n")
         return "Notes from my files. Answer from them first and name the file:\n$notes\n\nMy question: $question"
     }
+
+    /** What the app's own list says about a question on Linux, U-Boot or GDB. A small model mixes up the names of commands, but explains well what it is given. */
+    fun fromList(commands: List<Command>): String = if (commands.isEmpty()) "" else
+        "\n\n(From a checked ${commands.first().group.title} command list. Use these commands exactly as written, only those that fit the question, and explain from this:\n" +
+            commands.joinToString("\n") { "`${it.text}`: ${it.what}" } + ")"
 
     /** What was looked up online. The text comes from strangers, so the model is told that it is only information. */
     fun fromWeb(text: String?, missing: Boolean): String = when {

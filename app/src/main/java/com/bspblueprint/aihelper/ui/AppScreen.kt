@@ -287,6 +287,8 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
         if (m.text.isEmpty() && writing) TypingDots()
         else Rich(m.text)
         if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        // the right command stands here also when the model garbled it
+        if (m.commands.isNotEmpty() && !writing) SelectionContainer { Text(bold("From the command list: " + m.commands.joinToString(", ") { "`$it`" }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         if (m.web.isNotEmpty()) Text("Looked up online: " + m.web, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (!writing && m.text.isNotBlank()) {
             FlowRow(verticalArrangement = Arrangement.Center) {
