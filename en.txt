@@ -1,0 +1,24 @@
+Which Linux command lists the I2C buses?
+How do I see the kernel log in Linux?
+What is the difference between insmod and modprobe?
+How do I scan I2C bus 1 in Linux?
+How do I turn a dtb file back into a dts file?
+How do I see the device tree of the running kernel in Linux?
+Which file shows the devices that wait in deferred probe?
+Which U-Boot command shows all environment variables?
+What is bootcmd in U-Boot?
+How do I keep a changed variable in U-Boot after a reset?
+How do I load a kernel over TFTP in U-Boot?
+How do I boot an arm64 kernel in U-Boot?
+How do I scan the I2C bus in U-Boot?
+How do I set a breakpoint at line 42 of main.c in GDB?
+How do I open a core dump in GDB?
+How do I see the backtrace of all threads in GDB?
+How do I attach GDB to a running process?
+How do I debug a program on my board with gdbserver?
+How do I debug the Linux kernel with KGDB over the serial port?
+How do I load the symbols of a kernel module in GDB?
+How do I reset and halt the chip with GDB and OpenOCD?
+How do I load the symbols of U-Boot in GDB after relocation?
+how to debug gdb
+What is I2C?
