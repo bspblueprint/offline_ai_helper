@@ -19,7 +19,8 @@ if sys.argv[1]=='en':
             a,_=ask(p); print('Q %s [%s]\n%s\n--'%(q,n,a),flush=True)
         a,_=ask(q+x+SP); print('Q %s [talk]\n%s\n--'%(q,a),flush=True)
 else:
-    V={'plain':SP,
+    V={'d':"\n\n(We are talking aloud. Answer in Tamil, in two to four short and simple sentences, in Tamil script. Keep technical words and commands in English letters, and write numbers as digits. No lists or tables. My words were heard by a machine: if a word looks wrong, go by what I most likely said. If you are not sure of a fact, say so.)",}
+    X={'plain':SP,
      'en':"\n\n(We are talking aloud. Answer in Tamil, in two to four short and simple sentences, in Tamil script. Keep technical words and commands in English letters. No lists or tables. My words were heard by a machine: if a word looks wrong, go by what I most likely said.)",
      'ta':"\n\n(நாம் பேசிக்கொண்டிருக்கிறோம். எளிய தமிழில், இரண்டு முதல் நான்கு சிறிய வாக்கியங்களில் பதில் சொல்லுங்கள். தொழில்நுட்ப வார்த்தைகளும் commands-உம் ஆங்கில எழுத்தில் இருக்கட்டும். பட்டியல் வேண்டாம்.)"}
     for q,x in rd('ta.q'):

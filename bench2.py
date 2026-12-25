@@ -6,7 +6,7 @@ def rss():
     return int(d['VmRSS'])//1024,int(d['RssAnon'])//1024,int(d['RssFile'])//1024
 r='SumanthBolle/SraVaani-1.5-sherpa-onnx-int8'
 p=[get(r,f,revision='871128932345eabad1e0510a98e61f3cc154f896') for f in('encoder.int8.onnx','decoder.int8.onnx','joiner.int8.onnx','tokens.txt')]
-b=rss();t0=time.time()
+import os; print('SIZES',[(os.path.basename(x),os.path.getsize(x)) for x in p]); b=rss();t0=time.time()
 rec=so.OfflineRecognizer.from_transducer(*p,num_threads=2,model_type='nemo_transducer',feature_dim=128,blank_penalty=2)
 print('MEM before',b,'loaded',rss(),'in %.1f s'%(time.time()-t0))
 def hear(a):
@@ -17,7 +17,15 @@ for sec in (1,3,5,10):
     print('SILENCE',sec,repr(hear(np.zeros(16000*sec))))
 x=rng.normal(0,0.02,16000*25);hear(x);print('MEM after 25 s of sound',rss()); import ctypes; ctypes.CDLL('libc.so.6').malloc_trim(0); print('MEM trimmed',rss())
 ta=lambda s:sum('\u0b80'<=c<='\u0bff' for c in s); la=lambda s:sum(c.isascii() and c.isalpha() for c in s)
-if sys.argv[1]=='detect':
+if sys.argv[1]=='share':
+    S=sets(['ta_ask','ta_ask_noisy','ta_read','en_ask','en_lecture','en_ask_noisy']); print(list(S))
+    for k,v in S.items():
+        r=[]
+        for a,_ in v:
+            h=hear(a); r.append((ta(h)/max(1,ta(h)+la(h)),h))
+        print('SHARE',k,len(r),'no letters',sum(not (ta(h)+la(h)) for _,h in r),'any Tamil',sum(x>0 for x,_ in r),*['>%.2f: %d'%(c,sum(x>c for x,_ in r)) for c in (.1,.25,.4,.5)])
+        for x,h in [z for z in r if 0<z[0]<.6][:12]: print('  ','%.2f'%x,h)
+elif sys.argv[1]=='detect':
     S=sets(['ta_ask','ta_ask_noisy','en_ask','en_lecture','en_ask_noisy'])
     for k,v in S.items():
         for cut in (1.0,1.5,2.0,3.0,99):
