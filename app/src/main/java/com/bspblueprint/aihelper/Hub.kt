@@ -587,12 +587,13 @@ class Hub(private val app: Application) {
     private fun oldFiles() = Models.OLD.values.flatMap { listOf(it, "$it.part", "$it.split", "$it.split.parts") }.map { File(fetcher.dir, it) }.filter { it.isFile }
 
     private suspend fun lookForOldModels() {
-        oldModelBytes = withContext(Dispatchers.IO) {
+        val old = withContext(Dispatchers.IO) {
             // a download that an older version began is of no use any more
             Models.OLD.keys.forEach { id -> store.downloadId(id).takeIf { it >= 0 }?.let { fetcher.cancel(it); store.setDownloadId(id, -1) } }
-            oldQwen = oldFiles().any { "Qwen3.5" in it.name }
-            oldFiles().sumOf { it.length() }
+            oldFiles().map { it.name to it.length() }
         }
+        oldModelBytes = old.sumOf { it.second }
+        oldQwen = old.any { "Qwen3.5" in it.first }
     }
 
     fun deleteOldModels() { scope.launch { withContext(Dispatchers.IO) { oldFiles().forEach { it.delete() } }; lookForOldModels() } }
