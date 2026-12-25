@@ -15,12 +15,14 @@ object Models {
         "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf", 1_280_835_840L, 1, "Answers everything else: professional writing, Linux, code and explanations.",
     )
     /**
-     * Apache-2.0. Google's phone build of Gemma 4 E2B, trained to work with 2 to 4 bits a number. Google gives it out in a form that llama.cpp
-     * can't read; this is the same model as a GGUF file, made by Unsloth. Text only: the parts for pictures and sound are other files.
+     * Apache-2.0. Google's Gemma 4 E2B from its 4-bit training, as a file by Unsloth. Text only: the parts for pictures and sound are other
+     * files. Google's phone build comes in a form that llama.cpp can't read, and the 2-bit file that is offered in its place (2.19 GB) was
+     * tried and left out: it didn't know what insmod is, and mixed other languages into its answers. This one answered like Google's own
+     * 4-bit file, which is 3.35 GB.
      */
     val GEMMA = ModelChoice(
-        "gemma-4-e2b-phone", "Gemma 4 E2B", "Gemma 4", "gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf",
-        "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-mobile-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf", 2_186_186_784L, 1, "By Google, the phone build. Can answer everything else in place of Qwen3.5.",
+        "gemma-4-e2b", "Gemma 4 E2B", "Gemma 4", "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
+        "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf", 2_620_370_976L, 1, "By Google. Can answer everything else in place of Qwen3.5. Needs more memory.",
     )
     /** One of these answers what isn't a short correction. */
     val big = listOf(QWEN, GEMMA)
