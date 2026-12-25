@@ -79,9 +79,10 @@ class Fetcher(private val context: Context) {
     }
 
     companion object {
-        /** True if the file starts like a GGUF model. */
-        fun looksLikeGguf(f: File): Boolean = f.isFile && f.length() > 1_000_000 && f.inputStream().use { s ->
-            val b = ByteArray(4); s.read(b) == 4 && String(b, Charsets.US_ASCII) == "GGUF"
+        /** True if the file starts like a model in the form that its name promises. */
+        fun looksLikeModel(f: File, name: String): Boolean {
+            val mark = if (name.endsWith(".litertlm")) "LITERTLM" else "GGUF"
+            return f.isFile && f.length() > 1_000_000 && f.inputStream().use { s -> val b = ByteArray(mark.length); s.read(b) == b.size && String(b, Charsets.US_ASCII) == mark }
         }
     }
 }
