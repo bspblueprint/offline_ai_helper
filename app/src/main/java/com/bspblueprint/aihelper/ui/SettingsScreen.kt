@@ -72,6 +72,7 @@ import com.bspblueprint.aihelper.llm.Tensor
 import com.bspblueprint.aihelper.llm.Way
 import com.bspblueprint.aihelper.llm.Ways
 import com.bspblueprint.aihelper.update.UpdateState
+import com.bspblueprint.aihelper.voice.TamilFiles
 
 /** The pages of Settings, in the order of the list. */
 enum class SettingsPart(val title: String, val icon: Int) {
@@ -107,7 +108,7 @@ internal fun SettingsScreen(hub: Hub, part: SettingsPart?, open: (SettingsPart?)
 
 /** What each page is set to now, so that most questions are answered without opening it. */
 private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
-    SettingsPart.Models -> hub.downloads.values.takeIf { it.isNotEmpty() }?.let { d -> "Downloading ${d.sumOf { it.done } * 100 / d.sumOf { it.total }.coerceAtLeast(1)}%" } ?: when (hub.model) {
+    SettingsPart.Models -> hub.downloads.filterKeys { it != TamilFiles.KEY }.values.takeIf { it.isNotEmpty() }?.let { d -> "Downloading ${d.sumOf { it.done } * 100 / d.sumOf { it.total }.coerceAtLeast(1)}%" } ?: when (hub.model) {
         ModelState.Missing -> "Not downloaded"
         ModelState.Loading -> "Loading…"
         ModelState.Ready -> "LFM2.5 and ${hub.big.short}, ready"
@@ -115,7 +116,7 @@ private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
     }
     SettingsPart.Voice -> hub.tongues?.let { t -> if (t.isEmpty()) "Needs attention" else "Phone's own voice, " + t.joinToString(" and ") { it.title } } ?: "Starting…"
     SettingsPart.Speech -> when (val v = hub.voice) {
-        VoiceState.Ready -> "Ready, works offline"
+        VoiceState.Ready -> (if (hub.tamilReady) "English, and Tamil in the live chat" else "English") + (hub.tamilDownload?.let { ". Downloading Tamil ${it.percent}%" } ?: "")
         VoiceState.Off -> "Not downloaded"
         is VoiceState.Downloading -> "Downloading ${v.percent}%"
         is VoiceState.Problem -> "Needs attention"
@@ -374,7 +375,7 @@ private fun AboutPage(hub: Hub) {
 
 private val MADE_WITH = listOf(
     "llama.cpp" to "MIT", "LiteRT-LM, by Google, on Pixel 9 phones" to "Apache-2.0", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
-    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT",
+    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "SraVaani 1.5, by ARTPARK at IISc" to "MIT", "Silero VAD" to "MIT", "Whisper" to "MIT",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )
 

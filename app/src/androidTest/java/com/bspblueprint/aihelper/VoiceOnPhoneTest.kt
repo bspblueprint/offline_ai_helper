@@ -38,13 +38,7 @@ class VoiceOnPhoneTest {
     private fun tape(phone: PhoneVoice, text: String): FloatArray = runBlocking {
         val f = File(app.cacheDir, "tape.wav"); f.delete()
         assertEquals(null, phone.toFile(text, f))
-        val b = java.nio.ByteBuffer.wrap(f.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        val rate = b.getInt(24); val channels = b.getShort(22).toInt()
-        assertEquals("16 bit", 16, b.getShort(34).toInt())
-        var at = 12
-        while (b.getInt(at) != 0x61746164) at += 8 + b.getInt(at + 4) // "data"
-        at += 8
-        to16k(FloatArray((b.capacity() - at) / 2 / channels) { b.getShort(at + it * 2 * channels) / 32768f }, rate)
+        com.bspblueprint.aihelper.voice.Recording.read(f)
     }
 
     private fun phone(): PhoneVoice { lateinit var p: PhoneVoice; inst.runOnMainSync { p = PhoneVoice(app) }; assertTrue("the test phone has an English voice", runBlocking { p.look() }); return p }
@@ -157,10 +151,6 @@ class VoiceOnPhoneTest {
             return into.size
         }
         override fun stop() {}
-    }
-
-    private fun to16k(samples: FloatArray, rate: Int) = FloatArray((samples.size.toLong() * 16000 / rate).toInt()) { i ->
-        val x = i.toDouble() * rate / 16000; val j = x.toInt(); val t = (x - j).toFloat(); samples[j] * (1 - t) + samples[minOf(j + 1, samples.size - 1)] * t
     }
 
     /** Before: Whisper began after 1.2 seconds of quiet. Now the words come during the speech. The times are this test phone's. */

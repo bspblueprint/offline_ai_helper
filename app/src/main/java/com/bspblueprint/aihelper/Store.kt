@@ -67,6 +67,10 @@ class Store(context: Context) {
     var speak: Boolean
         get() = p.getBoolean("speak", false)
         set(v) = p.edit().putBoolean("speak", v).apply()
+    /** What is spoken in the live chat, see [com.bspblueprint.aihelper.voice.Speaks]. */
+    var speaks: String?
+        get() = p.getString("speaks", null)
+        set(v) = p.edit().putString("speaks", v).apply()
     /** "system", "light" or "dark". */
     var theme: String
         get() = p.getString("theme", "system") ?: "system"

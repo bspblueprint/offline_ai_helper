@@ -156,7 +156,7 @@ uboot	bootargs	It is an environment variable: the command line that U-Boot passe
 uboot	loadaddr	It is an environment variable: the memory address where load commands such as tftpboot and loadb put a file when no address is given.	default load address memory variable	U-Boot doc/usage/environment.rst
 uboot	setenv serverip 192.168.1.10; setenv ipaddr 192.168.1.50	Sets the address of the TFTP server and the address of the board. tftpboot needs both.	network ip address tftp server board set	U-Boot doc/usage/environment.rst
 # ---------------- U-Boot: loading and booting ----------------
-uboot	tftpboot ${loadaddr} Image	Loads the file Image from the TFTP server into memory at loadaddr. It needs ipaddr and serverip.	tftp network load download kernel ethernet	U-Boot cmd/net.c
+uboot	tftpboot ${loadaddr} Image	Loads the file Image from the TFTP server into memory at loadaddr. The variables ipaddr and serverip must be set before.	tftp network load download kernel ethernet	U-Boot cmd/net.c
 uboot	dhcp	Gets an IP address from the network's DHCP server and, unless autoload is no, then loads the boot file over TFTP.	network ip address automatic dhcp	U-Boot cmd/net.c
 uboot	ping 192.168.1.10	Checks whether another machine on the network answers.	network test connection reach host	U-Boot cmd/net.c
 uboot	load mmc 0:1 ${loadaddr} Image	Loads the file Image from partition 1 of MMC device 0 into memory. It works with FAT and ext4.	load file mmc sd card emmc read	U-Boot doc/usage/cmd/load.rst

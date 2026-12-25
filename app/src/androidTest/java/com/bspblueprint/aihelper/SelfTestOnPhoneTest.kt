@@ -25,6 +25,8 @@ import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.ui.AppTheme
 import com.bspblueprint.aihelper.ui.SelfTestScreen
+import com.bspblueprint.aihelper.voice.TamilFiles
+import com.bspblueprint.aihelper.voice.VoiceFiles
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,13 +49,15 @@ class SelfTestOnPhoneTest {
 
     @Test fun asksEverythingAndLeavesTheChatsAlone() {
         TheModel.inPlace(app)
+        val tamil = File(Fetcher(app).dir, TamilFiles.KEY); File(app.filesDir, "models/${TamilFiles.KEY}").copyRecursively(tamil, overwrite = true)
+        VoiceFiles.parakeet.files.keys.forEach { File(app.filesDir, "models/parakeet/$it").copyTo(File(Fetcher(app).dir, "parakeet/$it"), overwrite = true) }
         val chats = Chats(app.filesDir); val id = chats.newId()
         chats.save(id, listOf(Msg("user", "My secret word is Zanzibarium"), Msg("assistant", "I will keep it.")))
         Store(app).apply { speak = false; currentChat = id; useWeb = true; bigModel = null }
         File(app.filesDir, "self-test").deleteRecursively()
         lateinit var h: Hub
         inst.runOnMainSync { h = Hub(app) }
-        until("loading", 200) { h.canSelfTest && h.messages.size == 2 && h.tongues != null }
+        until("loading", 200) { h.voice == VoiceState.Ready && h.canSelfTest && h.messages.size == 2 && h.tongues != null }
         val before = chats.list().map { it.id to it.updated }
 
         // stopped in the middle: the chat comes back, and what was answered is kept
@@ -90,6 +94,13 @@ class SelfTestOnPhoneTest {
         assertEquals("Opening Settings.", all.first { it.first.ask == "Open settings" }.second.text)
         all.filter { it.first.group == "English to Tamil" }.forEach { (q, a) -> assertTrue("${q.ask}: ${a.voice}", a.voice.any { s -> s.any { it in '\u0B80'..'\u0BFF' } }) }
         for (must in listOf("App version: ", "Models: LFM2.5 350M and Gemma 4 E2B", "Phone: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", "Seconds to the first word: ", "Words per second: ", "Sent to the voice:", "Online source: ", "Error: ")) assertTrue(must, must in report)
+        // from the command list, whatever else the model says about them
+        val listed = all.filter { it.second.commands.isNotEmpty() }
+        assertTrue("${listed.size}", listed.size >= 23); assertTrue("From the command list: i2cdetect -l" in report)
+        val garbled = listed.filter { (q, a) -> !SelfTest.right(q, a) }.map { it.first.ask }
+        Log.i("AiHelperTest", "self-test: command questions to look at: $garbled"); assertTrue("$garbled", garbled.size <= 3)
+        // the English voice says it, and the app hears it as English
+        all.first { it.first.group == "Hearing English" }.second.let { assertEquals("", it.skipped); assertTrue(it.text, "kernel module" in it.text.lowercase()) }
         // no chats in the report, no report in the chats
         assertFalse("Zanzibarium" in report)
         assertEquals(listOf("My secret word is Zanzibarium", "I will keep it."), h.messages.map { it.text })
