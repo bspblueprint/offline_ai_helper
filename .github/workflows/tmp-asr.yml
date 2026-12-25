@@ -3,12 +3,6 @@ on:
   push:
     branches: [claude/tmp-asr-speed]
 jobs:
-  lab:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 80
-    steps:
-      - uses: actions/checkout@v5
-      - run: bash tmp-lab/lab.sh
   gpu:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -26,4 +20,4 @@ jobs:
           cp -a b/bin/*.so* o/; ls -l o; G=$(find $PWD/o -name "libthunaigpu.so" | head -1)
           export LD_LIBRARY_PATH=$PWD/o
           echo "-- without"; timeout 900 java -cp c com.bspblueprint.aihelper.llm.Llm $PWD/o $PWD/q.gguf - 2>&1 | tail -20
-          echo "-- with"; timeout 1800 java -cp c com.bspblueprint.aihelper.llm.Llm $PWD/o $PWD/q.gguf $G 2>&1 | tail -30
+          echo "-- with"; export GGML_VK_VISIBLE_DEVICES=0; timeout 2400 java -cp c com.bspblueprint.aihelper.llm.Llm $PWD/o $PWD/q.gguf $G 2>&1 | grep -vE "^(ggml_vulkan: [0-9]|load|print)" | tail -40
