@@ -46,7 +46,7 @@ object Web {
             val text = quotes.map { (i, q) ->
                 when (i) {
                     Instrument.Nifty, Instrument.BankNifty, Instrument.Sensex -> MarketAnswers.index(i, q.await(), zone, clock24)
-                    Instrument.Gold, Instrument.Silver -> MarketAnswers.metal(i, q.await(), rupees!!.await(), zone, clock24)
+                    Instrument.Gold, Instrument.Silver -> MarketAnswers.metal(i, q.await(), rupees!!.await(), zone, clock24, l.grams)
                     else -> MarketAnswers.plain(i, q.await(), zone, clock24)
                 }
             }.joinToString("\n")

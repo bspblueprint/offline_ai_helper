@@ -57,4 +57,37 @@ class WebTest {
         assertEquals("In Chennai it is 28 °C now, partly cloudy, with 80% humidity. Today: rain, 23 to 29 °C, 70% chance of rain. Tomorrow: clear, 23 to 30 °C.", WebAnswers.readWeather(w, "Chennai"))
         assertEquals("100 USD is 8,950.00 INR. The rate is the European Central Bank's, taken on 2026-12-24.".replace("8,950.00", "8,950"), WebAnswers.readRate("""{"date":"2026-12-24","rates":{"INR":89.5}}""", Lookup.Money(100.0, "USD", "INR")))
     }
+
+    private val story = "Meena tests boards for a small company in Chennai. On Monday her team tested 200 boards. 12 boards failed, because a clock was set wrong. Ravi found the fault on Tuesday, and Meena wrote a report about it."
+
+    /** Found on a phone: a story was pasted, and this question about it was looked up at Wikipedia, which gave a page about something else. */
+    @Test fun aQuestionAboutAPastedTextIsNotLookedUp() {
+        val q = "What is the name of the company?"
+        for (chat in listOf(listOf(story), listOf("Read this story.\n$story"), listOf(story, "Who found the fault?"), emptyList())) assertNull("$chat", WebQuestion.of(q, chat))
+        listOf("Who is Ravi?", "Who found the fault?", "When did he find it?", "Where is the company?", "Who is the supplier?", "What is the name of the author in the story?", "What was the cost of the boards?").forEach { assertNull(it, WebQuestion.of(it, listOf(story))) }
+        // unless it is asked for, or about something else
+        assertEquals(Lookup.Fact("name of the company Meena works for"), WebQuestion.of("Search the web for name of the company Meena works for", listOf(story)))
+        assertEquals(Lookup.Fact("Who invented the telephone in America"), WebQuestion.of("Who invented the telephone in America?", listOf(story)))
+        assertEquals(Lookup.Weather("Madurai"), WebQuestion.of("What is the weather in Madurai?", listOf(story)))
+        assertTrue(WebQuestion.of("Gold rate today", listOf(story))!!.live)
+    }
+
+    @Test fun aQuestionAboutAnEarlierMessageIsNotLookedUp() {
+        assertNull(WebQuestion.of("Who is the supplier of the boards?", listOf("Our new boards come from a supplier in Pune.")))
+        assertNull("the page for these words is about anything", WebQuestion.of("When did he die?", listOf("Who invented the telephone?")))
+        // questions one after the other stay apart
+        assertEquals(Lookup.Fact("capital of Australia"), WebQuestion.of("What is the capital of Australia?", listOf("Who invented the transistor?", "Write a poem about rain", "open YouTube")))
+        assertEquals(Lookup.Fact("transistor invented"), WebQuestion.of("When was the transistor invented?", listOf("Who invented the transistor?")))
+    }
+
+    @Test fun onlyAPageThatAnswersCounts() {
+        fun page(title: String, text: String) = """{"query":{"pages":[{"title":"$title","index":1,"extract":"$text"}]}}"""
+        val tribunal = page("Tribunal", "A tribunal, generally, is any person or institution with authority to judge or determine claims or disputes.")
+        assertEquals(emptyList<Any>(), WebAnswers.readWikipedia(tribunal, 700, "name of the company"))
+        assertEquals(emptyList<Any>(), WebAnswers.readWikipedia(page("Canberra bus", "A bus route in the south of the city, with many stops and a depot."), 700, "capital of Australia"))
+        assertEquals(1, WebAnswers.readWikipedia(page("Transistor", "A transistor is a semiconductor device. William Shockley invented the first one with others at Bell Labs."), 700, "Who invented the transistor").size)
+        val found = "Wikipedia, Transistor: The first device was invented by Shockley, Bardeen and Brattain at Bell Labs in 1947."
+        assertTrue(WebAnswers.used("It was William Shockley with John Bardeen and Walter Brattain.", found, "Who invented the transistor?"))
+        listOf("The text does not say the name of the company.", "I'm not sure who that is, maybe Shockley.", "A transistor was invented.", "The story doesn't mention it.").forEach { org.junit.Assert.assertFalse(it, WebAnswers.used(it, found, "Who invented the transistor?")) }
+    }
 }

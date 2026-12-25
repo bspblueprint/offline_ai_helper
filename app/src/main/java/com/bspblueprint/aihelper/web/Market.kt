@@ -31,15 +31,37 @@ object MarketQuestion {
     )
     private val end = r("(?:\\s+(?:today|now|right now|currently|please|share|stock|shares|company|on nse|on bse|in nse|in bse|in india))+$")
 
+    private val metal = r("\\b(gold|silver)\\b")
+    /** All that may stand around a weight of gold: "how much is 1 gram of gold in rupees", "and for 8 grams". "Melt 1 gram of gold" has another word. */
+    private val aroundWeight = ("how much is does cost for of a an the one per what what's whats about and or also then please tell me show give today today's now current currently latest live price prices rate rates value worth " +
+        "in india rupees rs inr chennai carat karat ct k 24 22 24k 22k pure buy will be are if i want to know with gst without gold silver same ok okay only").split(' ').toSet()
+
+    private fun onlyWeights(q: String): Boolean = Weight.without(q).lowercase().split(Regex("[^\\p{L}\\p{N}']+")).all { it.isEmpty() || it in aroundWeight }
+
+    /** "And for 8 grams?" after a price of [before]. */
+    fun followUp(question: String, before: Instrument?): Lookup.Prices? {
+        val q = question.trim()
+        if (before == null || q.length > 90 || metal.containsMatchIn(q) || r("^what(?: is|'s) an? \\p{L}+\\W*$").matches(q)) return null
+        return Weight.all(q).takeIf { it.isNotEmpty() && onlyWeights(q) }?.let { Lookup.Prices(listOf(before), it) }
+    }
+
+    /** The metal whose price the last of the [earlier] questions was about, also when that was a follow-up itself. */
+    fun metalBefore(earlier: List<String>): Instrument? = earlier.takeLast(8).fold(null as Instrument?) { before, q ->
+        (of(q) as? Lookup.Prices)?.of?.lastOrNull { it == Instrument.Gold || it == Instrument.Silver } ?: before?.takeIf { followUp(q, it) != null }
+    }
+
     fun of(question: String): Lookup? {
         val q = question.trim().trimEnd('?', '.', '!', ' ')
         if (q.length > 90) return null
+        // "1 gram of gold" asks for its price, without saying so
+        val grams = if (metal.containsMatchIn(q)) Weight.all(q) else emptyList()
+        if (grams.isNotEmpty() && onlyWeights(q)) return Lookup.Prices(things.filter { (p, i) -> (i == Instrument.Gold || i == Instrument.Silver) && p.containsMatchIn(q) }.map { it.second }, grams)
         val asksPrice = price.containsMatchIn(q); val short = q.split(' ').size <= 4
         for (p in share) p.find(q)?.groupValues?.get(1)?.replace(end, "")?.trim()?.let { name ->
             if (name.length in 2..40 && things.none { it.first.containsMatchIn(name) } && !r("^(?:my|this|that|it|the|any|each|a)$").matches(name)) return Lookup.Share(name)
         }
         val asked = things.filter { it.first.containsMatchIn(q) }.map { it.second }.filter { asksPrice || (it in indices && short) }
-        if (asked.isNotEmpty()) return Lookup.Prices(asked)
+        if (asked.isNotEmpty()) return Lookup.Prices(asked, grams)
         if (asksPrice) noSource.find(q)?.let { return Lookup.NoSource(it.value.lowercase()) }
         if (wholeMarket.containsMatchIn(q) && (asksPrice || short || r("how (?:is|was)|info|status|summary").containsMatchIn(q))) return Lookup.Prices(listOf(Instrument.Nifty, Instrument.Sensex))
         return null
@@ -94,11 +116,14 @@ object MarketAnswers {
     fun plain(i: Instrument, q: Quote, zone: TimeZone, clock24: Boolean) =
         "${i.label} is at ${sign(q.currency)}${number(q.price, q.currency == "INR")}${if (i == Instrument.Crude) " a barrel" else ""}${change(q)}. Taken at ${taken(q.time, zone, clock24)}."
 
-    /** Metal is traded in dollars an ounce (31.1035 g). In India gold is quoted for 10 g and silver for a kilo. */
-    fun metal(i: Instrument, q: Quote, rupees: Quote, zone: TimeZone, clock24: Boolean): String {
-        val grams = if (i == Instrument.Gold) 10 else 1000
-        val inr = q.price * rupees.price / 31.1035 * grams
-        return "${i.label} is about ₹${number(inr, true, 0)} for ${if (grams == 10) "10 grams (24 carat)" else "1 kg"}${change(q)}. This is the international price ($${number(q.price, false)} an ounce) in rupees; shops in India charge more, for duty and GST. " +
+    /** Metal is traded in dollars an ounce (31.1035 g). [grams] are the weights that were asked for; without any, gold is given for 10 g and silver for a kilo, as they are quoted in India. */
+    fun metal(i: Instrument, q: Quote, rupees: Quote, zone: TimeZone, clock24: Boolean, grams: List<Double> = emptyList()): String {
+        val gold = i == Instrument.Gold
+        val prices = grams.ifEmpty { listOf(if (gold) 10.0 else 1000.0) }.map { g ->
+            val inr = q.price * rupees.price / 31.1035 * g
+            "₹${number(inr, true, if (inr < 1000) 2 else 0)} for ${Weight.name(g, gold)}"
+        }
+        return "${i.label} is about ${if (prices.size == 1) prices[0] else prices.dropLast(1).joinToString(", ") + " and " + prices.last()}${if (gold) " (24 carat)" else ""}${change(q)}. This is the international price ($${number(q.price, false)} an ounce) in rupees; shops in India charge more, for duty and GST. " +
             "Taken at ${taken(q.time, zone, clock24)}."
     }
 }

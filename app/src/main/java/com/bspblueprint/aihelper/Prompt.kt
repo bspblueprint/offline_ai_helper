@@ -15,6 +15,9 @@ object Prompt {
     private val correcting = Regex("\\b(?:correct|grammar|grammer|fix (?:the|my|this) (?:grammar|sentence|english)|mistakes?)\\b", RegexOption.IGNORE_CASE)
     private val howTo = Regex("\\b(?:command|script|code|write a|how (?:do|to|can)|function|program)\\b", RegexOption.IGNORE_CASE)
 
+    /** For a percentage, total, difference or average whose calculation couldn't be taken over by the app. */
+    const val SUM = "\n\n(Give the calculated result itself first, as a number, and then the calculation in one line. If a number is missing in the text, say which.)"
+
     /** One line that goes with a request of a known kind. All kinds in the system text at once made the model answer in every form together. */
     fun hint(q: String): String = when {
         professional.containsMatchIn(q) -> "\n\n(Reply with the professional version only.)"

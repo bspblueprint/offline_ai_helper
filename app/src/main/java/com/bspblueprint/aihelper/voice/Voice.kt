@@ -39,12 +39,6 @@ object VoiceFiles {
         bytes = 208_576_005, readTo = 122_028_032,
         files = mapOf("base.en-encoder.int8.onnx" to 29_120_534L, "base.en-decoder.int8.onnx" to 130_669_978L, "base.en-tokens.txt" to 835_554L),
     )
-    val kokoro = VoicePack(
-        "kokoro", "Voice (Kokoro)",
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
-        bytes = 132_353_410, readTo = 121_110_528,
-        files = mapOf("model.int8.onnx" to 114_202_993L, "voices.bin" to 28_200_960L, "tokens.txt" to 687L, "lexicon-us-en.txt" to 5_956_885L, "LICENSE" to 11_358L),
-    )
 }
 
 /** Where sound comes from: the microphone, or a recording in a test. 16 kHz, one channel. */

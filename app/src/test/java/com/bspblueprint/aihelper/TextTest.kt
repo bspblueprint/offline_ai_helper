@@ -28,34 +28,28 @@ class TextTest {
     }
 
     @Test fun codeIsNotReadOut() {
-        val s = SpokenText.sentences("Run this:\n```sh\ndmesg | grep i2c\n```\nDone.") { true }
+        val s = SpokenText.sentences("Run this:\n```sh\ndmesg | grep i2c\n```\nDone.")
         assertEquals(3, s.size)
         assertTrue(s[1].contains("screen"))
     }
 
-    @Test fun unknownWordsAreSpelled() {
-        assertEquals("I two C", SpokenText.word("I2C", { false }))
-        assertEquals("forty eight", SpokenText.number(48))
-        assertEquals("kernel.", SpokenText.word("kernel.", { it == "kernel" }))
-    }
-
     @Test fun liveChatSpeaksWholeSentencesAsTheyArrive() {
-        val feed = com.bspblueprint.aihelper.voice.SpeechFeed { true }
+        val feed = com.bspblueprint.aihelper.voice.SpeechFeed()
         assertEquals(listOf("Run dmesg first."), feed.feed("Run dmesg first. Then"))
         assertEquals(listOf("Then check.", "I've put the command on the screen."), feed.feed(" check.\n```sh\nls\n```\nDone"))
         assertEquals(listOf("Done"), feed.finish())
     }
 
     @Test fun theFirstWordsDontWaitForTheWholeSentence() {
-        val feed = com.bspblueprint.aihelper.voice.SpeechFeed { true }
+        val feed = com.bspblueprint.aihelper.voice.SpeechFeed()
         assertEquals(emptyList<String>(), feed.feed("First, check the"))
         assertEquals(listOf("First, check the serial console,"), feed.feed(" serial console, then"))
         // after that, whole sentences sound better
         assertEquals(emptyList<String>(), feed.feed(" look at the clock, the reset and the supply"))
         assertEquals(listOf("then look at the clock, the reset and the supply."), feed.feed(". Next"))
-        val long = com.bspblueprint.aihelper.voice.SpeechFeed { true }
+        val long = com.bspblueprint.aihelper.voice.SpeechFeed()
         assertEquals(listOf("The driver did not probe on this board most likely"), long.feed("The driver did not probe on this board most likely because the"))
-        val command = com.bspblueprint.aihelper.voice.SpeechFeed { true }
+        val command = com.bspblueprint.aihelper.voice.SpeechFeed()
         assertEquals(emptyList<String>(), command.feed("You can now run `dmesg one two, three"))
     }
 

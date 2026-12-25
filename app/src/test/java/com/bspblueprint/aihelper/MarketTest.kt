@@ -58,4 +58,35 @@ class MarketTest {
         val w = """{"current":{"time":"2026-12-24T21:30","temperature_2m":27.6,"relative_humidity_2m":80,"weather_code":2,"wind_speed_10m":9},"daily":{"weather_code":[61,0],"temperature_2m_max":[29.2,30],"temperature_2m_min":[23,22.6],"precipitation_probability_max":[70,null]}}"""
         assertTrue(WebAnswers.readWeather(w, "Chennai").endsWith("Taken at 9:30 PM, 24 December."))
     }
+
+    /** Found on a phone: "Gold rate today" was answered, "1 gram of gold" wasn't, and every price was for 10 grams. */
+    @Test fun goldByWeight() {
+        fun p(vararg g: Double) = Lookup.Prices(listOf(Instrument.Gold), g.toList())
+        mapOf(
+            "Gold rate today" to p(), "1 gram of gold" to p(1.0), "1 gram gold" to p(1.0), "1g gold rate" to p(1.0), "gold rate per gram" to p(1.0), "How much is one gram of gold today?" to p(1.0), "8 grams of gold" to p(8.0), "1 sovereign gold price" to p(8.0),
+            "price of 2 sovereigns of gold" to p(16.0), "one pavan gold" to p(8.0), "gold for 1 gram and 10 grams" to p(1.0, 10.0), "What is the price of 2.5 grams of gold?" to p(2.5), "24 carat gold 1 gram" to p(1.0), "gold 1 kg price" to p(1000.0), "half gram gold" to p(0.5),
+            "100 grams of silver" to Lookup.Prices(listOf(Instrument.Silver), listOf(100.0)),
+        ).forEach { (q, l) -> assertEquals(q, l, WebQuestion.of(q)) }
+        listOf("How many atoms are in 1 gram of gold?", "Melt 1 gram of gold", "Correct this: 1 gram of gold cost how much", "gold medal", "1 gram of sugar").forEach { assertFalse(it, WebQuestion.of(it)?.live == true) }
+    }
+
+    @Test fun goldAsAFollowUp() {
+        fun after(vararg before: String, q: String) = WebQuestion.of(q, before.toList())
+        val gold = listOf(Instrument.Gold)
+        assertEquals(Lookup.Prices(gold, listOf(1.0)), after("Gold rate today", q = "1 gram?"))
+        assertEquals(Lookup.Prices(gold, listOf(8.0)), after("Gold rate today", "1 gram", q = "And what is the price of 8 grams?"))
+        assertEquals(Lookup.Prices(gold, listOf(8.0)), after("1 gram of gold", q = "what about 1 sovereign"))
+        assertEquals(Lookup.Prices(listOf(Instrument.Silver), listOf(500.0)), after("Gold rate today", "silver price", q = "for 500 grams"))
+        // only right after a price
+        assertNull(after("Gold rate today", "Who are you?", q = "1 gram?")); assertNull(after(q = "1 gram?")); assertNull(after("Gold rate today", q = "What is a gram?"))
+    }
+
+    @Test fun theWeightIsWorkedOutInCode() {
+        fun g(vararg w: Double, i: Instrument = Instrument.Gold) = MarketAnswers.metal(i, quote(4200.0, 4200.0, "USD", "Gold"), quote(90.0, 90.0, "INR", "USD/INR"), india, false, w.toList())
+        assertTrue(g(1.0), g(1.0).startsWith("Gold is about ₹12,153 for 1 gram (24 carat), "))
+        assertTrue(g(8.0), g(8.0).startsWith("Gold is about ₹97,224 for 8 grams, 1 sovereign (24 carat), "))
+        assertTrue(g(1.0, 10.0), g(1.0, 10.0).startsWith("Gold is about ₹12,153 for 1 gram and ₹1,21,530 for 10 grams (24 carat), "))
+        assertTrue(g(2.5), g(2.5).startsWith("Gold is about ₹30,382 for 2.5 grams"))
+        assertTrue(g(i = Instrument.Silver), " for 1 kg, " in g(i = Instrument.Silver))
+    }
 }

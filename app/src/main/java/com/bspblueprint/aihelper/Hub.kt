@@ -1,8 +1,6 @@
 package com.bspblueprint.aihelper
 
 import android.app.Application
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +28,7 @@ import com.bspblueprint.aihelper.llm.GpuResult
 import com.bspblueprint.aihelper.llm.Llm
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
+import com.bspblueprint.aihelper.maths.Sums
 import com.bspblueprint.aihelper.notes.Hit
 import com.bspblueprint.aihelper.notes.NoteDoc
 import com.bspblueprint.aihelper.notes.Notes
@@ -41,23 +40,20 @@ import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.route.Route
 import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.DamagedPack
-import com.bspblueprint.aihelper.voice.Engine
 import com.bspblueprint.aihelper.voice.Hearing
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.Microphone
-import com.bspblueprint.aihelper.voice.PhoneSpeaker
-import com.bspblueprint.aihelper.voice.SherpaSpeaker
-import com.bspblueprint.aihelper.voice.Speaker
+import com.bspblueprint.aihelper.voice.PhoneVoice
 import com.bspblueprint.aihelper.voice.SpeechFeed
-import com.bspblueprint.aihelper.voice.VoiceChoice
+import com.bspblueprint.aihelper.voice.SpokenText
+import com.bspblueprint.aihelper.voice.Tongue
 import com.bspblueprint.aihelper.voice.VoiceFailed
 import com.bspblueprint.aihelper.voice.VoiceFiles
 import com.bspblueprint.aihelper.voice.VoicePack
-import com.bspblueprint.aihelper.voice.Voices
-import com.bspblueprint.aihelper.voice.sentences
 import com.bspblueprint.aihelper.web.Found
 import com.bspblueprint.aihelper.web.Lookup
 import com.bspblueprint.aihelper.web.Web
+import com.bspblueprint.aihelper.web.WebAnswers
 import com.bspblueprint.aihelper.web.WebQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -395,15 +391,15 @@ class Hub(private val app: Application) {
     }
 
     /** One answer of the big model, on whatever it works. */
-    private fun bigChat(turns: List<Turn>, max: Int, onText: (String) -> Boolean): ChatResult {
+    private fun bigChat(turns: List<Turn>, max: Int, temp: Float = TEMPERATURE, onText: (String) -> Boolean): ChatResult {
         val w = way()
         if (big != Models.GEMMA_LITE) return bigAtWork {
-            fun go() = Llm.chat(big.slot, turns.map { it.role to it.text }, max, TEMPERATURE, onText)
+            fun go() = Llm.chat(big.slot, turns.map { it.role to it.text }, max, temp, onText)
             if (w.boost) boost.during(Llm.tids(big.slot), work = ::go) else go()
         }
         store.wayAtWork = w.id
         try {
-            return boost.during(Lite.tids, w.gpu) { Lite.chat(turns, max, TEMPERATURE, onText) }.also { if (it.done) store.wayCutShort = 0 }
+            return boost.during(Lite.tids, w.gpu) { Lite.chat(turns, max, temp, onText) }.also { if (it.done) store.wayCutShort = 0 }
         } finally { store.wayAtWork = null }
     }
     private val boost by lazy { Boost(app) }
@@ -492,8 +488,14 @@ class Hub(private val app: Application) {
         val works = Models.GEMMA_LITE.id in haveModels && tried.none { it.way == gemma && it.problem.isNotEmpty() }
         val want = if (withPhoto && works) Models.GEMMA_LITE else fastest()
         if (want == big || want.id !in haveModels) return
-        big = want; model = ModelState.Loading; loadPart = 0f
-        load()
+        big = want
+        loadNow()
+    }
+
+    /** Loads the models in the middle of an answer. That goes on when the answer or the self-test is stopped meanwhile, or no model would be there afterwards. */
+    private suspend fun loadNow() {
+        model = ModelState.Loading; loadPart = 0f
+        scope.launch { load() }.also { modelJob = it }.join()
     }
 
     // ---------- the graphics chip ----------
@@ -563,7 +565,9 @@ class Hub(private val app: Application) {
     fun shown(yes: Boolean) {
         onScreen = yes
         // in the background it would be measured slower than it is
-        if (!yes) { trialJob?.cancel(); return }
+        if (!yes) { trialJob?.cancel(); if (!store.keepReady) stopSelfTest(); return }
+        // a voice may have been installed meanwhile
+        if (tamilMissing) startVoice()
         if (resting) { resting = false; startModels() }
         stayReady()
         measureWhenIdle()
@@ -577,7 +581,7 @@ class Hub(private val app: Application) {
     /** Gives the memory back until the app is opened again. */
     fun rest() {
         ReadyService.stop(app)
-        if (onScreen || busy || callOn || model != ModelState.Ready) return
+        if (onScreen || busy || callOn || testing || model != ModelState.Ready) return
         resting = true; model = ModelState.Loading; loadPart = 0f
         aheadJob?.cancel()
         scope.launch(Dispatchers.Default) { stopMeasuring(); if (resting) { inUse.forEach { Llm.unload(it.slot) }; if (Tensor.here) Lite.unload() } }
@@ -626,7 +630,7 @@ class Hub(private val app: Application) {
     private var measureJob: Job? = null
     private var idleJob: Job? = null
 
-    private fun idle(compares: Boolean = false) = (compares || !comparing) && model == ModelState.Ready && !busy && !checking && waiting == null && !listening && !transcribing && !speaking && !callOn && !splitting && noteWork == null && aheadJob?.isActive != true
+    private fun idle(compares: Boolean = false) = (compares || !comparing) && model == ModelState.Ready && !busy && !checking && waiting == null && !listening && !transcribing && !speaking && !callOn && !testing && !splitting && noteWork == null && aheadJob?.isActive != true
 
     /** Measures once for each model, while the app is open and has nothing to do. A question ends it; it then begins again later. */
     private fun measureWhenIdle() {
@@ -737,8 +741,9 @@ class Hub(private val app: Application) {
     fun send(text: String, spoken: Boolean = false) {
         val with = photo
         val q = text.trim().ifEmpty { if (with != null) "What is in this photo?" else "" }
-        if (q.isEmpty() || busy || waiting != null || checking) return
+        if (q.isEmpty() || busy || waiting != null || checking || testing) return
         stopSpeaking()
+        askedAt = SystemClock.elapsedRealtime()
         val aloud = spoken || store.speak
         answerJob = scope.launch {
             opening?.join()
@@ -761,6 +766,7 @@ class Hub(private val app: Application) {
         val q = messages.getOrNull(messages.size - 2)?.takeIf { it.role == "user" && last.model == Models.LFM.short } ?: return
         if (busy || waiting != null || checking || model != ModelState.Ready) return
         stopSpeaking()
+        askedAt = SystemClock.elapsedRealtime()
         answerJob = scope.launch { if (store.speak) answerAloud(q.text, again = true) else answer(q.text, again = true) }
     }
 
@@ -787,8 +793,10 @@ class Hub(private val app: Application) {
         // "correct this sentence: open the YouTube" is about the sentence
         if (WebQuestion.isWriting(q)) { whichApp = null; whichTown = false; return false }
         val town = whichTown; whichTown = false
+        // a sum whose numbers are all in the question
+        Sums.direct(q)?.let { reply(q, it, aloud); return true }
         if (openApp(q, aloud)) return true
-        val lookup = WebQuestion.of(q) ?: if (town && q.length < 40 && q.split(' ').size <= 3) Lookup.Weather(q.trimEnd('.', '?', '!')) else null
+        val lookup = WebQuestion.of(q, asked()) ?: if (town && q.length < 40 && q.split(' ').size <= 3) Lookup.Weather(q.trimEnd('.', '?', '!')) else null
         if (lookup != null && lookup.live) { live(q, lookup, aloud); return true }
         if (q.length > 100) return false
         if (PhoneFacts.asks(q)) { reply(q, PhoneFacts.answer(q, withContext(Dispatchers.IO) { phone.now() }), aloud); return true }
@@ -797,6 +805,9 @@ class Hub(private val app: Application) {
         }
         return false
     }
+
+    /** What the user wrote in this chat, up to now. */
+    private fun asked(history: List<Msg> = messages.toList()) = history.filter { it.role == "user" }.map { it.text }
 
     private val askForNotes = Regex("\\b(?:my|the) (?:notes?|datasheet|data sheet|pdf|manual|document)\\b", RegexOption.IGNORE_CASE)
 
@@ -827,7 +838,8 @@ class Hub(private val app: Application) {
     private fun from(f: Found) = f.from.joinToString(", ") + ". Sent: \u201c${f.sent}\u201d"
 
     private suspend fun open(q: String, a: AppName, aloud: Boolean) {
-        val opened = apps.open(a)
+        // the self-test only wants to know which app it would be
+        val opened = testing || apps.open(a)
         // the microphone doesn't work behind another app
         if (opened && callOn) endCall()
         reply(q, if (opened) "Opening ${a.label}." else "Android didn't let me open ${a.label}.", aloud)
@@ -854,18 +866,24 @@ class Hub(private val app: Application) {
     /** Puts an answer that didn't need the model in the chat, and says it. In a live chat it waits until it has been said. */
     private suspend fun reply(q: String, text: String, aloud: Boolean, web: String = "") {
         messages += Msg("user", q); messages += Msg("assistant", text, web = web)
+        keepChat()
+        if (!aloud) return
+        speakJob = scope.launch { sayAloud(PhoneVoice.sentences(text), answers = true) }
+        if (callOn) { callReply = text; callPhase = CallPhase.Speaking; speakJob?.join() }
+    }
+
+    /** Saves the open chat. What the self-test asks isn't one. */
+    private suspend fun keepChat() {
+        if (testing) return
         val saved = messages.toList()
         withContext(NonCancellable + Dispatchers.IO) { chats.save(chatId, saved); store.currentChat = chatId }
-        if (!aloud) return
-        speakJob = scope.launch { sayAloud(speaker.sentences(text)) }
-        if (callOn) { callReply = text; callPhase = CallPhase.Speaking; speakJob?.join() }
     }
 
     /** Asks the model and says the answer while it is being written, starting with its first words. */
     private suspend fun answerAloud(q: String, inCall: Boolean = false, again: Boolean = false, with: String? = null, onPiece: (String) -> Unit = {}, onFirst: () -> Unit = {}) = coroutineScope {
-        val feed = SpeechFeed(speaker::knows)
+        val feed = SpeechFeed()
         val said = Channel<String>(Channel.UNLIMITED)
-        speakJob = launch { sayAloud(said, onFirst) }
+        speakJob = launch { sayAloud(said, answers = true, onFirst = onFirst) }
         try {
             val (_, ok) = answer(q, inCall, again, with) { piece -> onPiece(piece); feed.feed(piece).forEach { said.trySend(it) } }
             if (ok) feed.finish().forEach { said.trySend(it) }
@@ -892,21 +910,41 @@ class Hub(private val app: Application) {
             val by = if (again || with != null) big else route(q)
             reply.model = by.short
             val small = by == Models.LFM
-            val found: List<Hit> = if (store.useNotes && !small && with == null && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
+            val found: List<Hit> = if (store.useNotes && !testing && !small && with == null && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
             // someone who is waiting in a live chat gets the best part of the notes; reading three takes the model three times as long
             val hits = if (inCall) found.take(1) else found
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
             val added = (if (WebQuestion.isWriting(q)) "" else PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() })) + if (inCall) Prompt.SPOKEN else ""
             // small things that a small model can't know are looked up, when the phone is online; the notes come first
-            val lookup = if (!store.useWeb || small || with != null || hits.isNotEmpty()) null else WebQuestion.of(q)?.takeIf { !it.live }
+            val lookup = if (!store.useWeb || small || with != null || hits.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
             val web = if (lookup != null && withContext(Dispatchers.IO) { phone.network() } != null) Web.find(lookup, brief = inCall) else null
-            web?.let { reply.web = from(it) }
             if (web == null && lookup is Lookup.News) {
                 val said = "News isn't available right now, because I can't reach it on the internet."
                 onPiece?.invoke(said); reply.text = said
                 return said to true
             }
-            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + (if (hits.isEmpty() && web == null) Prompt.hint(q) else "") + added
+            // a percentage, total, difference or average: the model finds the numbers, the code does the sum
+            val given = WebQuestion.given(asked(history))
+            val sum = if (small || with != null || hits.isNotEmpty()) null else Sums.needed(q, given)
+            if (sum != null) {
+                val wanted = StringBuilder(); var enough = false
+                val r = withContext(Dispatchers.Default) {
+                    // one line is enough; it takes no part in the chance that other answers have
+                    bigChat(Sums.chat(q, sum, given).map { (role, words) -> Turn(role, words) }, 60, temp = 0f) { wanted.append(it); enough = '\n' in wanted.trimStart(); !enough }
+                }
+                val said = if (r.done) Sums.answer(sum, wanted.toString(), (given + q).joinToString("\n")) else null
+                // the model has read something else than the chat now: it reads that again before the next question comes
+                if (said != null && !testing) scope.launch { while (busy) delay(50); if (!callOn && model == ModelState.Ready) readAhead() }
+                Log.i("AiHelper", "sum: '${wanted.toString().trim().replace("\n", " / ")}' gives $said")
+                if (said != null) {
+                    onPiece?.invoke(said); reply.text = said
+                    reply.stats = "first word %.1f s".format((SystemClock.uptimeMillis() - asked) / 1000f)
+                    return said to true
+                }
+                if (r.code == ChatResult.STOPPED && !enough) { reply.text = "(stopped)"; return reply.text to false }
+                // the numbers weren't there, or not where the model looked: an ordinary answer then
+            }
+            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + (if (hits.isEmpty() && web == null) (if (sum != null) Prompt.SUM else Prompt.hint(q)) else "") + added
             user.sent = withNotes
             if (hits.isNotEmpty()) { reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()
@@ -921,7 +959,7 @@ class Hub(private val app: Application) {
                 true
             }
             suspend fun ask(chat: List<Turn>) = withContext(Dispatchers.Default) {
-                if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText)
+                if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText = onText)
             }
             fun turns(before: List<Msg>, words: String) = Prompt.turns(before, words, system = system, newPhoto = with ?: user.photo, photoFile = ::photoFile)
             // a short correction needs nothing that was said before
@@ -934,16 +972,14 @@ class Hub(private val app: Application) {
             if (r.code == ChatResult.FAILED && !small && gpuLayers > 0) {
                 // the same question once more, by the processor
                 gpuFailed("it stopped in an answer")
-                model = ModelState.Loading; loadPart = 0f
-                load()
+                loadNow()
                 written.clear(); firstAt = 0L
                 r = ask(turns(history, user.sent ?: q))
             }
             // Gemma's way of working failed in the middle: the same question once more, with the next one that works here
             while (r.code == ChatResult.FAILED && !small && big == Models.GEMMA_LITE) {
                 wayFailed("it stopped in an answer")
-                model = ModelState.Loading; loadPart = 0f
-                load()
+                loadNow()
                 written.clear(); firstAt = 0L
                 if (model != ModelState.Ready || with != null && big != Models.GEMMA_LITE) break
                 reply.model = big.short
@@ -961,11 +997,76 @@ class Hub(private val app: Application) {
             // one or two words come at once from Gemma: that says nothing about its speed
             if (r.done && r.newTokens in 1..7 && by == Models.GEMMA_LITE) reply.stats = "first word %.1f s".format((firstAt - asked) / 1000f)
             else if (r.done && r.newTokens > 0) reply.stats = "first word %.1f s · %.1f words/s".format((firstAt - asked) / 1000f, r.tokensPerSecond * 0.75)
+            // a source is named only when the answer came from it; what was sent is always shown
+            if (web != null) reply.web = if (lookup is Lookup.News || WebAnswers.used(reply.text, web.text, q)) from(web) else "nothing that answers this. Sent: \u201c${web.sent}\u201d"
             return reply.text to (r.code == ChatResult.DONE)
         } finally {
             busy = false
-            withContext(NonCancellable + Dispatchers.IO) { chats.save(chatId, messages.toList()); store.currentChat = chatId }
+            keepChat()
         }
+    }
+
+    // ---------- the self-test ----------
+
+    val selfTest = SelfTest(File(app.filesDir, "self-test"))
+    /** True while it asks its questions, through the same code as the chat. The open chat waits meanwhile, and nothing is saved in it. */
+    var testing by mutableStateOf(false); private set
+    private var testJob: Job? = null
+    val canSelfTest get() = model == ModelState.Ready && !busy && !testing && waiting == null && !checking && !listening && !transcribing && !callOn
+
+    fun startSelfTest() {
+        if (!canSelfTest) return
+        stopSpeaking(); testing = true
+        testJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            opening?.join(); aheadJob?.cancel()
+            val before = messages.toList()
+            messages.clear()
+            var problem = "stopped"
+            try {
+                // the open chat may have a photo, which keeps Gemma: the questions go to the model that answers without one
+                rightModelFor(withPhoto = false)
+                selfTest.run(listOf(Models.LFM.name, big.name), voices = Tongue.entries.filter(phoneVoice::has), ask = ::testOne)
+                problem = ""
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AiHelper", "self-test", e); problem = "stopped: ${e.message}" } finally {
+                withContext(NonCancellable) {
+                    while (busy) delay(20)
+                    messages.clear(); messages.addAll(before)
+                    whichApp = null; whichTown = false
+                    selfTest.end(problem)
+                    testing = false
+                    readAhead()
+                }
+            }
+        }
+    }
+
+    fun stopSelfTest() { if (testing) { testJob?.cancel(); halt() } }
+
+    /** One question of the self-test, and all that is worth knowing about its answer. */
+    private suspend fun testOne(t: SelfTest.Question): SelfTest.Answer {
+        if (t.newChat) messages.clear()
+        if (model != ModelState.Ready) return SelfTest.Answer("", error = "The model wasn't loaded")
+        val began = SystemClock.elapsedRealtime()
+        val first = java.util.concurrent.atomic.AtomicLong(0); val last = java.util.concurrent.atomic.AtomicLong(0)
+        val feed = SpeechFeed(); val said = mutableListOf<String>()
+        var late = false
+        val watch = scope.launch { delay(SelfTest.LONGEST_MS); late = true; halt() }
+        try {
+            if (act(t.ask, aloud = false)) said += SpokenText.sentences(messages.last().text)
+            else {
+                val (_, ok) = answer(t.ask) { piece -> val n = SystemClock.elapsedRealtime(); first.compareAndSet(0, n); last.set(n); said += feed.feed(piece) }
+                if (ok) said += feed.finish()
+            }
+        } finally { watch.cancel() }
+        val a = messages.last(); val end = SystemClock.elapsedRealtime()
+        val writing = last.get() - first.get(); val words = a.text.split(Regex("\\s+")).count { it.isNotEmpty() }
+        // the voice makes the sound of each sentence without playing it, so that a sentence it can't say shows here
+        val voiceProblem = said.firstNotNullOfOrNull { s -> phoneVoice.toFile(s, File(app.cacheDir, "self-test.wav"))?.let { "$it: \u201c$s\u201d" } }
+        return SelfTest.Answer(
+            a.text, a.model.ifEmpty { "no model" }, a.web, ((if (first.get() > 0) first.get() else end) - began) / 1000.0,
+            if (writing > 300 && words > 2) (words - 1) * 1000.0 / writing else null, said.toList(),
+            listOfNotNull(if (late) "No full answer in ${SelfTest.LONGEST_MS / 1000} seconds" else null, if (a.text.startsWith("The model couldn't answer") || a.text.startsWith("That question is too long")) a.text else null, voiceProblem).joinToString("; "),
+        )
     }
 
     // ---------- live voice chat ----------
@@ -1001,6 +1102,7 @@ class Hub(private val app: Application) {
         if (clean.isEmpty()) { delay(100); return }
         callHeard = clean; callReply = ""
         callPhase = CallPhase.Thinking
+        askedAt = SystemClock.elapsedRealtime()
         if (act(clean, aloud = true)) return
         val sb = StringBuilder()
         answerAloud(
@@ -1145,26 +1247,33 @@ class Hub(private val app: Application) {
 
     /** After the app was closed: goes on with the downloads or the unpacking where they were. */
     private fun resumeVoice() {
-        (listOf(VoiceFiles.parakeet) + Voices.all.mapNotNull { it.pack }.distinct()).forEach { p -> if (p.ready(dirOf(p)) && archiveOf(p).exists()) forgetDownload(p) }
+        VoiceFiles.parakeet.let { p -> if (p.ready(dirOf(p)) && archiveOf(p).exists()) forgetDownload(p) }
+        deleteOldVoices()
         fun waiting(p: VoicePack) = !p.ready(dirOf(p)) && (store.downloadId(p.key) >= 0 || isDownloaded(p))
         val w = VoiceFiles.parakeet; val old = VoiceFiles.whisper
         // Whisper is from an older version. Parakeet, which is much faster, comes by itself over Wi-Fi; until then Whisper goes on working.
         if (old.ready(dirOf(old)) && !w.ready(dirOf(w)) && !waiting(w)) startDownload(w, wifiOnly = true)
         if (w.ready(dirOf(w)) || waiting(w)) watchListener()
-        // someone who switched voice on before Piper was here gets the new main voice by itself, over Wi-Fi
-        if (w.ready(dirOf(w)) && !store.mainVoiceFetched) { store.mainVoiceFetched = true; Voices.DEFAULT.pack?.let { startDownload(it, wifiOnly = true) } }
-        Voices.all.distinctBy { it.pack }.filter { v -> v.pack?.let(::waiting) == true }.forEach { watchVoice(it) }
+    }
+
+    /** Frees the space of the voices that earlier versions downloaded, and ends what is left of their downloads. */
+    private fun deleteOldVoices() {
+        scope.launch(Dispatchers.IO) {
+            PhoneVoice.OLD_PACKS.forEach { key ->
+                store.downloadId(key).takeIf { it >= 0 }?.let { fetcher.cancel(it); store.setDownloadId(key, -1) }
+                File(voiceDir, key).takeIf { it.exists() }?.let { it.deleteRecursively(); Log.i("AiHelper", "old voice $key deleted") }
+                File(voiceDir, "$key.tar.bz2").delete()
+            }
+        }
     }
 
     // ---------- speech to text ----------
 
-    /** Downloads what is needed to speak to the app: Parakeet, and the picked voice if it isn't on the phone yet. */
+    /** Downloads what is needed to speak to the app. */
     fun enableVoice() {
         if (voice != VoiceState.Off && voice !is VoiceState.Problem) return
-        store.mainVoiceFetched = true
         startDownload(VoiceFiles.parakeet)
         watchListener()
-        if (!isOnPhone(speakerChoice)) getVoice(speakerChoice)
     }
 
     /** True while the older, slower speech to text still does the work. */
@@ -1222,152 +1331,73 @@ class Hub(private val app: Application) {
 
     // ---------- the voice that speaks ----------
 
-    /** Android's own voice: the backup, and what speaks until another voice is on the phone. */
-    private val phoneSpeaker = PhoneSpeaker(app)
-    private var sherpa: SherpaSpeaker? = null
-    private val speaker: Speaker get() = sherpa ?: phoneSpeaker
-
-    /** The voice that is picked in Settings. */
-    var speakerChoice by mutableStateOf(Voices.byId(store.voiceId)); private set
-    /** The voice that really speaks now, by name, or null while it starts. */
+    /** Android's own voice, for English and Tamil. */
+    private val phoneVoice = PhoneVoice(app)
+    /** The name of the voice once it can speak, or null while it starts or when the phone has none. */
     var speakingAs by mutableStateOf<String?>(null); private set
-    /** Why the backup speaks instead of the picked voice, or why nothing speaks. */
+    /** Why nothing speaks. */
     var speakerNote by mutableStateOf<String?>(null); private set
-    /** How the voice packs stand that are being fetched, by pack. */
-    val voiceDownloads = mutableStateMapOf<String, VoiceState>()
-    private val voiceWatchers = mutableMapOf<String, Job>()
+    /** The languages it can read on this phone. Null while it is still looking. */
+    var tongues by mutableStateOf<Set<Tongue>?>(null); private set
+    val tamilMissing get() = tongues?.contains(Tongue.Tamil) == false
+    /** True when there was Tamil to read and no voice for it: the chat then offers to get one. */
+    var askForTamil by mutableStateOf(false); private set
+    /** Seconds from the last question to the first word that was said. */
+    var spokeAfter by mutableStateOf<Float?>(null); private set
+    private var askedAt = 0L
     private var speakerJob: Job? = null
-    /** Counts up when a voice arrives or is deleted, so the list on the screen looks again. */
-    var voicesChanged by mutableStateOf(0); private set
 
-    fun isOnPhone(v: VoiceChoice) = v.pack?.let { it.ready(dirOf(it)) } ?: true
-
-    fun pickVoice(v: VoiceChoice) {
-        if (!isOnPhone(v)) return getVoice(v)
-        stopSpeaking()
-        store.voiceId = v.id; speakerChoice = v
-        startSpeaker()
-    }
-
-    /** Downloads [v], and picks it. The voice in use goes on until it has arrived. */
-    fun getVoice(v: VoiceChoice) {
-        val p = v.pack ?: return
-        store.voiceId = v.id; speakerChoice = v
-        // a download that waits for Wi-Fi is asked for again without that
-        if (downloadOf(p)?.paused == true) forgetDownload(p)
-        startDownload(p)
-        watchVoice(v)
-    }
-
-    private fun watchVoice(v: VoiceChoice) {
-        val p = v.pack ?: return
-        voiceWatchers[p.key]?.cancel()
-        voiceDownloads[p.key] = VoiceState.Downloading(0, false)
-        voiceWatchers[p.key] = scope.launch {
-            if (!fetch(p) { voiceDownloads[p.key] = it }) return@launch
-            voiceDownloads.remove(p.key); voicesChanged++
-            if (speakerChoice.pack == p) startSpeaker()
-        }
-    }
-
-    fun cancelVoice(v: VoiceChoice) {
-        val p = v.pack ?: return
-        voiceWatchers.remove(p.key)?.cancel(); voiceDownloads.remove(p.key)
-        forgetDownload(p)
-    }
-
-    fun deleteVoice(v: VoiceChoice) {
-        val p = v.pack ?: return
-        stopSpeaking()
-        cancelVoice(v)
-        dirOf(p).deleteRecursively(); voicesChanged++
-        if (speakerChoice.pack == p) startSpeaker()
-    }
-
-    /** Starts the picked voice. If it isn't there or doesn't start, Android's voice speaks. */
-    private fun startSpeaker() {
-        val v = speakerChoice
+    private fun startVoice() {
         speakerJob?.cancel()
         speakerJob = scope.launch {
-            speakingAs = null; speakerNote = null
-            var problem: String? = null
-            var made: SherpaSpeaker? = null
-            if (v.engine != Engine.Phone) {
-                if (!isOnPhone(v)) problem = "${v.name} isn't on this phone yet, so the phone's own voice speaks."
-                else try { made = SherpaSpeaker.make(app, v, dirOf(v.pack!!)) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                    Log.w("AiHelper", "voice load ${v.id}", e); problem = "${v.name} couldn't start, so the phone's own voice speaks."
-                }
-            }
-            val old = sherpa
-            sherpa = made
-            old?.let { SherpaSpeaker.release(it) }
-            if (made != null) { speakingAs = v.name; return@launch }
-            if (phoneSpeaker.ready()) { speakingAs = Voices.PHONE.name; speakerNote = problem }
-            else speakerNote = if (v.engine == Engine.Phone || problem == null) NO_PHONE_VOICE else "${v.name} can't speak yet. $NO_PHONE_VOICE"
+            val can = phoneVoice.look()
+            tongues = Tongue.entries.filter(phoneVoice::has).toSet()
+            speakingAs = if (can) "Phone's own voice" else null
+            speakerNote = if (can) null else NO_PHONE_VOICE
+            if (!tamilMissing) askForTamil = false
         }
     }
+
+    /** Opens Android's screen for downloading voices. When Thunai comes back to the screen, it looks again. */
+    fun getVoices() {
+        askForTamil = false
+        if (!phoneVoice.openDownloads()) speakerNote = "This phone doesn't show its voices. Look for text-to-speech in the phone's settings."
+    }
+    private var voicesOpened = false
 
     /** Counts what is said aloud, so that an answer that was stopped can't switch off the sign for the next one. */
     private var sayings = 0
 
-    /** Says sentences as they come, with the picked voice. If that voice stops working, Android's says the rest. */
-    private suspend fun sayAloud(sentences: ReceiveChannel<String>, onFirst: () -> Unit = {}) {
-        val me = ++sayings
-        val first: () -> Unit = { scope.launch { if (me == sayings) speaking = true }; onFirst() }
-        try {
-            try { speaker.sayStream(sentences, first) } catch (e: VoiceFailed) {
-                if (speaker === phoneSpeaker) throw e
-                speakerNote = "${speakerChoice.name} stopped working, so the phone's own voice speaks."
-                val rest = Channel<String>(Channel.UNLIMITED)
-                coroutineScope {
-                    launch { rest.send(e.unsaid); for (s in sentences) rest.send(s); rest.close() }
-                    phoneSpeaker.sayStream(rest, first)
-                }
+    /** Says sentences as they come. With [answers], they are the answer to the last question, and how long it took is shown with it. */
+    private suspend fun sayAloud(sentences: ReceiveChannel<String>, answers: Boolean = false, onFirst: () -> Unit = {}) {
+        val me = ++sayings; val from = if (answers) askedAt else SystemClock.elapsedRealtime()
+        val first: () -> Unit = {
+            val after = (SystemClock.elapsedRealtime() - from) / 1000f
+            scope.launch {
+                if (me != sayings) return@launch
+                speaking = true; spokeAfter = after
+                if (answers) messages.lastOrNull()?.takeIf { it.role == "assistant" }?.voice = "voice after %.1f s".format(after)
             }
-        } catch (e: VoiceFailed) {
-            Log.w("AiHelper", "nothing can speak", e); speakerNote = NO_PHONE_VOICE
+            onFirst()
+        }
+        var tamil = false
+        try { phoneVoice.sayStream(sentences, first) { tamil = true } } catch (e: VoiceFailed) {
+            Log.w("AiHelper", "voice", e); speakerNote = if (tongues.isNullOrEmpty()) NO_PHONE_VOICE else e.message
             for (s in sentences) Unit // nobody can say them
         } finally { if (me == sayings) speaking = false }
+        if (tamil) {
+            askForTamil = true
+            // once by itself, and not in the middle of a live chat
+            if (!voicesOpened && onScreen && !callOn) { voicesOpened = true; phoneVoice.openDownloads() }
+        }
     }
 
     fun speak(text: String) {
         stopSpeaking()
-        speakJob = scope.launch { speaker.let { sayAloud(it.sentences(text)) } }
+        speakJob = scope.launch { sayAloud(PhoneVoice.sentences(text)) }
     }
 
-    /** The voice whose sample is being played, by its id. */
-    var sampling by mutableStateOf<String?>(null); private set
-    private var player: MediaPlayer? = null
-
-    /** Plays how [v] sounds, from a short recording in the app, so it needs no download. Android's own voice speaks it itself. */
-    fun sample(v: VoiceChoice) {
-        val again = sampling == v.id
-        stopSpeaking()
-        if (again) return
-        if (v.engine == Engine.Phone) {
-            sampling = v.id
-            speakJob = scope.launch {
-                try { phoneSpeaker.sayStream(phoneSpeaker.sentences(SAMPLE)) } catch (e: VoiceFailed) { speakerNote = NO_PHONE_VOICE } finally { if (sampling == v.id) sampling = null }
-            }
-            return
-        }
-        player = try {
-            MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                app.assets.openFd("samples/${v.id}.ogg").use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-                setOnCompletionListener { endSample() }
-                prepare(); start()
-                sampling = v.id
-            }
-        } catch (e: IOException) { Log.w("AiHelper", "sample ${v.id}", e); null }
-    }
-
-    private fun endSample() { player?.release(); player = null; sampling = null }
-
-    /** How hard the voice had to work for the last thing it said: seconds of work for a second of speech. */
-    fun speakerLoad(): Float? = sherpa?.last?.load
-
-    private fun quiet() { sherpa?.stop(); phoneSpeaker.stop(); endSample() }
+    private fun quiet() { phoneVoice.stop() }
 
     fun stopSpeaking() { quiet(); speakJob?.cancel(); speaking = false }
 
@@ -1432,7 +1462,7 @@ class Hub(private val app: Application) {
             lookForOldModels()
         }
         resumeVoice()
-        startSpeaker()
+        startVoice()
         scope.launch { docs = withContext(Dispatchers.IO) { notes.docs() } }
         updater.checkQuietly()
     }
@@ -1447,7 +1477,6 @@ class Hub(private val app: Application) {
         const val TEMPERATURE = 0.3f
         /** Space left free on the phone when the voice is unpacked. */
         private const val SPARE_SPACE = 50_000_000L
-        private const val SAMPLE = "Hello. I can read your answers aloud, any time you like."
-        private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one in the phone's settings under text-to-speech, or get one of the voices here."
+        private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one with the button in Settings, under Voice."
     }
 }

@@ -120,15 +120,6 @@ jobs:
         with:
           name: Thunai-phone-test
           path: phone
-      - name: The main voice
-        run: |
-          mkdir -p models/piper-cori models/packs
-          curl -fsSL --retry 3 -o models/packs/piper-cori.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-cori-medium.tar.bz2
-          tar xjf models/packs/piper-cori.tar.bz2 -C models/piper-cori --strip-components=1 --wildcards '*/*.onnx' '*/tokens.txt' '*/MODEL_CARD'
-          for v in kathleen danny; do
-            mkdir -p models/piper-$v
-            curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-$v-low.tar.bz2 | tar xj -C models/piper-$v --strip-components=1 --wildcards '*/*.onnx' '*/tokens.txt' '*/MODEL_CARD'
-          done
       - name: Models
         run: |
           mkdir -p models

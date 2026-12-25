@@ -10,7 +10,7 @@ sealed interface Lookup {
     data class News(override val words: String) : Lookup
     data class Fact(override val words: String, val recent: Boolean = false) : Lookup
     /** Market prices, and the price of one company's share. */
-    data class Prices(val of: List<Instrument>) : Lookup { override val words get() = of.joinToString(", ") { it.label } }
+    data class Prices(val of: List<Instrument>, /** The weights that were asked for, in grams. */ val grams: List<Double> = emptyList()) : Lookup { override val words get() = of.joinToString(", ") { it.label } }
     data class Share(val name: String) : Lookup { override val words get() = name }
     /** A price that no free source without a key has. */
     data class NoSource(val what: String) : Lookup { override val words get() = "" }
@@ -51,7 +51,48 @@ object WebQuestion {
     /** Whether [question] itself says that it should be searched. */
     fun asks(question: String) = asksToSearch.containsMatchIn(question.trim())
 
-    /** What to look up for [question], or null when nothing should be sent. */
+    // ---- questions about something in the chat ----
+    /** Words for something that was said before. */
+    private val pointing = r("\\b(?:it|its|he|she|they|him|her|his|hers|them|their|theirs|that|those|these|this)\\b")
+    private val inText = r("\\b(?:in|from|of|to) (?:the|this|that|my|above) (?:above )?(?:story|text|passage|paragraph|message|article|email|mail|letter|report|log|chat)\\b|\\babove\\b")
+    private val asking = r("^(?:(?:please|can you|could you|hey|ok|okay|and|so|then|thunai)[ ,]+)*(?:who|whose|what|what's|when|where|which|why|how|is|are|was|were|do|does|did|can|could|will|would|should|has|have|tell|show|give|explain|write|make|correct|translate|open|search|find|look|check|list|compare|summari[sz]e|help|say|convert|rephrase|rewrite|draft|suggest)\\b")
+    private val small = "what when where which whose who whom name names many much does did tell about have from with that this there their were into than then them they".split(' ').toSet()
+    private fun content(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 3 && it !in small }
+    /** The names in a question: words with a capital that isn't there only because the question begins. */
+    private fun names(s: String) = Regex("(?<=[\\p{L}\\p{N},'’] )\\p{Lu}[\\p{L}\\p{N}]*").findAll(s).map { it.value }.filter { it != "I" }.toList()
+
+    /** A message that holds a text, and isn't only a question: something pasted, or a few sentences. */
+    private fun isPasted(m: String) = m.length > 160 || '\n' in m.trim() || Regex("[.!?]\\s+\\p{L}").findAll(m).count() >= 2
+
+    /** The [earlier] messages that hold something to ask about. A question that stands alone isn't one. */
+    fun given(earlier: List<String>): List<String> = earlier.takeLast(12).filter { m -> isPasted(m) || m.split(' ').size >= 4 && !m.trim().endsWith("?") && !asking.containsMatchIn(m.trim()) && of(m) == null }
+
+    /** Whether [question] is about something that is in the chat already, like a story that was pasted. An encyclopedia can't know that, and finds a page about something else. */
+    fun isAboutChat(question: String, earlier: List<String>): Boolean {
+        val q = question.trim().trimEnd('?', '.', '!', ' ')
+        if (earlier.isEmpty() || asks(q)) return false
+        val given = given(earlier)
+        if (inText.containsMatchIn(q) && given.isNotEmpty() || pointing.containsMatchIn(q)) return true
+        val words = content(q)
+        fun inside(texts: List<String>) = texts.any { t -> content(t).map { it.take(6) }.toSet().let { has -> words.any { it.take(6) in has } } }
+        if (inside(given)) return true
+        // "What is the name of the company?" names nothing that is known outside the text, also when the text doesn't tell
+        return given.any(::isPasted) && names(q).isEmpty() && !r("\\b(?:news|headlines)\\b").containsMatchIn(q)
+    }
+
+    /** "The company", with nothing that says which one. */
+    private val nothingNamed = r("^(?:please |tell me |and )*what (?:is|was|are|were) the (?:name|names) of the \\p{L}+$")
+
+    /** What to look up for [question], or null when nothing should be sent. [earlier] is what the user wrote before in this chat; it is only looked at, and never sent. */
+    fun of(question: String, earlier: List<String>): Lookup? {
+        val q = question.trim().trimEnd('?', '.', '!', ' ')
+        val l = of(question)
+        if (!isWriting(q) && q.length <= 90 && !work.containsMatchIn(q)) MarketQuestion.followUp(q, MarketQuestion.metalBefore(earlier))?.let { return it }
+        if (l == null || l.live && !inText.containsMatchIn(q)) return l
+        return l.takeUnless { isAboutChat(question, earlier) }
+    }
+
+    /** The same for a question that stands alone. */
     fun of(question: String): Lookup? {
         val q = question.trim().trimEnd('?', '.', '!', ' ')
         // logs, code and long texts never leave the phone, whatever they hold
@@ -71,6 +112,7 @@ object WebQuestion {
         }
         if (asked != null) return if (news.containsMatchIn(s)) Lookup.News(words(s)) else Lookup.Fact(words(s), recent.containsMatchIn(s))
         if (technical || own.containsMatchIn(s.replace(r("^(?:.*?\\b)?(?:tell|give|show) me\\b"), ""))) return null
+        if (nothingNamed.matches(s)) return null
         if (news.containsMatchIn(s)) return Lookup.News(words(s))
         if (fact.containsMatchIn(s)) return Lookup.Fact(words(s), recent.containsMatchIn(s))
         return null

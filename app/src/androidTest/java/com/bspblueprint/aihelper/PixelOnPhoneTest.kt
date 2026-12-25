@@ -105,12 +105,51 @@ class PixelOnPhoneTest {
         val kept = h.messages[h.messages.size - 2].photo; assertNotNull(kept); assertTrue(File(h.photoFile(kept!!)).length() in 1000..600_000)
         val c = ask(h, "Which colour is the sign? One word.")
         assertTrue(c.text, "blue" in c.text.lowercase())
+        // the self-test in between asks the model that answers without a photo, and gives this chat back as it was
+        until("ready for the self-test") { h.canSelfTest }
+        val chat = h.messages.map { it.text to it.photo }
+        inst.runOnMainSync { h.startSelfTest() }
+        until("the first answer of the self-test") { h.selfTest.answers.isNotEmpty() }
+        inst.runOnMainSync { h.stopSelfTest() }
+        until("the end of the self-test", 60) { !h.testing }
+        assertEquals(Models.QWEN.short, h.selfTest.answers.first().second.model); assertTrue(h.selfTest.lastReport(), "LFM2.5 350M and Qwen3.5 2B" in h.selfTest.lastReport())
+        assertEquals(chat, h.messages.map { it.text to it.photo })
+        val d = ask(h, "Is the sign red or blue? One word.")
+        assertTrue(d.text, "blue" in d.text.lowercase()); assertEquals(Models.GEMMA_LITE, h.big)
         // it is still there after the app was closed, and goes with its chat
         val id = h.chatId
         val again = h.chats.load(id); assertEquals(kept, again.first { it.role == "user" }.photo)
         inst.runOnMainSync { h.newChat(); h.deleteChat(id) }
         assertFalse(File(h.photoFile(kept)).exists())
         assertTrue("without a photo the usual model answers again", ask(h, "What is a pointer in C? One sentence.").model == Models.QWEN.short)
+    }
+
+    /** The self-test with Gemma in Google's engine: the sums come from it too, and Stop ends it in the middle of an answer. */
+    @Test fun theSelfTestAsksGemmaAndStops() {
+        Store(app).bigModel = Models.GEMMA_LITE.id
+        val h = hub()
+        assertEquals(Models.GEMMA_LITE, h.big)
+        val long = SelfTest.QUESTIONS.indexOfFirst { "insmod" in it.ask }
+        until("ready for the self-test") { h.canSelfTest }
+        inst.runOnMainSync { h.startSelfTest() }
+        until("a long answer", 1500) { !h.testing || h.selfTest.at == long && h.busy && (h.messages.lastOrNull()?.takeIf { it.role == "assistant" }?.text?.length ?: 0) > 20 }
+        assertTrue("it is still asking", h.testing)
+        val began = SystemClock.elapsedRealtime()
+        inst.runOnMainSync { h.stopSelfTest() }
+        until("stopping", 30) { !h.testing }
+        log("pixel: the self-test stopped after ${SystemClock.elapsedRealtime() - began} ms")
+        h.selfTest.lastReport().lines().forEach { log("pixel self-test| $it"); Thread.sleep(4) }
+        val all = h.selfTest.answers.toList()
+        assertEquals("the answer that was stopped isn't in it", long, all.size); assertTrue("stopped after $long of" in h.selfTest.lastReport())
+        assertTrue("LFM2.5 350M and Gemma 4 E2B" in h.selfTest.lastReport())
+        fun answer(ask: String) = all.first { it.first.ask == ask }.second
+        assertEquals(Models.GEMMA_LITE.short, answer("Who found the fault?").model); assertTrue(answer("Who found the fault?").text, "Ravi" in answer("Who found the fault?").text)
+        // Gemma finds the numbers, the code does the sum
+        answer("What percent of the boards failed?").let { assertEquals(Models.GEMMA_LITE.short, it.model); assertTrue(it.text, it.text.startsWith("6%. That is ")) }
+        assertTrue("nothing of it stays in the chat", h.messages.isEmpty())
+        until("ready again") { h.canSelfTest }
+        assertTrue("it answers as before", "Paris" in ask(h, "What is the capital of France? One word.").text)
+        assertEquals(Models.GEMMA_LITE, h.big)
     }
 
     /** A way that ends the app twice in an answer gets no third chance, and there is always one that answers. */
