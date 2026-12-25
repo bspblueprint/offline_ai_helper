@@ -49,10 +49,39 @@ def nptel(n):
         o.append((wav(open(f,'rb').read()),t))
         if len(o)==n:break
     return o
-def sets():
-    return {'ta_read':fleurs('ta_in',150),'ta_ask':svq('ta_in','clean',150),'ta_ask_noisy':svq('ta_in','background_speech',40)+svq('ta_in','traffic_noise',40)+svq('ta_in','media_noise',40),
-            'en_ask':svq('en_in','clean',150),'en_ask_noisy':svq('en_in','background_speech',40)+svq('en_in','traffic_noise',40)+svq('en_in','media_noise',40),'en_lecture':nptel(100)}
+def sets(want=None):
+    A={'ta_read':fleurs('ta_in',150),'ta_ask':svq('ta_in','clean',150),'ta_ask_noisy':svq('ta_in','background_speech',40)+svq('ta_in','traffic_noise',40)+svq('ta_in','media_noise',40),
+            'en_ask':svq('en_in','clean',150),'en_ask_noisy':svq('en_in','background_speech',40)+svq('en_in','traffic_noise',40)+svq('en_in','media_noise',40),'en_lecture':[] if want else nptel(100)}
+    return {k:v for k,v in A.items() if not want or k in want}
 def norm(t):
     t=unicodedata.normalize('NFC',t).lower().replace('\u200c','').replace('\u200d','')
     t=''.join(' ' if unicodedata.category(c)[0] in 'PSZC' and c!="'" else c for c in t)
     return re.sub(r'\s+',' ',t).strip()
+
+def yodas():
+    """Tamil YouTube videos (YODAS2, CC-BY): people talking as they do, with English words."""
+    from huggingface_hub import HfApi
+    import json
+    a=HfApi(); 
+    try:
+        f=[(x.path,getattr(x,'size',0)) for x in a.list_repo_tree('espnet/yodas2','data/ta000',repo_type='dataset',recursive=True)]
+        print('yodas',len(f),f[:6])
+        ts=[p for p,_ in f if p.endswith('.json') and 'text' in p]; au=[(p,s) for p,s in f if p.endswith('.tar.gz')]
+        T=json.load(open(get('espnet/yodas2',ts[0],repo_type='dataset')))
+        T={v['audio_id']:v['text'] for v in T}
+        name=ts[0].split('/')[-1].split('.')[0]; p=[x for x in au if name in x[0]][0]; print(p,len(T))
+        g=tarfile.open(get('espnet/yodas2',p[0],repo_type='dataset')); o=[]; per={}
+        for m in g:
+            if not m.name.endswith('.wav'): continue
+            i=m.name.split('/')[-1][:-4]
+            if i not in T: continue
+            with g.extractfile(m) as q: b=q.read()
+            x,r=sf.read(io.BytesIO(b),dtype='float32'); n=0
+            for k,t in T[i].items():
+                e=re.search(r'-(\d+)-(\d+)$',k); s0,s1=int(e[1])/100,int(e[2])/100
+                ta=sum('\u0b80'<=c<='\u0bff' for c in t); la=sum(c.isascii() and c.isalpha() for c in t)
+                if 3<s1-s0<12 and ta>10 and la>3 and n<4: o.append((soxr.resample(x[int(s0*r):int(s1*r)],r,16000) if r!=16000 else x[int(s0*r):int(s1*r)],t)); n+=1
+            if len(o)>=80: break
+        return {'yt':o}
+    except Exception as e:
+        import traceback; traceback.print_exc(); return {}

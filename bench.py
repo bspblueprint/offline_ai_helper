@@ -6,9 +6,9 @@ def rel(n):
     urllib.request.urlretrieve(R+n+'.tar.bz2','x.tbz'); tarfile.open('x.tbz').extractall('.',filter='data'); return n+'/'
 rss=lambda:resource.getrusage(resource.RUSAGE_SELF).ru_maxrss//1024
 def make(m):
-    if m=='sravaani':
+    if m[:3]=='sra':
         r='SumanthBolle/SraVaani-1.5-sherpa-onnx-int8'; p=[get(r,f,revision='871128932345eabad1e0510a98e61f3cc154f896') for f in('encoder.int8.onnx','decoder.int8.onnx','joiner.int8.onnx','tokens.txt')]
-        return so.OfflineRecognizer.from_transducer(*p,num_threads=T,model_type='nemo_transducer',feature_dim=128)
+        return so.OfflineRecognizer.from_transducer(*p,num_threads=T,model_type='nemo_transducer',feature_dim=128,blank_penalty=float(m.split('-')[1]) if '-' in m else 0,decoding_method='modified_beam_search' if 'beam' in m else 'greedy_search')
     if m=='indic':
         b='https://github.com/vimora-studio/voice-models/releases/download/sherpa-onnx-indicconformer-ta-ctc-int8/'
         import glob
@@ -22,7 +22,7 @@ def make(m):
         d=rel('sherpa-onnx-whisper-small'); return so.OfflineRecognizer.from_whisper(d+'small-encoder.int8.onnx',d+'small-decoder.int8.onnx',d+'small-tokens.txt',language='ta',num_threads=T)
     if m=='parakeet':
         d=rel('sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8'); return so.OfflineRecognizer.from_transducer(d+'encoder.int8.onnx',d+'decoder.int8.onnx',d+'joiner.int8.onnx',d+'tokens.txt',num_threads=T,model_type='nemo_transducer')
-S=sets(); print({k:(len(v),round(sum(len(a) for a,_ in v)/16000/len(v),1)) for k,v in S.items()})
+S=sets(['ta_ask','ta_ask_noisy','en_ask','ta_read']); S.update(yodas()); print({k:(len(v),round(sum(len(a) for a,_ in v)/16000/len(v),1)) for k,v in S.items()})
 if m=='lid':
     for n in('tiny','base'):
         d=rel(f'sherpa-onnx-whisper-{n}')
@@ -48,5 +48,9 @@ for k,v in S.items():
     say=sum(ta(h)>la(h) for _,h,_,_ in H)
     other=sum(any(ord(c)>=0x900 and ord(c)<0xe00 and not 0xb80<=ord(c)<=0xbff for c in h) for _,h,_,_ in H)
     print('RESULT %s %-13s WER %.1f CER %.1f  work/s %.3f  tamil-script %d of %d, other Indian script %d, empty %d'%(m,k,100*jiwer.wer([r for r,_ in p],[h or '-' for _,h in p]),100*jiwer.cer([r for r,_ in p],[h or '-' for _,h in p]),t/dur,say,len(v),other,sum(not h for _,h,_,_ in H)))
-    for _,_,h,r in H[:(14 if k!='ta_ask' else 40)]: print('  REF',r,'\n  HYP',h)
+    o=jiwer.process_words([r for r,_ in p],[h or '-' for _,h in p]); print('   deleted %d inserted %d changed %d of %d'%(o.deletions,o.insertions,o.substitutions,o.hits+o.substitutions+o.deletions))
+    num=[(r,h) for _,_,h,r in H if re.search(r'\d',r)]; print('   with a number:',len(num))
+    for r,h in num[:12]: print('  NREF',r,'\n  NHYP',h)
+    if k=='yt':
+        for _,_,h,r in H[:60]: print('  REF',r,'\n  HYP',h)
 print('MEM',m,b,'->',rss(),'MB; load %.1f s'%load)
