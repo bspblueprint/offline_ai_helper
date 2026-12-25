@@ -26,7 +26,7 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 - **Knows what the phone knows:** a question that can need it carries the phone's date and time, so the model doesn't make them up. Questions about the battery, storage, memory, internet connection, phone model, language or next alarm carry those too. All of it stays on the phone.
 - **Opens apps:** say or type "open YouTube". This doesn't use the model. If the name could mean several apps, or was only half understood, Thunai asks. The list of your apps stays on the phone.
 - **Looks up small things** when the phone is online, so that a small model can answer them too: "who is…", news, the weather in a town, and money rates. See "What is sent". It can be switched off in Settings, and without internet nothing changes.
-- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words, by the phone's own voice, in English and Tamil. See "The voice".
+- **Voice, offline:** answers are read aloud while the model is still writing, starting with the first few words, by the phone's own voice, in English and Tamil. See "The voice". To speak your questions, tap the microphone; the words show while you speak, and it stops when you pause. Parakeet 110M (108 MB), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), turns speech into text, in English only.
 - **Live voice chat:** tap the robot next to the microphone and just talk. It listens, answers aloud while it writes, then listens again, hands-free, until you end it. A small robot shows whether it listens, thinks or speaks. Tap it to cut in.
 - **Past chats** are kept on the phone, in the side panel.
 - **Updates itself** from this project's GitHub releases. Android asks before it installs.
@@ -101,4 +101,4 @@ GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Bui
 
 ## Licences
 
-llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen3.5 2B (Apache-2.0), Gemma 4 E2B by Google (Apache-2.0), LFM2.5 350M by Liquid AI (LFM Open License 1.0), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), Kokoro (Apache-2.0), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
+llama.cpp (MIT), Shaderc, glslang and SPIRV-Tools (Apache-2.0, BSD and others), Qwen3.5 2B (Apache-2.0), Gemma 4 E2B by Google (Apache-2.0), LFM2.5 350M by Liquid AI (LFM Open License 1.0), sherpa-onnx (Apache-2.0), Parakeet 110M by NVIDIA and Suno (CC-BY-4.0), Silero VAD (MIT), Whisper (MIT), PdfBox-Android (Apache-2.0), Apache Commons Compress (Apache-2.0).
