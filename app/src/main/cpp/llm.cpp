@@ -6,10 +6,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <dirent.h>
 #include <exception>
 #include <mutex>
 #include <sched.h>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
@@ -38,6 +42,7 @@ struct Loaded {
     std::vector<llama_token> seen;  // the tokens the model has already read, in order
     ggml_threadpool_t pool = nullptr;       // the threads that write
     ggml_threadpool_t read_pool = nullptr;  // those that read, when that is another number of them
+    std::vector<int> tids;                  // Android's numbers of the threads of both
 };
 Loaded g_loaded[2];
 Loaded *g = &g_loaded[0];  // the one at work; changed only while g_lock is held
@@ -233,6 +238,17 @@ void keep_here() {
     if (!k.state.empty()) g->kept.push_back(std::move(k));
 }
 
+// The numbers of this app's threads.
+std::vector<int> thread_ids() {
+    std::vector<int> out;
+    if (DIR *d = opendir("/proc/self/task")) {
+        while (const dirent *e = readdir(d)) if (const int id = atoi(e->d_name)) out.push_back(id);
+        closedir(d);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 ggml_threadpool_t make_pool(decltype(ggml_threadpool_new) *make, int n_threads, jlong cores) {
     ggml_threadpool_params params = ggml_threadpool_params_default(n_threads);
     // all of its threads may use any of these cores, and no other
@@ -251,21 +267,53 @@ void use_threads(int n_write, int n_read, jlong write_cores, jlong read_cores) {
     auto make = reinterpret_cast<decltype(ggml_threadpool_new) *>(ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_new"));
     g_pool_free = reinterpret_cast<decltype(ggml_threadpool_free) *>(ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_free"));
     if (!make || !g_pool_free) return;
+    const std::vector<int> before = thread_ids();
     g->pool = make_pool(make, n_write, write_cores);
     if (n_read != n_write || read_cores != write_cores) g->read_pool = make_pool(make, n_read, read_cores);
     if (g->pool) llama_attach_threadpool(g->ctx, g->pool, g->read_pool ? g->read_pool : g->pool);
+    const std::vector<int> after = thread_ids();
+    g->tids.clear();
+    std::set_difference(after.begin(), after.end(), before.begin(), before.end(), std::back_inserter(g->tids));
+}
+
+// Sums that each wait for the one before, so that a core does exactly one in each beat of its clock. Returns the clock in MHz.
+double beats(int64_t ms) {
+    const int64_t end = now_ms() + ms;
+    const auto t0 = std::chrono::steady_clock::now();
+    int64_t done = 0;
+    uint64_t x = 1, y = 3;
+    while (now_ms() < end) {
+        for (int i = 0; i < 20000; i++) {
+#if defined(__aarch64__)
+            __asm__ volatile("add %0,%0,%1\n add %0,%0,%1\n add %0,%0,%1\n add %0,%0,%1\n add %0,%0,%1\n add %0,%0,%1\n add %0,%0,%1\n add %0,%0,%1\n" : "+r"(x) : "r"(y));
+#elif defined(__x86_64__)
+            __asm__ volatile("add %1,%0\n add %1,%0\n add %1,%0\n add %1,%0\n add %1,%0\n add %1,%0\n add %1,%0\n add %1,%0\n" : "+r"(x) : "r"(y));
+#endif
+        }
+        done += 20000 * 8;
+    }
+    return (double) done / std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+}
+
+bool stay_on(int core) {
+    cpu_set_t one;
+    CPU_ZERO(&one);
+    CPU_SET(core, &one);
+    return sched_setaffinity(0, sizeof(one), &one) == 0;
 }
 
 }  // namespace
 
 extern "C" {
 
-JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeInit(JNIEnv *env, jobject, jstring lib_dir) {
+JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeInit(JNIEnv *env, jobject, jstring lib_dir, jstring only) {
     std::lock_guard<std::mutex> hold(g_lock);
     if (g_backends) return;
     llama_log_set(on_log, nullptr);
     // the CPU part comes in several builds; this picks the fastest one the phone's processor can run
-    ggml_backend_load_all_from_path(jstr(env, lib_dir).c_str());
+    // unless the app names one that is known to suit it better
+    const std::string one = jstr(env, only);
+    if (one.empty() || !ggml_backend_load((jstr(env, lib_dir) + "/" + one).c_str())) ggml_backend_load_all_from_path(jstr(env, lib_dir).c_str());
     llama_backend_init();
     g_backends = true;
 }
@@ -469,6 +517,54 @@ JNIEXPORT void JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeUnload(JNIEn
     std::lock_guard<std::mutex> hold(g_lock);
     g = &g_loaded[slot];
     free_all();
+}
+
+// The threads that work for the model in this slot, as Android numbers them.
+JNIEXPORT jintArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeTids(JNIEnv *env, jobject, jint slot) {
+    std::lock_guard<std::mutex> hold(g_lock);
+    const std::vector<int> &t = g_loaded[slot].tids;
+    jintArray a = env->NewIntArray((jsize) t.size());
+    env->SetIntArrayRegion(a, 0, (jsize) t.size(), t.data());
+    return a;
+}
+
+// The real clock of each of the given cores in MHz, all of them at work at the same time for `ms`. 0 for a core Android doesn't give.
+JNIEXPORT jdoubleArray JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeClocks(JNIEnv *env, jobject, jintArray jcores, jint ms) {
+    std::vector<jint> cores(env->GetArrayLength(jcores));
+    env->GetIntArrayRegion(jcores, 0, (jsize) cores.size(), cores.data());
+    std::vector<jdouble> mhz(cores.size(), 0);
+    std::vector<std::thread> work;
+    for (size_t i = 0; i < cores.size(); i++) work.emplace_back([&, i] { if (stay_on(cores[i])) mhz[i] = beats(ms); });
+    for (auto &t : work) t.join();
+    jdoubleArray a = env->NewDoubleArray((jsize) mhz.size());
+    env->SetDoubleArrayRegion(a, 0, (jsize) mhz.size(), mhz.data());
+    return a;
+}
+
+// How fast the given cores read memory together, in GB a second. Every word the model writes needs all of the model read once.
+JNIEXPORT jdouble JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeMemory(JNIEnv *env, jobject, jintArray jcores, jint ms) {
+    std::vector<jint> cores(env->GetArrayLength(jcores));
+    env->GetIntArrayRegion(jcores, 0, (jsize) cores.size(), cores.data());
+    if (cores.empty()) return 0;
+    const size_t words = (96u << 20) / sizeof(uint64_t), share = words / cores.size();
+    std::vector<uint64_t> data(words, 1);
+    std::atomic<int64_t> bytes{0};
+    std::atomic<uint64_t> keep{0};
+    const auto t0 = std::chrono::steady_clock::now();
+    const int64_t end = now_ms() + ms;
+    std::vector<std::thread> work;
+    for (size_t i = 0; i < cores.size(); i++) work.emplace_back([&, i] {
+        stay_on(cores[i]);
+        uint64_t sum = 0;
+        while (now_ms() < end) {
+            const uint64_t *p = data.data() + i * share;
+            for (size_t j = 0; j < share; j++) sum += p[j];
+            bytes += (int64_t) (share * sizeof(uint64_t));
+            keep += sum;
+        }
+    });
+    for (auto &t : work) t.join();
+    return (double) bytes.load() / 1e9 / std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
 JNIEXPORT jstring JNICALL Java_com_bspblueprint_aihelper_llm_Llm_nativeSystemInfo(JNIEnv *env, jobject) {

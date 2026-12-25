@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
@@ -95,18 +96,20 @@ import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.Msg
 import com.bspblueprint.aihelper.VoiceState
+import com.bspblueprint.aihelper.llm.Tensor
 import java.text.DateFormat
 import java.util.Date
 
 private enum class Page { Chat, Chats, Notes, Settings }
 
 @Composable
-fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit) {
+fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit, onGallery: () -> Unit = {}, onCamera: () -> Unit = {}) {
     // a screen that goes off would end a measurement of this phone's speed, and it would begin again each time
     val view = androidx.compose.ui.platform.LocalView.current
-    val measures = hub.trying || hub.measuring != null
+    val measures = hub.trying || hub.measuring != null || hub.comparing
     LaunchedEffect(measures) { view.keepScreenOn = measures }
     AppTheme(hub.theme) {
+        if (hub.comparing) { ComparisonScreen(hub); return@AppTheme }
         var page by rememberSaveable { mutableStateOf(Page.Chat) }
         val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
@@ -129,7 +132,7 @@ fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -
                     else PageTopBar(when (page) { Page.Chats -> "Chats"; Page.Notes -> "Notes"; else -> part?.title ?: "Settings" }, back)
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            Page.Chat -> ChatPage(hub, onMic, onCall, openSettings = settings)
+                            Page.Chat -> ChatPage(hub, onMic, onCall, onGallery, onCamera, openSettings = settings)
                             Page.Chats -> ChatsPage(hub) { page = Page.Chat }
                             Page.Notes -> NotesPage(hub, onPickNotes)
                             Page.Settings -> SettingsScreen(hub, part) { part = it }
@@ -203,14 +206,14 @@ private fun IconAction(icon: Int, description: String, enabled: Boolean = true, 
 // ---------------- chat ----------------
 
 @Composable
-private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
+private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, onGallery: () -> Unit, onCamera: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     val list = rememberLazyListState()
     val last = hub.messages.lastOrNull()?.text?.length ?: 0
     LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
-            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying)
-            ModelState.Ready -> if (hub.fasterQwen) FasterQwen(hub, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) else hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
+            ModelState.Ready -> if (hub.offersGemma) GetGemma(hub) else if (hub.fasterQwen) FasterQwen(hub, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) else hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
         if (hub.messages.isEmpty() && (hub.model == ModelState.Ready || hub.model == ModelState.Loading)) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
@@ -221,14 +224,14 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
         ) {
             itemsIndexed(hub.messages, key = { i, _ -> "${hub.chatId}-$i" }) { i, m ->
                 Box(Modifier.animateItem()) {
-                    if (m.role == "user") UserMessage(m)
+                    if (m.role == "user") UserMessage(m, hub::photoFile)
                     else AnswerMessage(m, writing = hub.busy && i == hub.messages.lastIndex, onSpeak = if (hub.speakingAs != null) ({ hub.speak(m.text) }) else null,
                         onAskBig = if (i == hub.messages.lastIndex && m.model == Models.LFM.short) (hub.big.short to { hub.askBig() }) else null)
                 }
             }
         }
         VoiceLine(hub)
-        InputBar(hub, onMic, onCall, openSettings)
+        InputBar(hub, onMic, onCall, onGallery, onCamera, openSettings)
     }
 }
 
@@ -260,8 +263,9 @@ private fun Welcome(hub: Hub) {
 }
 
 @Composable
-private fun UserMessage(m: Msg) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+private fun UserMessage(m: Msg, photoFile: (String) -> String) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
+        m.photo?.let { Photo(photoFile(it), Modifier.widthIn(max = 220.dp).heightIn(max = 220.dp)) }
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.padding(start = 40.dp).widthIn(max = 340.dp)) {
             SelectionContainer { Text(m.text, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
         }
@@ -376,7 +380,7 @@ private fun VoiceLine(hub: Hub) {
 
 /** A rounded box for the question: the model picker, the microphone, live chat and send live inside it. */
 @Composable
-private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
+private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, onGallery: () -> Unit, onCamera: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val ready = hub.model == ModelState.Ready
     // what needs no model works at once; other questions wait until it has been loaded
@@ -387,8 +391,15 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
     ) {
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
+            hub.photoProblem?.let { Text(it, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            hub.photo?.let { name ->
+                Row(Modifier.padding(start = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Photo(hub.photoFile(name), Modifier.heightIn(max = 72.dp).widthIn(max = 120.dp))
+                    IconAction(R.drawable.ic_close, "Remove the photo") { hub.removePhoto() }
+                }
+            }
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                if (text.isEmpty()) Text("Ask anything…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (text.isEmpty()) Text(if (hub.photo != null) "Ask about the photo…" else "Ask anything…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BasicTextField(
                     value = text, onValueChange = { text = it }, enabled = true, maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -396,11 +407,16 @@ private fun InputBar(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, openSettin
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // photos are read by Gemma on a Pixel 9; other phones don't have it
+                if (Tensor.here) {
+                    IconAction(R.drawable.ic_camera, "Take a photo", enabled = !hub.busy, onClick = onCamera)
+                    IconAction(R.drawable.ic_photo, "Pick a photo", enabled = !hub.busy, onClick = onGallery)
+                }
                 Spacer(Modifier.weight(1f))
                 val busyVoice = hub.listening || hub.speaking
                 when {
                     hub.busy || busyVoice || hub.waiting != null -> RoundButton(R.drawable.ic_stop, "Stop") { if (hub.listening) hub.stopListening() else hub.stop() }
-                    text.isNotBlank() -> RoundButton(R.drawable.ic_send, "Send", enabled = canAsk) { hub.send(text); text = "" }
+                    text.isNotBlank() || hub.photo != null -> RoundButton(R.drawable.ic_send, "Send", enabled = canAsk) { hub.send(text); text = "" }
                     else -> {
                         MicButton(enabled = canAsk && !hub.transcribing) { if (voiceReady) onMic() else openSettings(SettingsPart.Speech) }
                         Spacer(Modifier.width(4.dp))
@@ -444,10 +460,10 @@ private fun RoundButton(icon: Int, description: String, enabled: Boolean = true,
 
 /** A thin bar while the model is loaded in the background. Everything else on the screen can be used meanwhile. */
 @Composable
-internal fun LoadingBar(part: Float, trying: Boolean = false) {
+internal fun LoadingBar(part: Float, trying: Boolean = false, way: Hub.Trying? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth().height(3.dp))
-        Text(if (trying) "Testing this phone's graphics chip. Ask anything to stop it." else if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LinearProgressIndicator(progress = { way?.let { (it.step - 1f) / it.of } ?: part }, modifier = Modifier.fillMaxWidth().height(3.dp))
+        Text(if (way != null) "Finding the fastest way on this phone (${way.step} of ${way.of}). Ask anything to stop it." else if (trying) "Testing this phone's graphics chip. Ask anything to stop it." else if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -467,6 +483,27 @@ private fun ModelCard(hub: Hub) {
 }
 
 internal fun mb(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${bytes / 1_000_000} MB"
+
+/** The model that reads photos, and may answer faster, on a Pixel 9. */
+@Composable
+private fun GetGemma(hub: Hub) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val m = Models.GEMMA_LITE
+            Text("${m.name} reads photos. It stays on this phone, like the others. When it is here, Thunai also tries whether it answers faster, and uses it if it does.", style = MaterialTheme.typography.bodyMedium)
+            ModelDownload(hub, listOf(m))
+            if (hub.downloads[m.id] == null) TextButton(onClick = { hub.leavePhotoOffer() }) { Text("Not now") }
+        }
+    }
+}
+
+@Composable
+private fun Photo(path: String, modifier: Modifier) {
+    val picture by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap() }
+    }
+    picture?.let { androidx.compose.foundation.Image(it, contentDescription = "Photo", modifier = modifier.clip(MaterialTheme.shapes.medium)) }
+}
 
 // ---------------- past chats ----------------
 

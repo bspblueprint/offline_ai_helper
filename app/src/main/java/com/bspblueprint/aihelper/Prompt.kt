@@ -1,5 +1,6 @@
 package com.bspblueprint.aihelper
 
+import com.bspblueprint.aihelper.llm.Turn
 import com.bspblueprint.aihelper.notes.Hit
 
 /** What the model is told before each chat, and how notes and earlier messages are put in front of it. */
@@ -50,17 +51,21 @@ object Prompt {
      * A chat that is too long loses its oldest messages half a [historyChars] at a time. Dropping one with every question would change
      * the start of the text each time, and the model would have to read everything again before each answer.
      */
-    fun build(history: List<Msg>, newQuestion: String, historyChars: Int = HISTORY_CHARS, system: String = SYSTEM): List<Pair<String, String>> {
+    fun build(history: List<Msg>, newQuestion: String, historyChars: Int = HISTORY_CHARS, system: String = SYSTEM): List<Pair<String, String>> =
+        turns(history, newQuestion, historyChars, system).map { it.role to it.text }
+
+    /** The same, with the photos. [photoFile] gives the place of a photo by its name. */
+    fun turns(history: List<Msg>, newQuestion: String, historyChars: Int = HISTORY_CHARS, system: String = SYSTEM, newPhoto: String? = null, photoFile: (String) -> String? = { null }): List<Turn> {
         // when an answer was asked for again, only the last one counts
         val last = history.filterIndexed { i, m -> m.role != "assistant" || history.getOrNull(i + 1)?.role != "assistant" }
         // word for word as the model has read or written it, or it would have to read all of it again
-        val said = last.map { it.role to (it.sent ?: it.text.trim()) }.filter { it.second.isNotBlank() }
+        val said = last.map { Turn(it.role, it.sent ?: it.text.trim(), it.photo?.let(photoFile)) }.filter { it.text.isNotBlank() }
         val block = historyChars / 2
-        val over = said.sumOf { it.second.length } - historyChars
+        val over = said.sumOf { it.text.length } - historyChars
         var drop = if (over > 0) (over + block - 1) / block * block else 0
         // a chat starts with a question
-        val kept = said.dropWhile { m -> (drop > 0).also { drop -= m.second.length } }.dropWhile { it.first != "user" }
-        val before = listOf("system" to system) + kept
-        return if (newQuestion.isEmpty()) before else before + ("user" to newQuestion)
+        val kept = said.dropWhile { m -> (drop > 0).also { drop -= m.text.length } }.dropWhile { it.role != "user" }
+        val before = listOf(Turn("system", system)) + kept
+        return if (newQuestion.isEmpty()) before else before + Turn("user", newQuestion, newPhoto?.let(photoFile))
     }
 }

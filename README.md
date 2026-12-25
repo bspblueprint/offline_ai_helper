@@ -22,6 +22,11 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 - **Stays loaded:** a quiet notification keeps the models in memory while another app is in front, so that Android doesn't end Thunai. Its button frees the memory, swiping Thunai away closes it, and it can be switched off in Settings › Models.
 - **Quick to start:** the model reads its short instructions once; later starts take that over from a small file. Opening apps, the time and live numbers work while it is still being loaded.
 - **Fast cores only:** until it has measured, Thunai answers on as many threads as the phone has fast cores (2 on a Realme X, 4 on a Pixel 9a). Settings › Models can change the number.
+- **On a Pixel 9, 9a or 9 Pro (Tensor G4) only:**
+  - **The fastest way that answers right.** Qwen3.5 on the processor is compared with Gemma 4 E2B in [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), Google's own engine: on the graphics chip and on the processor, with and without guessing ahead (speculative decoding). Each way is tried once on the phone itself, while the app is idle, in a process of its own. It must copy numbers from a long list as well as the same model does on the processor, because this kind of chip is known to change numbers with some engines. When a way fails later, the next one takes over, in the end Qwen3.5.
+  - **Asks Android for full speed** while an answer is written (its performance hints), if that was measured to help.
+  - **Reads photos** from the camera and the gallery with Gemma 4 (2.6 GB, one file). The part that looks at photos is loaded with the first photo. Photos are kept as small copies in the app and go with their chat.
+  - Other phones don't use any of this. The code is `llm/Tensor.kt`, `llm/Way.kt`, `llm/Lite.kt` and `WayTrial.kt`.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
 - **Knows what the phone knows:** a question that can need it carries the phone's date and time, so the model doesn't make them up. Questions about the battery, storage, memory, internet connection, phone model, language or next alarm carry those too. All of it stays on the phone.
 - **Opens apps:** say or type "open YouTube". This doesn't use the model. If the name could mean several apps, or was only half understood, Thunai asks. The list of your apps stays on the phone.
@@ -89,7 +94,7 @@ A model this small is good for everyday questions, short writing and explanation
 
 ## Building
 
-GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK, "Thunai test" with the number of the pull request, installs beside the released app and has its own chats and models.
+GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK, "Thunai test" with the number of the pull request, installs beside the released app and has its own chats and models. On a Pixel 9 it opens with a speed test that compares every way to answer, and says on which cores and at which clock the phone really worked.
 
 ## Licences
 

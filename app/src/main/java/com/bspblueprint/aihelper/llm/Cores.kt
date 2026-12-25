@@ -30,6 +30,7 @@ data class Measured(val threads: Threads, val before: Speed, val now: Speed) {
  * slowest core, so the slow ones are mostly better left out: a Realme X has 2 fast and 6 slow, a Pixel 9a has 4 fast and 4 slow.
  */
 class Cores(private val topSpeeds: List<Long>) {
+    val speeds get() = topSpeeds
     private val slowest = topSpeeds.minOrNull() ?: 0
     private val fast = topSpeeds.indices.filter { topSpeeds[it] > slowest }
 

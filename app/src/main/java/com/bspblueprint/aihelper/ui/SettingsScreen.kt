@@ -67,6 +67,9 @@ import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
+import com.bspblueprint.aihelper.llm.Tensor
+import com.bspblueprint.aihelper.llm.Way
+import com.bspblueprint.aihelper.llm.Ways
 import com.bspblueprint.aihelper.update.UpdateState
 
 /** The pages of Settings, in the order of the list. */
@@ -212,7 +215,7 @@ private fun ModelsPage(hub: Hub) {
         Text("${Models.LFM.name}  ·  ${mb(Models.LFM.bytes)}", fontWeight = FontWeight.Medium); Note(Models.LFM.job)
         when (hub.model) {
             ModelState.Missing -> ModelDownload(hub)
-            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying)
+            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
             else -> {
                 (hub.model as? ModelState.Problem)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
                 hub.loadedInMs?.let { Note("Loaded with ${hub.big.name} in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
@@ -250,6 +253,13 @@ private fun ModelsPage(hub: Hub) {
             Column { Text("Reads %.1f tokens a second".format(m.now.read), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.read}.".format(m.before.read)) }
             Column { Text("Writes %.1f tokens a second".format(m.now.write), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.write}.".format(m.before.write)) }
         }
+        // on a Pixel 9: what answers now, and what it was compared with
+        if (Tensor.here && hub.tried.isNotEmpty()) Column {
+            Text("Answers with: ${hub.way().name}", fontWeight = FontWeight.Medium)
+            hub.tried.filter { it.way.build.isEmpty() && it.way.engine != Way.PROBE }.forEach { t ->
+                Note("${t.way.name}: " + if (t.problem.isNotEmpty()) "${t.problem}." else if (!Ways.right(t, hub.tried)) "wrong answers, so it isn't used." else "%.1f words a second, first word after %.1f s.".format(t.words, t.first))
+            }
+        }
         hub.gpuResult?.let { g ->
             val used = g.best
             Column {
@@ -262,7 +272,7 @@ private fun ModelsPage(hub: Hub) {
             }
         }
         if (now != null) { LinearProgressIndicator(progress = { now }, modifier = Modifier.fillMaxWidth()); Note("Measuring with ${hub.big.name}…") }
-        else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
+        else if (auto) TextButton(onClick = { hub.measureAgain() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
         Note(if (auto) "Thunai tries the thread counts that fit this phone and keeps the fastest. It does so once by itself, while the app is open and idle. A token is about three quarters of a word." else "Pick Auto below to have the fastest setting measured.")
     }
     if (hub.model is ModelState.Ready || hub.model is ModelState.Problem) TextButton(onClick = { hub.deleteModels() }, enabled = !hub.busy) { Text("Delete all models") }
@@ -369,7 +379,7 @@ private fun AboutPage(hub: Hub) {
 }
 
 private val MADE_WITH = listOf(
-    "llama.cpp" to "MIT", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
+    "llama.cpp" to "MIT", "LiteRT-LM, by Google, on Pixel 9 phones" to "Apache-2.0", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
     "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT", "Piper voices" to "MIT, from public domain recordings. Kathleen: CC0. Danny: CC-BY-SA 4.0, from Mimic 3.", "Kokoro" to "Apache-2.0",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )
@@ -377,7 +387,9 @@ private val MADE_WITH = listOf(
 @Composable
 private fun UpdatesPage(hub: Hub, context: Context) {
     val u = hub.updater
-    if (BuildConfig.TRIAL) { Text("This is a test version."); Note("It is installed beside Thunai and has its own chats and models. New versions come to Thunai itself, so uninstall this one when you have tried it."); return }
+    if (BuildConfig.TRIAL) {
+        if (Tensor.here) Button(onClick = { hub.compareAgain() }) { Text("Speed test") }
+        Text("This is a test version."); Note("It is installed beside Thunai and has its own chats and models. New versions come to Thunai itself, so uninstall this one when you have tried it."); return }
     when (val s = u.state) {
         UpdateState.Idle -> OutlinedButton(onClick = { u.check() }) { Text("Check for a new version") }
         UpdateState.Checking -> Text("Checking GitHub…")
