@@ -19,6 +19,7 @@ import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.llm.Tensor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -66,7 +67,9 @@ class TpuTest(private val app: Context) {
     private fun work(what: suspend () -> Unit) {
         if (job?.isActive == true) return
         problem = null; own = ""; ownBy = ""
-        job = scope.launch {
+        // from the first moment on, so that the button answers at once
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            doing = "Getting ready"
             try { what() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Log.w("AiHelper", "tpu test", e); problem = e.message ?: e.javaClass.simpleName
             } finally { doing = null; download = null; part = 0f }
