@@ -349,7 +349,7 @@ private fun InternetPage(hub: Hub) {
         }
     }
     Heading("What is never sent")
-    Card { Note("Your chats, notes, voice, logs and location. As with any website, these services see your internet address. Without internet, or with this off, nothing is sent.") }
+    Card { Note("Your chats, notes, what you say to the microphone, logs and location. As with any website, these services see your internet address. Without internet, or with this off, nothing is sent." + if (hub.tamilVoices.any { it.name == hub.tamilVoice && it.online }) " The online Tamil voice you picked under Voice is apart from this: the Tamil it reads aloud is sent to its maker." else "") }
 }
 
 private val looks = listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark")
@@ -361,7 +361,7 @@ private fun LookPage(hub: Hub) = Card { ChoiceList(looks, hub.theme) { hub.choos
 private fun AboutPage(hub: Hub) {
     Card {
         Text("Thunai ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Medium)
-        Note("The AI, your chats, notes and voice stay on this phone. The models always run on this phone; no cloud AI is used. The app uses the internet to download the models, to check for updates, and to look up small things if that is on.")
+        Note("The AI, your chats, notes and voice stay on this phone. The models always run on this phone; no cloud AI is used. Only an online Tamil voice, if you pick one, sends out the Tamil it reads. The app uses the internet to download the models, to check for updates, and to look up small things if that is on.")
     }
     Heading("Made with")
     Card { MADE_WITH.forEach { (what, licence) -> Column { Text(what, style = MaterialTheme.typography.bodyMedium); Note(licence) } } }
