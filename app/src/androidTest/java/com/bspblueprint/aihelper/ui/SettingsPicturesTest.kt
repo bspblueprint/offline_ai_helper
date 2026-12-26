@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +58,8 @@ class SettingsPicturesTest {
             text = t; screen.waitForIdle()
             File(dir, "tamil-voices-$t.png").outputStream().use { screen.onNodeWithTag("card").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+        // large text: each name stays on one or two lines, next to its button
+        for (n in listOf("Female voice", "Male voice 1", "Male voice 2")) screen.onAllNodesWithText(n, useUnmergedTree = true)[0].getUnclippedBoundsInRoot().let { b -> assertTrue("$n: $b", b.height < 54.dp && b.right <= 300.dp) }
         text = 1f; screen.waitForIdle()
         screen.runOnIdle { assertEquals("ta-in-x-tac-local", picked) }
         screen.onNodeWithContentDescription("Play Male voice 2").performClick()
