@@ -67,6 +67,10 @@ class Store(context: Context) {
     var speaks: String?
         get() = p.getString("speaks", null)
         set(v) = p.edit().putString("speaks", v).apply()
+    /** "Not now" was the answer to the live chat's bubble over other apps. */
+    var bubbleTurnedDown: Boolean
+        get() = p.getBoolean("bubbleTurnedDown", false)
+        set(v) = p.edit().putBoolean("bubbleTurnedDown", v).apply()
     /** "system", "light" or "dark". */
     var theme: String
         get() = p.getString("theme", "system") ?: "system"

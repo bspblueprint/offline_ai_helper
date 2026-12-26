@@ -3,6 +3,9 @@ package com.bspblueprint.aihelper.phone
 import android.app.ActivityManager
 import android.app.AlarmManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
@@ -32,6 +35,19 @@ class Phone(private val context: Context) {
 
     /** True in Android's battery saver, which slows the processor. */
     fun savesPower(): Boolean = context.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+
+    /** True during a phone call, and while another app plays a video, music or a game that the microphone hears too. With headphones it doesn't. */
+    fun othersAreHeard(): Boolean {
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (audio.mode != AudioManager.MODE_NORMAL) return true
+        return audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA || it.audioAttributes.usage == AudioAttributes.USAGE_GAME } &&
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in HEADPHONES }
+    }
+
+    private companion object {
+        // Bluetooth doesn't tell headphones from a loudspeaker; most are headphones
+        val HEADPHONES = setOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }
 
     fun memory() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
 
