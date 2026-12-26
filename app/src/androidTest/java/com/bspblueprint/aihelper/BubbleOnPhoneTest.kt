@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.voice.Microphone
@@ -50,7 +51,7 @@ class BubbleOnPhoneTest {
     /** A piece of any window on the screen, the bubble's included. */
     private fun find(label: String): AccessibilityNodeInfo? {
         fun AccessibilityNodeInfo.look(): AccessibilityNodeInfo? = if (contentDescription?.toString() == label || text?.toString() == label) this else (0 until childCount).firstNotNullOfOrNull { getChild(it)?.look() }
-        return auto.windows.filter { it.title?.toString() == "Thunai live chat" || label !in BUBBLE }.firstNotNullOfOrNull { it.root?.look() }
+        return auto.windows.filter { it.type != AccessibilityWindowInfo.TYPE_APPLICATION || label !in BUBBLE }.firstNotNullOfOrNull { it.root?.look() }
     }
     private fun tap(label: String) { until("finding $label") { find(label) != null }; assertTrue(label, generateSequence(find(label)) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK)) }
 

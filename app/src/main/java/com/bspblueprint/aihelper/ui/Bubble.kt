@@ -68,7 +68,7 @@ class Bubble(private val context: Context, private val hub: Hub) : SavedStateReg
     private val at = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
-    ).apply { gravity = Gravity.TOP or Gravity.LEFT; x = if (onRight) wide else 0; y = (high * down).toInt(); title = TITLE; accessibilityTitle = TITLE }
+    ).apply { gravity = Gravity.TOP or Gravity.LEFT; x = if (onRight) wide else 0; y = (high * down).toInt(); title = "Thunai live chat" }
 
     /** False if Android didn't take it. The notification is there in any case. */
     fun show(): Boolean {
@@ -146,8 +146,6 @@ class Bubble(private val context: Context, private val hub: Hub) : SavedStateReg
         // where it was put last, for as long as the app runs
         private var onRight = true
         private var down = 0.3f
-
-        private const val TITLE = "Thunai live chat"
 
         /** Whether Android lets Thunai show over other apps. */
         fun allowed(context: Context) = Settings.canDrawOverlays(context)
