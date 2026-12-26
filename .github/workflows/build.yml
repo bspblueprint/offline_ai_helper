@@ -201,6 +201,7 @@ jobs:
           adb shell am instrument -w -e class $p.BubbleOnPhoneTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee bubble.txt
           adb logcat -d -s AiHelperTest AiHelper AndroidRuntime | tail -60 | cut -c1-600
           grep -q "^OK (" bubble.txt
+          tools/test-background-mic.sh
       - name: Pictures of the screens
         if: always()
         run: |

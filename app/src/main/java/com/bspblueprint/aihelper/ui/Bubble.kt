@@ -62,13 +62,13 @@ class Bubble(private val context: Context, private val hub: Hub) : SavedStateReg
 
     private val frame = Frame()
     private var glide: ValueAnimator? = null
-    private val width get() = context.resources.displayMetrics.widthPixels
-    private val height get() = context.resources.displayMetrics.heightPixels
+    private val wide get() = context.resources.displayMetrics.widthPixels
+    private val high get() = context.resources.displayMetrics.heightPixels
     // never the keyboard's window: typing in the other app goes on
     private val at = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
-    ).apply { gravity = Gravity.TOP or Gravity.LEFT; x = if (onRight) width else 0; y = (height * down).toInt(); title = "Thunai live chat" }
+    ).apply { gravity = Gravity.TOP or Gravity.LEFT; x = if (onRight) wide else 0; y = (high * down).toInt(); title = TITLE; accessibilityTitle = TITLE }
 
     /** False if Android didn't take it. The notification is there in any case. */
     fun show(): Boolean {
@@ -92,16 +92,18 @@ class Bubble(private val context: Context, private val hub: Hub) : SavedStateReg
     }
 
     private fun move(x: Int, y: Int) {
-        at.x = x.coerceIn(0, maxOf(0, width - frame.width)); at.y = y.coerceIn(0, maxOf(0, height - frame.height))
+        at.x = x.coerceIn(0, maxOf(0, wide - frame.width)); at.y = y.coerceIn(0, maxOf(0, high - frame.height))
         if (frame.isAttachedToWindow) windows.updateViewLayout(frame, at)
     }
 
+    private fun side() = if (onRight) wide - frame.width else 0
+
     /** To the nearer side of the screen, where it covers the least. */
-    private fun aside(from: Int = at.x) {
-        onRight = from + frame.width / 2 > width / 2
-        down = at.y / height.toFloat()
+    private fun aside() {
+        onRight = at.x + frame.width / 2 > wide / 2
+        down = at.y / high.toFloat()
         glide?.cancel()
-        glide = ValueAnimator.ofInt(at.x, if (onRight) width - frame.width else 0).apply { duration = 180; addUpdateListener { move(it.animatedValue as Int, at.y) }; start() }
+        glide = ValueAnimator.ofInt(at.x, side()).apply { duration = 180; addUpdateListener { move(it.animatedValue as Int, at.y) }; start() }
     }
 
     /** Takes over a touch once it moves, and leaves the taps to the buttons. It goes by the place on the screen, because the window itself moves. */
@@ -134,16 +136,18 @@ class Bubble(private val context: Context, private val hub: Hub) : SavedStateReg
         }
 
         // its size is known only now, and changes with the size of the text
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); post { move(if (onRight) width - w else 0, at.y) } }
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); post { move(side(), at.y) } }
 
         /** The phone was turned: the same side, at the same part of the height. */
-        override fun onConfigurationChanged(new: Configuration?) { super.onConfigurationChanged(new); post { move(if (onRight) width - frame.width else 0, (height * down).toInt()) } }
+        override fun onConfigurationChanged(new: Configuration?) { super.onConfigurationChanged(new); post { move(side(), (high * down).toInt()) } }
     }
 
     companion object {
         // where it was put last, for as long as the app runs
         private var onRight = true
         private var down = 0.3f
+
+        private const val TITLE = "Thunai live chat"
 
         /** Whether Android lets Thunai show over other apps. */
         fun allowed(context: Context) = Settings.canDrawOverlays(context)

@@ -57,7 +57,8 @@ class BubbleOnPhoneTest {
     private fun mayFloat(yes: Boolean) { shell("appops set ${app.packageName} SYSTEM_ALERT_WINDOW ${if (yes) "allow" else "deny"}"); until("the permission") { android.provider.Settings.canDrawOverlays(app) == yes } }
     private fun otherApp() { shell("am start -W -a android.settings.SETTINGS"); until("leaving Thunai") { !hub.onScreen } }
     private fun begin() { main { hub.startCall() }; until("the live chat's service") { TalkService.now != null }; assertTrue(hub.callOn) }
-    /** Whether the microphone gives this app sound: Android itself says when it doesn't. Null while nothing records. */
+    /** Whether the microphone gives this app sound. Null while nothing records. Android counts an app under test as one on the screen, so that
+     *  a hidden one gets silence shows only from outside: tools/test-background-mic.sh. */
     private fun hears(): Boolean? = audio.activeRecordingConfigurations.takeIf { it.isNotEmpty() }?.none { it.isClientSilenced }
     private fun picture(name: String) = runCatching { File(app.filesDir, "pictures").apply { mkdirs() }.let { d -> File(d, "$name.png").outputStream().use { auto.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } }
 
@@ -102,11 +103,13 @@ class BubbleOnPhoneTest {
         otherApp()
         until("the bubble") { find(BACK) != null && find(END) != null }
         Thread.sleep(1000); picture("bubble-over-settings")
-        // it isn't silenced after a while either
-        val heard = (1..20).map { Thread.sleep(500); hears() }
-        log("${shell("dumpsys activity services ${app.packageName}").lines().filter { "TalkService" in it || "foregroundId" in it || "types=" in it }.joinToString(" ") { it.trim() }.take(500)}")
-        log("sound from the microphone behind ${front()}: $heard, ${hub.callPhase}")
-        assertTrue("$heard", heard.none { it == false } && heard.count { it == true } >= 10)
+        val place = android.graphics.Rect().also { find(BACK)!!.getBoundsInScreen(it) }; val screen = app.resources.displayMetrics
+        log("the bubble is at $place of ${screen.widthPixels} x ${screen.heightPixels}, behind ${front()}")
+        assertTrue("at the right side: $place", place.right > screen.widthPixels * 0.9 && place.top in screen.heightPixels / 5..screen.heightPixels / 2)
+        // pushed to the other side; it goes to the edge by itself
+        shell("input swipe ${place.centerX()} ${place.centerY()} ${screen.widthPixels / 3} ${place.centerY() + 300} 600"); Thread.sleep(800)
+        find(BACK)!!.getBoundsInScreen(place); log("pushed, it is at $place"); assertTrue("at the left side: $place", place.left < screen.widthPixels * 0.1)
+        assertFalse("a push isn't a tap", hub.onScreen)
         tap(BACK)
         until("Thunai at the front") { hub.onScreen }; assertTrue(hub.callOn)
         until("the bubble is gone") { find(BACK) == null }
@@ -114,16 +117,6 @@ class BubbleOnPhoneTest {
         until("the end") { !hub.callOn && TalkService.now == null && find(BACK) == null && hears() == null }
         assertFalse(shell("dumpsys activity services ${app.packageName}").contains("TalkService"))
         assertFalse("ending it doesn't bring Thunai to the front", hub.onScreen)
-    }
-
-    /** What it was before, and that the test above sees the difference: without the service, Android gives a hidden app silence. */
-    @Test fun withoutTheServiceAndroidGivesSilence() {
-        mayFloat(false)
-        begin(); until("the microphone") { hears() == true }
-        main { TalkService.stop() }
-        otherApp()
-        until("silence", 30) { hears() == false }
-        log("without the service: silenced")
     }
 
     /** Asked behind another app, answered aloud there. Then an app is opened by voice from there. */
@@ -154,7 +147,7 @@ class BubbleOnPhoneTest {
     @Test fun withoutTheBubbleItGoesOn() {
         mayFloat(false)
         main { hub.offerBubble(true) }
-        begin(); until("the offer") { find("Allow the bubble") != null }; picture("bubble-offer")
+        begin(); until("the offer") { find("Allow the bubble") != null }; Thread.sleep(1000); picture("bubble-offer")
         otherApp(); Thread.sleep(2500)
         assertNull(find(BACK)); assertTrue(hub.callOn); assertNotNull(TalkService.now); until("the microphone") { hears() == true }
         mayFloat(true); until("the bubble") { find(BACK) != null }
