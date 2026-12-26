@@ -56,7 +56,8 @@ class BubbleOnPhoneTest {
     private fun tap(label: String) { until("finding $label") { find(label) != null }; assertTrue(label, generateSequence(find(label)) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK)) }
 
     private fun mayFloat(yes: Boolean) { shell("appops set ${app.packageName} SYSTEM_ALERT_WINDOW ${if (yes) "allow" else "deny"}"); until("the permission") { android.provider.Settings.canDrawOverlays(app) == yes } }
-    private fun otherApp() { shell("am start -W -a android.settings.SETTINGS"); until("leaving Thunai") { !hub.onScreen } }
+    // not Settings: Android hides what floats over its own settings
+    private fun otherApp() { shell("am start -W -a android.intent.action.DIAL"); until("leaving Thunai") { !hub.onScreen } }
     private fun begin() { main { hub.startCall() }; until("the live chat's service") { TalkService.now != null }; assertTrue(hub.callOn) }
     /** Whether the microphone gives this app sound. Null while nothing records. Android counts an app under test as one on the screen, so that
      *  a hidden one gets silence shows only from outside: tools/test-background-mic.sh. */
@@ -103,7 +104,7 @@ class BubbleOnPhoneTest {
         assertNull("no bubble over Thunai itself", find(BACK))
         otherApp()
         until("the bubble") { find(BACK) != null && find(END) != null }
-        Thread.sleep(1000); picture("bubble-over-settings")
+        Thread.sleep(1000); picture("bubble-over-an-app")
         val place = android.graphics.Rect().also { find(BACK)!!.getBoundsInScreen(it) }; val screen = app.resources.displayMetrics
         log("the bubble is at $place of ${screen.widthPixels} x ${screen.heightPixels}, behind ${front()}")
         assertTrue("at the right side: $place", place.right > screen.widthPixels * 0.9 && place.top in screen.heightPixels / 5..screen.heightPixels / 2)
@@ -141,7 +142,7 @@ class BubbleOnPhoneTest {
         said += open
         until("opening Settings", 60) { "com.android.settings" in front() }
         assertEquals("Opening Settings.", hub.messages.last().text); assertTrue("the chat goes on", hub.callOn)
-        until("the bubble there") { find(BACK) != null }
+        shell("input keyevent HOME"); until("the bubble at home") { find(BACK) != null }
     }
 
     /** Without the permission it goes on with the notification, and the bubble comes once it is allowed. */

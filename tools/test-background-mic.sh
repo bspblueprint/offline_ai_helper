@@ -16,6 +16,8 @@ thunai_in_front() { front | grep -q "$p"; }
 
 adb shell pm grant $p android.permission.RECORD_AUDIO
 adb shell appops set $p SYSTEM_ALERT_WINDOW allow
+# not Settings: Android hides what floats over its own settings
+other_app() { adb shell am start -W -a android.intent.action.DIAL > /dev/null; }
 begin() {
   adb shell am force-stop $p; adb logcat -c
   adb shell am start -W -n $p/.MainActivity > /dev/null
@@ -28,16 +30,16 @@ begin() {
 }
 
 begin
-adb shell am start -W -a android.settings.SETTINGS > /dev/null
+other_app
 wait_for "the bubble" 10 bubble
-for i in 1 2 3 4 5 6; do sleep 5; r=$(recording); echo "behind Settings for $((i * 5)) s, silenced: ${r:-between two recordings}"; [ "$r" != true ] || { echo "::error::Android silences the live chat behind another app"; exit 1; }; done
-wait_for "the microphone behind Settings" 10 hears
+for i in 1 2 3 4 5 6; do sleep 5; r=$(recording); echo "behind the phone app for $((i * 5)) s, silenced: ${r:-between two recordings}"; [ "$r" != true ] || { echo "::error::Android silences the live chat behind another app"; exit 1; }; done
+wait_for "the microphone behind the phone app" 10 hears
 adb shell dumpsys activity services $p | tr -d '\r' | grep -E "ServiceRecord|isForeground|types=" | head -6 || true
 read -r x1 y1 x2 y2 <<< "$(frame)"; echo "the bubble is at $x1,$y1 to $x2,$y2"
 adb shell input tap $(((x1 + x2) / 2)) $((y1 + (y2 - y1) / 4))
 wait_for "coming back with a tap" 10 thunai_in_front
 wait_for "the bubble's end" 10 no_bubble; hears || wait_for "the microphone at the front" 10 hears
-adb shell am start -W -a android.settings.SETTINGS > /dev/null
+other_app
 wait_for "the bubble" 10 bubble; read -r x1 y1 x2 y2 <<< "$(frame)"
 adb shell input tap $(((x1 + x2) / 2)) $((y2 - (y2 - y1) / 5))
 wait_for "ending with the red button" 10 no_bubble
@@ -48,7 +50,7 @@ if thunai_in_front; then echo "::error::the end brought Thunai to the front"; ex
 adb root > /dev/null; adb wait-for-device; sleep 2
 begin
 adb shell am stopservice -n $p/.TalkService
-adb shell am start -W -a android.settings.SETTINGS > /dev/null
+other_app
 wait_for "silence without the service" 60 silenced
 echo "without the service: silenced"
 adb shell am force-stop $p
