@@ -36,8 +36,11 @@ import com.bspblueprint.aihelper.notes.Notes
 import com.bspblueprint.aihelper.phone.AppName
 import com.bspblueprint.aihelper.phone.AppNames
 import com.bspblueprint.aihelper.phone.Apps
+import com.bspblueprint.aihelper.phone.Clock
+import com.bspblueprint.aihelper.phone.ClockTalk
 import com.bspblueprint.aihelper.phone.Phone
 import com.bspblueprint.aihelper.phone.PhoneFacts
+import com.bspblueprint.aihelper.phone.TaskCalendar
 import com.bspblueprint.aihelper.phone.TamilTalk
 import com.bspblueprint.aihelper.route.Route
 import com.bspblueprint.aihelper.update.Updater
@@ -65,6 +68,7 @@ import com.bspblueprint.aihelper.web.Web
 import com.bspblueprint.aihelper.web.WebAnswers
 import com.bspblueprint.aihelper.web.WebQuestion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -108,6 +112,8 @@ class Hub(private val app: Application) {
     val notes = Notes(app)
     val phone = Phone(app)
     val apps = Apps(app)
+    private val clock = Clock(app)
+    private val calendar = TaskCalendar(app)
     val photos = Photos(app)
     /** The commands of assets/commands.tsv. Read when the first question comes, which takes a few milliseconds. */
     private val commands by lazy { app.assets.open("commands.tsv").bufferedReader().useLines { CommandList(it) } }
@@ -775,6 +781,7 @@ class Hub(private val app: Application) {
 
     /** Does what [q] asks for, if the app can do that itself. False when it is a question for the model. */
     private suspend fun act(q: String, aloud: Boolean): Boolean {
+        if (setClock(q, aloud)) return true
         // "correct this sentence: open the YouTube" is about the sentence
         if (WebQuestion.isWriting(q)) { whichApp = null; whichTown = false; return false }
         val town = whichTown; whichTown = false
@@ -789,6 +796,37 @@ class Hub(private val app: Application) {
             reply(q, "You haven't added any notes yet. Add files under Notes in the side menu, and I can answer from them.", aloud); return true
         }
         return false
+    }
+
+    /** What an alarm, a timer or a task still needs: "6 in the morning or 6 in the evening?" */
+    private var clockAsked: ClockTalk.Pending? = null
+    /** Shows Android's question about the calendar, and tells the answer. Set by the screen while there is one. */
+    var askForCalendar: (((Boolean) -> Unit) -> Unit)? = null
+
+    /** Alarms, timers and tasks. In a live chat the microphone stays on: the Clock app and the calendar take them without coming to the front. */
+    private suspend fun setClock(q: String, aloud: Boolean): Boolean {
+        // only right after the question: not in another chat, and not after something else was said
+        val asked = clockAsked?.takeIf { it.asked == messages.lastOrNull()?.text }; clockAsked = null
+        if (asked == null && !ClockTalk.mayBe(q)) return false
+        val now = withContext(Dispatchers.IO) { phone.now() }
+        when (val step = ClockTalk.step(q, now, asked) ?: return false) {
+            is ClockTalk.Step.Ask -> { clockAsked = step.next; reply(q, step.text, aloud) }
+            is ClockTalk.Step.Say -> reply(q, step.text, aloud)
+            is ClockTalk.Step.Do -> { val how = doIt(step.act); val said = ClockTalk.done(step.act, how, now, step.tamil); clockAsked = ClockTalk.after(step, how, said); reply(q, said, aloud) }
+        }
+        return true
+    }
+
+    private suspend fun doIt(act: ClockTalk.Act): ClockTalk.Result = when {
+        // the self-test only wants to know what it would be
+        testing -> if (act is ClockTalk.Act.Timer) ClockTalk.Result.Taken else ClockTalk.Result.Set
+        // the microphone doesn't work behind another app
+        act is ClockTalk.SyncPage || act is ClockTalk.CalendarApp -> (if (act is ClockTalk.SyncPage) calendar.openSync() else calendar.openApp()).also { if (it == ClockTalk.Result.Taken && callOn) endCall() }
+        act !is ClockTalk.Act.Task -> clock.set(act, onScreen)
+        calendar.allowed() -> withContext(Dispatchers.IO) { calendar.add(act) }
+        // the first time, Android asks
+        !onScreen || askForCalendar == null -> ClockTalk.Result.Behind
+        else -> { val yes = CompletableDeferred<Boolean>(); askForCalendar?.invoke { yes.complete(it) }; if (yes.await()) withContext(Dispatchers.IO) { calendar.add(act) } else ClockTalk.Result.NotAllowed }
     }
 
     /** The same for a question that was spoken in Tamil. */

@@ -42,5 +42,5 @@ object TamilTalk {
     fun app(q: String): String? = open.find(q.trim().trimEnd('.', '!', '?', ' '))?.groupValues?.get(1)?.trim()?.let { name -> apps[name.removeSuffix("ை")] ?: name.takeIf { n -> n.none { it in '\u0B80'..'\u0BFF' } } }
 
     private val DAYS = listOf("ஞாயிற்றுக்கிழமை", "திங்கட்கிழமை", "செவ்வாய்க்கிழமை", "புதன்கிழமை", "வியாழக்கிழமை", "வெள்ளிக்கிழமை", "சனிக்கிழமை")
-    private val MONTHS = listOf("ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை", "ஆகஸ்ட்", "செப்டம்பர்", "அக்டோபர்", "நவம்பர்", "டிசம்பர்")
+    internal val MONTHS = listOf("ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை", "ஆகஸ்ட்", "செப்டம்பர்", "அக்டோபர்", "நவம்பர்", "டிசம்பர்")
 }

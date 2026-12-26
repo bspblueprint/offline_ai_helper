@@ -248,7 +248,7 @@ jobs:
           done
           adb shell run-as $p ls -l files/models
           adb logcat -G 8M; adb logcat -c
-          adb shell am instrument -w -e class $p.PixelOnPhoneTest,$p.ui.PixelPicturesTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          adb shell am instrument -w -e class $p.ClockOnPhoneTest,$p.PixelOnPhoneTest,$p.ui.PixelPicturesTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -160 | cut -c1-900
           grep -q "^OK (" result.txt
       - name: Pictures of the screens

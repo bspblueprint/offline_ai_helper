@@ -16,10 +16,23 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android asks before it installs a new version. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "Set an alarm for 6 AM": hands it to the phone's Clock app. Android doesn't ask about this one. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- "Remind me to call the bank tomorrow at 5 PM": Android asks the first time you want one. Nothing in the calendar is read but the names of its calendars and the task that was just added. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- To say so when the Google calendar isn't synced on this phone. Android doesn't ask about this one. -->
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Lets the app see the phone's own text-to-speech, its voice, and the apps it can open when asked. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
