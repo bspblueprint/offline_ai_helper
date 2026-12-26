@@ -776,7 +776,7 @@ class Hub(private val app: Application) {
     /** Does what [q] asks for, if the app can do that itself. False when it is a question for the model. */
     private suspend fun act(q: String, aloud: Boolean): Boolean {
         // "correct this sentence: open the YouTube" is about the sentence
-        if (WebQuestion.isWriting(q)) { whichApp = null; whichTown = false; return false }
+        if (WebQuestion.isWriting(q) || Prompt.wantsTamil(q)) { whichApp = null; whichTown = false; return false }
         val town = whichTown; whichTown = false
         // a sum whose numbers are all in the question
         Sums.direct(q)?.let { reply(q, it, aloud); return true }
@@ -905,14 +905,16 @@ class Hub(private val app: Application) {
             val by = if (again || with != null || tamil) big else route(q)
             reply.model = by.short
             val small = by == Models.LFM
-            val found: List<Hit> = if (store.useNotes && !testing && !small && with == null && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
+            // what is to be translated is a text, not something to look up or to work out
+            val toTamil = !small && !tamil && Prompt.wantsTamil(q)
+            val found: List<Hit> = if (store.useNotes && !testing && !small && !toTamil && with == null && !WebQuestion.isWriting(q)) withContext(Dispatchers.IO) { runCatching { notes.search(q) }.getOrDefault(emptyList()) } else emptyList()
             // someone who is waiting in a live chat gets the best part of the notes; reading three takes the model three times as long
             val hits = if (inCall) found.take(1) else found
             // what is added goes with the question, and stays with it: a changed earlier text would have to be read again
-            val added = (if (WebQuestion.isWriting(q)) "" else PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() })) + if (tamil) Prompt.spokenTamil(q) else if (inCall) Prompt.SPOKEN else ""
-            val listed = if (small || with != null) emptyList() else withContext(Dispatchers.Default) { commands.find(q, asked(history).lastOrNull()) }
+            val added = (if (toTamil || WebQuestion.isWriting(q)) "" else PhoneFacts.forQuestion(q, withContext(Dispatchers.IO) { phone.now() })) + if (tamil) Prompt.spokenTamil(q) else if (inCall) Prompt.spoken(q, lite = big == Models.GEMMA_LITE) else ""
+            val listed = if (small || toTamil || with != null) emptyList() else withContext(Dispatchers.Default) { commands.find(q, asked(history).lastOrNull()) }
             // small things that a small model can't know are looked up, when the phone is online; the notes come first
-            val lookup = if (!store.useWeb || small || tamil || with != null || hits.isNotEmpty() || listed.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
+            val lookup = if (!store.useWeb || small || tamil || toTamil || with != null || hits.isNotEmpty() || listed.isNotEmpty()) null else WebQuestion.of(q, asked(history))?.takeIf { !it.live }
             val web = if (lookup != null && withContext(Dispatchers.IO) { phone.network() } != null) Web.find(lookup, brief = inCall) else null
             if (web == null && lookup is Lookup.News) {
                 val said = "News isn't available right now, because I can't reach it on the internet."
@@ -921,7 +923,7 @@ class Hub(private val app: Application) {
             }
             // a percentage, total, difference or average: the model finds the numbers, the code does the sum
             val given = WebQuestion.given(asked(history))
-            val sum = if (small || tamil || with != null || hits.isNotEmpty() || listed.isNotEmpty()) null else Sums.needed(q, given)
+            val sum = if (small || tamil || toTamil || with != null || hits.isNotEmpty() || listed.isNotEmpty()) null else Sums.needed(q, given)
             if (sum != null) {
                 val wanted = StringBuilder(); var enough = false
                 val r = withContext(Dispatchers.Default) {
@@ -940,24 +942,29 @@ class Hub(private val app: Application) {
                 if (r.code == ChatResult.STOPPED && !enough) { reply.text = "(stopped)"; return reply.text to false }
                 // the numbers weren't there, or not where the model looked: an ordinary answer then
             }
-            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromList(listed) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + (if (inCall || tamil) "" else if (listed.isNotEmpty()) Prompt.listHint(q) else if (hits.isEmpty() && web == null) (if (sum != null) Prompt.SUM else Prompt.hint(q)) else "") + added
+            val withNotes = Prompt.withNotes(q, hits) + Prompt.fromList(listed) + Prompt.fromWeb(web?.text, missing = lookup != null && web == null) + (if (inCall || tamil) "" else if (listed.isNotEmpty()) Prompt.listHint(q) else if (hits.isEmpty() && web == null) (if (sum != null) Prompt.SUM else Prompt.hint(q, lite = big == Models.GEMMA_LITE)) else "") + added
             user.sent = withNotes
             reply.commands = listed.map { it.text }
             if (hits.isNotEmpty()) { reply.sources = hits.map { "${it.doc}, part ${it.part}" } }
             val written = StringBuilder()
             var shown = 0L
             var firstAt = 0L
-            val onText: (String) -> Boolean = { whole ->
+            // a translation to Tamil shows, and is said, from its first Tamil letter on: without one it isn't a translation, see below
+            var held = toTamil
+            val onText: (String) -> Boolean = onText@{ whole ->
                 val piece = if (tamil) Prompt.onlyTamil(whole) else whole
                 written.append(piece)
-                onPiece?.invoke(piece)
+                if (held && Tongue.of(written.toString()) != Tongue.Tamil) return@onText true
+                onPiece?.invoke(if (held) written.toString() else piece); held = false
                 val now = SystemClock.uptimeMillis()
                 if (firstAt == 0L) firstAt = now
                 if (now - shown > 80) { shown = now; val t = written.toString(); main.post { reply.text = t } }
                 true
             }
             suspend fun ask(chat: List<Turn>) = withContext(Dispatchers.Default) {
-                if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText = onText)
+                val wrong = wrongFirst; wrongFirst = null
+                if (wrong != null) { onText(wrong); ChatResult(ChatResult.DONE, 0, 0, 1, 0, 0) }
+                else if (small) Llm.chat(by.slot, chat.map { it.role to it.text }, MAX_SMALL, 0f, onText) else bigChat(chat, MAX_ANSWER, onText = onText)
             }
             fun turns(before: List<Msg>, words: String) = Prompt.turns(before, words, system = system, newPhoto = with ?: user.photo, photoFile = ::photoFile)
             // a short correction needs nothing that was said before
@@ -983,6 +990,15 @@ class Hub(private val app: Application) {
                 reply.model = big.short
                 r = ask(turns(history, user.sent ?: q))
             }
+            // the model has repeated the English words, as it did on a phone: it is asked once more
+            if (held && r.code == ChatResult.DONE) {
+                Log.i("AiHelper", "no Tamil in '$written': asked again")
+                val first = written.toString(); val sentFirst = user.sent; val asFirst = r
+                written.clear(); user.sent = q + Prompt.AGAIN_IN_TAMIL
+                r = ask(turns(history, user.sent ?: q))
+                if (!r.done) { written.clear(); written.append(first); user.sent = sentFirst; if (r.code != ChatResult.STOPPED) r = asFirst }
+            }
+            if (held && r.code == ChatResult.DONE) { firstAt = SystemClock.uptimeMillis(); onPiece?.invoke(written.toString()) }
             main.removeCallbacksAndMessages(null)
             if (r.done) reply.sent = written.toString()
             reply.text = written.toString().trim().ifEmpty {
@@ -1003,6 +1019,9 @@ class Hub(private val app: Application) {
             keepChat()
         }
     }
+
+    /** For the tests on a phone: taken for the model's first answer to the next question, to see what is made of a wrong one. */
+    internal var wrongFirst: String? = null
 
     // ---------- the self-test ----------
 

@@ -19,8 +19,38 @@ object Prompt {
     /** For a percentage, total, difference or average whose calculation couldn't be taken over by the app. */
     const val SUM = "\n\n(Give the calculated result itself first, as a number, and then the calculation in one line. If a number is missing in the text, say which.)"
 
-    /** One line that goes with a request of a known kind. All kinds in the system text at once made the model answer in every form together. */
-    fun hint(q: String): String = when {
+    // ---- into Tamil ----
+    // Told to answer in English by [SYSTEM], the model now and then repeated the English sentence that it should translate.
+    private const val TO_TAMIL = "(?:[^:\"\u201c\\n]|[\"\u201c][^\"\u201d\\n]*[\"\u201d]){0,200}?\\b(?:in|into|to) (?:\\w+ )?tamil\\b(?! (?:nadu|movies?|films?|songs?|cinema|serials?)\\b)"
+    private val translate = Regex("\\btranslat(?:e|ed|ing|ion)\\b$TO_TAMIL", RegexOption.IGNORE_CASE)
+    /** The same in other words: "how do I say good morning in Tamil", "the Tamil word for rain". They count only where nothing stands before them that could be a text. */
+    private val say = Regex("^[^:\"\u201c\\n]{0,60}?(?:\\b(?:say|said|call|called|word|phrase)\\b$TO_TAMIL|\\btamil (?:translation|word|phrase) (?:of|for)\\b)", RegexOption.IGNORE_CASE)
+    /** Tamil in English letters is another wish, and so are two languages at once. */
+    private val otherwise = Regex("\\b(?:english letters|english script|roman|tanglish|thanglish|transliterat\\w*|pronounc\\w*|pronunciation)\\b|\\b(?:to|into|in|and|or) (?:hindi|telugu|malayalam|kannada|bengali|marathi|urdu|sanskrit|english|french|german|spanish|arabic|japanese|chinese|korean|russian)\\b", RegexOption.IGNORE_CASE)
+    private val andMore = Regex("\\b(?:correct|grammar|grammer|mistakes?|explain|meaning|means?|also|both|then)\\b", RegexOption.IGNORE_CASE)
+
+    /** The words of [q] that ask for something in Tamil, without the text that is to be translated. Null when it asks for something else. */
+    private fun tamilRequest(q: String): String? {
+        val m = translate.find(q) ?: say.find(q) ?: return null
+        val request = q.take(m.range.first).takeLast(80).substringAfterLast('\n') + m.value + q.drop(m.range.last + 1).takeWhile { it !in ":\"\u201c\n." }.substringBefore(" - ").take(60)
+        return request.takeUnless { otherwise.containsMatchIn(it) }
+    }
+    /** Whether the answer to [q] must have Tamil letters in it. */
+    fun wantsTamil(q: String) = tamilRequest(q) != null
+    /**
+     * Of eight wordings, measured on 23 requests with both engines, each does best with another one: with llama.cpp 0 of 368 answers were without Tamil,
+     * and with Google's engine 0 of 92. Without them it was 22 and 5, and many more repeated the English first.
+     */
+    private const val ONLY_TAMIL = "\n\n(Reply with the Tamil translation only, in Tamil letters.)"
+    /** "Write only the Tamil translation, in Tamil letters." */
+    private const val ONLY_TAMIL_LITE = "\n\n(தமிழ் மொழிபெயர்ப்பை மட்டும் தமிழ் எழுத்தில் எழுதுங்கள்.)"
+    private const val WITH_TAMIL = "\n\n(Write the translation in Tamil letters.)"
+    /** Goes with the question when the model has answered it without any Tamil, and is asked once more. */
+    const val AGAIN_IN_TAMIL = "\n\n(Write it in Tamil, in Tamil letters. Do not answer in English.)"
+    private fun tamilHint(q: String, lite: Boolean) = tamilRequest(q)?.let { if (andMore.containsMatchIn(it)) WITH_TAMIL else if (lite) ONLY_TAMIL_LITE else ONLY_TAMIL }
+
+    /** One line that goes with a request of a known kind. All kinds in the system text at once made the model answer in every form together. [lite]: for Google's engine. */
+    fun hint(q: String, lite: Boolean = false): String = tamilHint(q, lite) ?: when {
         professional.containsMatchIn(q) -> "\n\n(Reply with the professional version only.)"
         correcting.containsMatchIn(q) && !Regex("\\b(?:why|explain|how|code|kernel|driver)\\b", RegexOption.IGNORE_CASE).containsMatchIn(q.substringBefore(':')) -> "\n\n(Give the corrected sentence first, then the main mistake in one line.)"
         howTo.containsMatchIn(q) -> "\n\n(Give the command or code in a code block first, then one or two lines of explanation.)"
@@ -32,6 +62,9 @@ object Prompt {
      * text: a changed system text makes the model read the whole chat again, which takes a phone many seconds.
      */
     const val SPOKEN = "\n\n(We are talking aloud: answer in two to four short sentences. No lists, tables or code unless I ask.)"
+
+    /** What goes with an English question in the live chat. A translation is only that: told to talk, the model would explain it. */
+    fun spoken(q: String, lite: Boolean = false) = tamilHint(q, lite) ?: SPOKEN
 
     /** The same for a question in Tamil. Its text comes from a machine that hears a word wrong now and then. */
     private const val SPOKEN_TAMIL = "\n\n(We are talking aloud. Answer in Tamil, in two to four short and simple sentences. Write Tamil words in Tamil letters; only technical words and commands stay in English letters. " +

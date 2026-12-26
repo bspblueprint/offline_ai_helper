@@ -26,6 +26,14 @@ class SelfTestTest {
         assertFalse(right("How do I boot an arm64 kernel in U-Boot?", "bootz arm64"))
     }
 
+    /** All of these were written by a phone. */
+    @Test fun translationsAndTheVoiceAreChecked() {
+        val meeting = "Translate to Tamil: The meeting is at 10 AM tomorrow."; val thanks = "Translate to Tamil: Thank you for your help."; val tftp = "How do I load a kernel over TFTP in U-Boot?"
+        assertFalse(right(meeting, "The meeting is at 10 AM tomorrow.")); assertTrue(right(meeting, "நாளை காலை 10 மணிக்கு கூட்டம்."))
+        assertTrue(right(thanks, "உதவியதற்கு நன்றி.")); assertTrue(right(thanks, "உங்கள் உதவிக்கு நன்றி")); assertFalse("about the help, thanks", right(thanks, "உதவியைப் பற்றி நன்றி"))
+        assertFalse(right(tftp, "tftpboot \${loadaddr} Image", listOf("specified by \${loadaddr."))); assertTrue(right(tftp, "tftpboot \${loadaddr} Image", listOf("specified by load address.")))
+    }
+
     @Test fun tamilAnswersAreChecked() {
         assertTrue(right("17 ஐயும் 26 ஐயும் கூட்டினால் என்ன", "மொத்தம் 43 வரும்.")); assertFalse(right("17 ஐயும் 26 ஐயும் கூட்டினால் என்ன", "முப்பத்தொன்பது வரும்."))
         assertFalse("an English answer", right("இந்தியாவின் தலைநகரம் எது", "The capital is New Delhi."))

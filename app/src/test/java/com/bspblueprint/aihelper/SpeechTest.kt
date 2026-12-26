@@ -35,8 +35,23 @@ class SpeechTest {
             assertEquals(it, listOf("The delay is 50 milliseconds."), said(it)); assertEquals(it, "The delay is 50 milliseconds.", streamed(it).joinToString(" "))
         }
         mapOf("100 MHz" to "100 megahertz", "5 mA" to "5 milliamps", "3.3V" to "3.3 volts", "10 µs" to "10 microseconds", "10 \u03bcs" to "10 microseconds", "the clock in MHz" to "the clock in megahertz", "85°C" to "85 degrees Celsius", "6%" to "6 percent", "1,200 MB/s" to "1,200 megabytes per second",
-            "eMMC" to "E M M C", "U-Boot" to "U Boot", "the u-boot prompt" to "the U Boot prompt", "/dev/i2c-1" to "dev/i2c-1", "I2C at 0x48" to "I2C at 0x48", "12 ÷ 200 × 100" to "12 divided by 200 times 100", "200 - 12" to "200 minus 12", "₹1,250" to "₹1,250", "₹500 for 1 gram (24 carat), unchanged." to "₹500 for 1 gram, 24 carat, unchanged.", "200 boards were tested (the start)." to "200 boards were tested, the start.", "(12 + 15) ÷ 3" to "12 + 15 divided by 3", "us and them" to "us and them", "I am 5 A" to "I am 5 A").forEach { (w, s) -> assertEquals(w, listOf(s), said(w)) }
+            "eMMC" to "E M M C", "U-Boot" to "U Boot", "the u-boot prompt" to "the U Boot prompt", "/dev/i2c-1" to "/dev/i2c-1", "I2C at 0x48" to "I2C at 0x48", "12 ÷ 200 × 100" to "12 divided by 200 times 100", "200 - 12" to "200 minus 12", "₹1,250" to "₹1,250", "₹500 for 1 gram (24 carat), unchanged." to "₹500 for 1 gram, 24 carat, unchanged.", "200 boards were tested (the start)." to "200 boards were tested, the start.", "(12 + 15) ÷ 3" to "12 + 15 divided by 3", "us and them" to "us and them", "I am 5 A" to "I am 5 A").forEach { (w, s) -> assertEquals(w, listOf(s), said(w)) }
         assertEquals(listOf("தாமதம் 50 milliseconds, 6%."), said("தாமதம் 50 ms, 6%."))
+    }
+
+    /** Found on a phone: "${loadaddr}" was sent as "${loadaddr." and "${kernel_addr_r}" as "${kernel addr r". */
+    @Test fun namesOfUBootAreSaidCleanly() {
+        mapOf(
+            "It loads Image at the address in `\${loadaddr}`." to "It loads Image at the address in load address.",
+            "The kernel is at `\${kernel_addr_r}` and the Device Tree Blob at `\${fdt_addr_r}`." to "The kernel is at kernel address r and the Device Tree Blob at fdt address r.",
+            "Set `ipaddr` and `serverip` first." to "Set IP address and serverip first.", "\$loadaddr is set." to "load address is set.", "make -j\$(nproc) builds it" to "make dash jnproc builds it", "\$HOME and \$3,646.70" to "HOME and \$3,646.70",
+            "The addr is wrong." to "The address is wrong.", "A baddraw stays." to "A baddraw stays.",
+            "`i2cdetect -l` lists the buses." to "i2cdetect dash l lists the buses.", "Use `dtc -I dtb -O dts` here." to "Use dtc dash I dtb dash O dts here.", "`-l` lists them." to "dash l lists them.", "The option (`-y`) skips the question." to "The option, dash y, skips the question.", "gdbserver --attach :2345" to "gdbserver dash dash attach 2345",
+            "`cat /sys/kernel/debug/devices_deferred`" to "cat /sys/kernel/debug/devices deferred", "It is -5 now, a well-known value - the lowest." to "It is -5 now, a well-known value the lowest.",
+        ).forEach { (w, s) -> assertEquals(w, listOf(s), said(w)); assertEquals(w, s, streamed(w).joinToString(" ")) }
+        assertEquals(listOf("i2cdetect dash l command Linux-ல் I2C bus-களை பட்டியலிடும்."), said("i2cdetect -l command Linux-ல் I2C bus-களை பட்டியலிடும்."))
+        // a list is a list, also without a space after its dash
+        assertEquals(listOf("Check the clock", "Check the reset"), said("-Check the clock\n- Check the reset"))
     }
 
     /** Whatever is on the screen outside of code, each of its words reaches the voice. */

@@ -25,6 +25,13 @@ object SpokenText {
     /** Names that a voice would try to read as one word. */
     private val names = listOf(Regex("\\beMMC\\b") to "E M M C", Regex("\\b[uU]-[bB]oot\\b") to "U Boot")
 
+    /** How variables are written in U-Boot and the shell: "${loadaddr}", "$(nproc)" and "$loadaddr". The voice gets the name alone; "$500" stays a price. */
+    private val variables = listOf(Regex("\\$\\{([^{}\\n]*)\\}"), Regex("\\$\\(([^()\\n]*)\\)"), Regex("\\$(?=[A-Za-z_])"))
+    /** The end of names such as "loadaddr" and "kernel_addr_r", once "_" is a space. */
+    private val addresses = Regex("(?<![\\p{L}\\p{N}])([A-Za-z]*?)addr(?![\\p{L}\\p{N}])")
+    /** The dash of an option is said: "i2cdetect l" would be another command than "i2cdetect -l". */
+    private val options = Regex("(?<=[\\s\"'(\u201c])--?(?=[A-Za-z])|^--(?=[A-Za-z])|^-(?=[A-Za-z](?![\\p{L}\\p{N}]))")
+
     /** A number at the start of a line, as in a list: its dot doesn't end a sentence. */
     private const val NOT_IN_A_LIST = "(?<!(?:^|\\n)[ \\t]{0,8}\\d{1,3})"
     private val ends = Regex("(?:(?<=[!?:])|(?<=\\.)(?<!(?:^|\\n)[ \\t]{0,8}\\d{1,3}\\.))\\s+|\\n+")
@@ -43,7 +50,7 @@ object SpokenText {
                 if (!codeSaid) { parts += ON_SCREEN; codeSaid = true }
             } else parts += block
         }
-        val text = parts.joinToString("\n")
+        val text = variables.fold(parts.joinToString("\n")) { s, v -> s.replace(v) { it.groupValues.getOrElse(1) { "" } } }
             .replace(Regex("`([^`]*)`")) { it.groupValues[1] }
             .replace(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1")
             .replace(Regex("(?m)^\\s*#+\\s*"), "")
@@ -66,6 +73,8 @@ object SpokenText {
         var s = sentence.replace(afterNumber) { it.groupValues[1] + " " + units.getValue(it.groupValues[2] + it.groupValues[3]) }.replace(alone) { units.getValue(it.value) }
         // the Tamil voice has its own word for %
         if (Tongue.of(s) != Tongue.Tamil) s = s.replace(Regex("(?<=[0-9])\\s?%"), " percent")
+        s = s.replace(addresses) { (if (it.groupValues[1] == "ip") "IP" else it.groupValues[1]).let { of -> if (of.isEmpty()) "address" else "$of address" } }
+        s = s.replace(options) { if (it.value == "--") "dash dash " else "dash " }
         names.forEach { (written, said) -> s = s.replace(written, said) }
         return s.split(Regex("\\s+")).map(::word).filter { it.isNotEmpty() }.joinToString(" ").trim()
     }
@@ -77,7 +86,8 @@ object SpokenText {
         val lead = w.takeWhile { !part(it) }
         val rest = w.drop(lead.length)
         val trail = rest.takeLastWhile { !part(it) }
-        return (if (lead.endsWith("-") && rest[0].isDigit()) "-" else "") + rest.dropLast(trail.length) + trail.filter { it in ".,!?:;" }.take(1)
+        // "/dev/i2c-1" is another place than "dev/i2c-1"
+        return (if (lead.endsWith("-") && rest[0].isDigit()) "-" else if (lead.endsWith("/")) "/" else "") + rest.dropLast(trail.length) + trail.filter { it in ".,!?:;" }.take(1)
     }
 
     private val MARKS = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK)
