@@ -237,7 +237,7 @@ gdb	x/16xw 0x20000000	Shows 16 words of memory in hexadecimal from that address.
 gdb	info registers	Shows the processor's registers.	cpu registers show values pc sp	GDB manual, Registers
 gdb	disassemble /s my_function	Shows the machine code of a function together with its source lines.	assembly disassembly instructions machine code	GDB manual, Machine Code
 gdb	layout src	Shows the source in a window above the commands. Ctrl-X then A closes it again.	tui text window source view interface	GDB manual, TUI
-gdb	gdb -p 1234	Joins a process that is already running, and stops it. detach lets it go on.	attach running process pid live hang stuck	GDB manual, Attach
+gdb	gdb -p 1234	Joins a program that is already running, by its process number, and stops it. detach lets it go on.	attach running process pid live hang stuck	GDB manual, Attach
 gdb	set follow-fork-mode child	After a fork, GDB goes on with the child process, not the parent.	fork child process multi	GDB manual, Forks
 gdb	handle SIGUSR1 nostop noprint pass	Lets a signal go to the program without stopping it.	signal sigusr1 ignore pass stop	GDB manual, Signals
 gdb	set logging enabled on	Writes what GDB shows to the file gdb.txt too. Before GDB 12 it is set logging on.	log output file save record	GDB manual, Logging Output
@@ -256,7 +256,7 @@ gdb	set scheduler-locking on	Only the current thread runs while stepping. The ot
 gdb	break worker.c:30 thread 3	Stops there only when thread 3 gets to that line.	threads breakpoint specific one	GDB manual, Thread-Specific Breakpoints
 # ---------------- GDB: a board over the network or a serial line ----------------
 gdb	gdbserver :2345 ./app	On the board: starts the program and waits for GDB on TCP port 2345.	remote board target start gdbserver program connect	gdbserver(1)
-gdb	gdbserver --attach :2345 1234	On the board: joins process 1234, which is already running, and waits for GDB on port 2345.	remote board target attach running process gdbserver pid	gdbserver(1)
+gdb	gdbserver --attach :2345 1234	On the board: joins a program that is already running, here process 1234, and waits for GDB on port 2345. Then GDB on the computer connects with target remote.	remote board target attach running process gdbserver pid	gdbserver(1)
 gdb	target remote 192.168.1.50:2345	On the computer: connects GDB to the gdbserver on the board. Start GDB with the unstripped program first, as in gdb-multiarch ./app.	remote board target connect network gdbserver host program	GDB manual, Connecting
 gdb	target extended-remote 192.168.1.50:2345	Like target remote, but the connection stays when the program ends, so it can be run again. Start gdbserver with --multi for that.	remote connect stay run again gdbserver multi	GDB manual, Connecting
 gdb	target remote /dev/ttyUSB0	Connects GDB over a serial line. Set its speed before that with set serial baud 115200.	remote serial uart connect board baud	GDB manual, Connecting

@@ -8,6 +8,9 @@ class Command(val group: Group, val text: String, val what: String, words: Strin
 
     /** What people call it: "insmod", "i2c probe", "/proc/interrupts". */
     val names: Set<String> = namesOf(text)
+    /** GDB for a program on another machine, and for one on its own. */
+    internal val needsServer = text.startsWith("gdbserver ")
+    internal val joinsHere = text.startsWith("gdb -p ")
     /** The words it is found by, and how much each says about it. */
     internal val weights: Map<String, Double> = buildMap {
         Words.of(what).forEach { put(it, 0.6) }
@@ -130,7 +133,9 @@ class CommandList(lines: Sequence<String>) {
 
         if (words.isEmpty() || !intent.containsMatchIn(plain) || group == null && !topic.containsMatchIn(plain)) return emptyList()
         val wanted = group ?: Command.Group.Linux
-        val ranked = all.filter { it.group == wanted }.map { it to score(it) }
+        // GDB joins a program on the same machine by itself, and one on a board through gdbserver: both at once made the model take the wrong one
+        val far = elsewhere.containsMatchIn(plain) || said == null && before != null && elsewhere.containsMatchIn(Words.plain(before))
+        val ranked = all.filter { it.group == wanted && (if (far) !it.joinsHere else !it.needsServer) }.map { it to score(it) }
             .filter { (c, s) -> s >= ENOUGH && words.count { it in c.weights } >= minOf(2, words.size) }.sortedWith(order)
         val top = ranked.firstOrNull()?.second ?: return emptyList()
         return ranked.takeWhile { it.second >= top * NEAR }.take(if ("basic" in words) 4 else 3).map { it.first }
@@ -141,6 +146,8 @@ class CommandList(lines: Sequence<String>) {
         const val NEAR = 0.96
         private fun r(p: String) = Regex(p, RegexOption.IGNORE_CASE)
         val gdb = r("\\b(?:k?gdb|gdbserver|openocd|coredumps?)\\b")
+        /** The program that GDB looks at runs on another machine. */
+        val elsewhere = r("\\b(?:boards?|gdbserver|remote(?:ly)?|targets?|over (?:the )?(?:network|ethernet|tcp|lan|wifi)|another (?:machine|computer|device)|raspberry|beaglebone)\\b|போர்ட|பலகை")
         val debugging = r("\\b(?:breakpoints?|watchpoints?|backtraces?|vmlinux)\\b")
         val linux = r("\\b(?:linux|bash|shell|terminal|ubuntu|debian|oops)\\b")
         /** What the list is about. Without one of these words a question has to name Linux, U-Boot or GDB, or the command itself. */

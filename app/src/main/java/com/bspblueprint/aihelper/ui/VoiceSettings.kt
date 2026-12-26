@@ -117,7 +117,7 @@ internal fun SpeechPage(hub: Hub) {
             LinearProgressIndicator(progress = { d.percent / 100f }, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = { hub.deleteTamil() }) { Text("Cancel") }
         } else Button(onClick = { hub.downloadTamil() }) { Text("Download (${mb(TamilFiles.bytes)})") }
-        Note("It takes about 1 GB of memory, only during a live chat.")
+        Note("It takes 150 to 500 MB of memory, only during a live chat: less when the phone has little free.")
     }
     hub.newListener?.let {
         Card {

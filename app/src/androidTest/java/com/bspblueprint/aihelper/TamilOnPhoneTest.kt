@@ -17,6 +17,7 @@ import com.bspblueprint.aihelper.voice.Sound
 import com.bspblueprint.aihelper.voice.Speaks
 import com.bspblueprint.aihelper.voice.TamilFiles
 import com.bspblueprint.aihelper.voice.TamilListener
+import com.bspblueprint.aihelper.voice.TamilRoom
 import com.bspblueprint.aihelper.voice.TwoTongues
 import com.bspblueprint.aihelper.voice.WhichTongue
 import kotlinx.coroutines.runBlocking
@@ -53,6 +54,27 @@ class TamilOnPhoneTest {
         override fun stop() {}
     }
 
+    /** What only this app holds, in MB. Android can't take that back, unlike pages of a file. */
+    private fun own() = File("/proc/self/status").readLines().first { it.startsWith("RssAnon") }.filter(Char::isDigit).toInt() / 1024
+
+    /** Beside Gemma on the graphics chip there may be little memory left. Then the weights stay in their file, and the words must be the same. */
+    @Test fun needsLittleMemoryAndHearsTheSame() {
+        val clip = File(app.cacheDir, "tamil.wav").apply { inst.context.assets.open("tamil.wav").use { a -> outputStream().use { a.copyTo(it) } } }
+        val tape = Recording.read(clip); val long = FloatArray(16000 * 25) { tape[it % tape.size] }
+        val heard = mutableMapOf<TamilRoom, String>(); val took = mutableMapOf<TamilRoom, Int>()
+        for (room in listOf(TamilRoom.Small, TamilRoom.Quick)) {
+            val before = own(); val began = SystemClock.elapsedRealtime()
+            val t = TamilListener(given, 4, room); val loaded = SystemClock.elapsedRealtime() - began; val then = own() - before
+            val times = (1..3).map { val b = SystemClock.elapsedRealtime(); heard[room] = t.transcribe(tape); SystemClock.elapsedRealtime() - b }
+            var most = 0; val watch = kotlin.concurrent.thread { try { while (true) { most = maxOf(most, own()); Thread.sleep(5) } } catch (e: InterruptedException) { } }
+            t.transcribe(long); watch.interrupt(); watch.join(); took[room] = most - before
+            log("tamil: $room loaded in $loaded ms, took $then MB of its own, ${own() - before} MB after use and ${most - before} MB at most in a sentence of 25 s; $times ms for ${tape.size / 16} ms of speech: ${heard[room]}")
+            t.release()
+        }
+        assertEquals(heard[TamilRoom.Quick], heard[TamilRoom.Small]); assertTrue("$heard", TAMIL_WORDS.count { it in heard.getValue(TamilRoom.Small) } >= TAMIL_WORDS.size - 1)
+        assertTrue("$took", took.getValue(TamilRoom.Small) < TamilRoom.SMALL / 1_000_000 + 100)
+    }
+
     @Test fun hearsTamilAndEnglishAndTellsWhich() = runBlocking {
         assertEquals("the files of the known version", emptyList<String>(), TamilFiles.missing(given))
         val clip = File(app.cacheDir, "tamil.wav").apply { inst.context.assets.open("tamil.wav").use { a -> outputStream().use { a.copyTo(it) } } }
@@ -63,7 +85,7 @@ class TamilOnPhoneTest {
 
         val before = Debug.getPss() / 1000
         val began = SystemClock.elapsedRealtime()
-        val tamil = TamilListener(given, 2)
+        val tamil = TamilListener(given, 2, TamilRoom.Quick)
         val loaded = SystemClock.elapsedRealtime() - began
         val listener = Listener(File(app.filesDir, "models/parakeet"), 2, app.assets)
         for ((name, tape) in listOf("Tamil" to tamilTape, "English" to englishTape)) for (how in listOf(Speaks.Auto, if (name == "Tamil") Speaks.Tamil else Speaks.English)) {

@@ -1,5 +1,6 @@
 package com.bspblueprint.aihelper.voice
 
+import android.util.Log
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
@@ -98,14 +99,32 @@ class TwoTongues(
     }
 }
 
-/** The Tamil model. It takes some seconds to load and about 1 GB of memory, so it is only there during a live chat. */
-class TamilListener(dir: File, threads: Int) {
+/**
+ * How the Tamil model is loaded. Its weights are 475 MB. [Quick] keeps them in the order that the processor likes best, as a copy in the app's memory.
+ * [Small] uses them as they stand in the file. Android counts those pages as free, because it can take them back and read them again, so the app doesn't
+ * become big enough to be ended for it. Both write the same words. Measured on an ARM server: see "Tamil" in the README.
+ */
+enum class TamilRoom {
+    Quick, Small;
+
+    companion object {
+        /** For [Small]: it takes 75 MB, for a moment 150 MB while it works on a usual sentence, and 340 MB on one of 28 seconds. */
+        const val SMALL = 300_000_000L
+
+        /** [free] is what Android has free, and below [low] it begins to end apps, those behind others first. From [plenty] on it may be [Quick]. Null when there isn't room for either. */
+        fun of(free: Long, low: Long, plenty: Long): TamilRoom? = if (free >= plenty) Quick else if (free >= SMALL + low) Small else null
+    }
+}
+
+/** The Tamil model. It takes a moment to load, and memory, so it is only there during a live chat. */
+class TamilListener(dir: File, threads: Int, room: TamilRoom) {
     private val recognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = 16000, featureDim = 128),
             modelConfig = OfflineModelConfig(
-                transducer = OfflineTransducerModelConfig(encoder = File(dir, "encoder.int8.onnx").path, decoder = File(dir, "decoder.int8.onnx").path, joiner = File(dir, "joiner.int8.onnx").path),
+                transducer = OfflineTransducerModelConfig(encoder = encoder(dir, room).path, decoder = File(dir, "decoder.int8.onnx").path, joiner = File(dir, "joiner.int8.onnx").path),
                 tokens = File(dir, "tokens.txt").path, modelType = "nemo_transducer", numThreads = threads,
+                provider = "cpu:${settings(dir, room).path}",
             ),
             // without it the model leaves words out: 283 of 2,532 in a test with read Tamil, with it 101
             blankPenalty = 2f,
@@ -122,4 +141,27 @@ class TamilListener(dir: File, threads: Int) {
     }
 
     fun release() = recognizer.release()
+
+    // the first sentence then doesn't wait until the weights have been read from the file
+    init { if (room == TamilRoom.Small) transcribe(FloatArray(16000)) }
+
+    private companion object {
+        /** The model's biggest file in the form that leaves its weights where they are. It is made once, in less than a second. */
+        fun encoder(dir: File, room: TamilRoom): File {
+            val whole = File(dir, "encoder.int8.onnx"); val slim = File(dir, SLIM)
+            if (!slim.isFile) try { SlimModel.write(whole, slim) } catch (e: Exception) {
+                Log.w("AiHelper", "slim Tamil model", e)
+                // whole it takes about 660 MB
+                if (room == TamilRoom.Quick) return whole
+                throw e
+            }
+            return slim
+        }
+
+        /** What sherpa-onnx passes on to ONNX Runtime. Without an arena the memory for a long sentence is given back after it: with one it stayed, up to 1.3 GB. */
+        fun settings(dir: File, room: TamilRoom) = File(dir, "${room.name}.txt").apply { writeText("EnableCpuMemArena=0\nEnableMemPattern=0\n" + if (room == TamilRoom.Small) "SessionConfig.session.disable_prepacking=1\n" else "") }
+
+        /** Belongs to this very file of the model, see [TamilFiles]: with another one it needs another name. */
+        const val SLIM = "encoder.slim-1.5.onnx"
+    }
 }

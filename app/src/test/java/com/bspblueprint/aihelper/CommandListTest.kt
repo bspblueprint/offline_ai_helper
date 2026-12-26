@@ -35,6 +35,19 @@ class CommandListTest {
         assertEquals("GDB: info threads", first("How do I list the threads?", "How do I attach GDB to a running process?"))
     }
 
+    /** One way to join a running program, not both: the model took the one for a board when it was given both. */
+    @Test fun joinsAProgramHereOrOnTheBoard() {
+        fun found(q: String, before: String? = null) = list.find(q, before).map { it.text }
+        assertEquals(listOf("gdb -p 1234"), found("How do I attach GDB to a running process?"))
+        assertEquals(listOf("gdbserver --attach :2345 1234"), found("How do I attach GDB to a running process on my board?"))
+        assertEquals(listOf("gdbserver --attach :2345 1234"), found("How do I attach to a running process?", "How do I debug a program on my board with gdbserver?"))
+        assertEquals(listOf("gdb -p 1234"), found("How do I attach to a running process?", "How do I open a core dump in GDB?"))
+        // what gave two commands before still does
+        assertEquals(listOf("gdbserver :2345 ./app", "target remote 192.168.1.50:2345"), found("How do I debug a program on my board with gdbserver?"))
+        assertEquals(listOf("kgdboc=ttyS0,115200 kgdbwait", "echo ttyS0 > /sys/module/kgdboc/parameters/kgdboc"), found("How do I debug the Linux kernel with KGDB over the serial port?"))
+        assertEquals(listOf("lx-symbols", "add-symbol-file mydriver.ko 0xffffffc000a50000"), found("How do I load the symbols of a kernel module in GDB?"))
+    }
+
     @Test fun staysOutOfOtherQuestions() {
         // the daily questions of the router: only those on the subject may find something
         val daily = file("src/test/resources/routes.tsv").readLines().map { it.split('\t')[1] }.filter { list.find(it).isNotEmpty() }
