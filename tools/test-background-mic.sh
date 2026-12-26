@@ -60,7 +60,8 @@ if thunai_in_front; then echo "::error::the end brought Thunai to the front"; ex
 # that this sees a difference: without the service, Android gives the hidden app silence, as it did before there was one
 adb root > /dev/null; adb wait-for-device; sleep 2
 begin
-adb shell am stopservice -n $p/.TalkService
+# it says that it stopped it, and gives an error code all the same
+adb shell am stopservice -n $p/.TalkService || true
 other_app
 wait_for "silence without the service" 60 silenced
 echo "without the service: silenced"
