@@ -65,14 +65,16 @@ fun CallScreen(hub: Hub) {
         val d = hub.tamilDownload
         val small = MaterialTheme.typography.bodySmall
         // what was just said about a company, to look at
-        hub.messages.lastOrNull()?.cards?.takeIf { it.isNotEmpty() }?.let { StockCards(it) }
+        val cards = hub.messages.lastOrNull()?.cards.orEmpty()
+        if (cards.isNotEmpty()) StockCards(cards)
         when {
             d != null -> Text("Downloading Tamil: ${d.percent}%" + if (d.paused) ", waiting for the network" else "", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
             hub.tamilProblem != null -> Text(hub.tamilProblem.orEmpty(), style = small, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
             asked && !hub.tamilReady -> Text("To speak Tamil here, download it once.", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (d == null && !hub.tamilReady && (asked || hub.tamilProblem != null)) TextButton(onClick = { hub.downloadTamil() }) { Text("Download Tamil (${mb(TamilFiles.bytes)})") }
-        if (hub.offersBubble && !hub.bubbleAllowed) BubbleOffer(hub)
+        // there isn't room for both
+        if (cards.isEmpty() && hub.offersBubble && !hub.bubbleAllowed) BubbleOffer(hub)
     }
 }
 
