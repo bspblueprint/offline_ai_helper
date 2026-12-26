@@ -40,6 +40,10 @@ class SpeechTest {
     }
 
     /** Whatever is on the screen outside of code, each of its words reaches the voice. */
+    @Test fun aSlashInARatioIsNotSaid() {
+        assertEquals(listOf("ITC's P E ratio is 19.7:", "the price is 19.7 times the profit of a year."), said("ITC's P/E ratio is 19.7: the price is 19.7 times the profit of a year."))
+    }
+
     @Test fun noWordIsLost() {
         val t = "The eMMC runs at 200 MHz in HS400 mode, and U-Boot reads it with `mmc read`. Set bootdelay=3, then type `printenv`: it lists *all* variables (e.g. bootcmd). Load it at 0x48000000; the i2c-bus needs 4.7 kΩ pull-ups. பலகை 12 தோல்வி; the rest (188) passed!"
         for (l in listOf(said(t), streamed(t))) {

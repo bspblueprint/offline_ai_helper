@@ -4,14 +4,21 @@ package com.bspblueprint.aihelper.web
 sealed interface Lookup {
     val words: String
     /** Numbers that change all the time. They are answered straight from the source: the model never sees or says them. */
-    val live get() = this is Weather || this is WhichPlace || this is Money || this is Prices || this is Share || this is NoSource
+    val live get() = this is Weather || this is WhichPlace || this is Money || this is Prices || this is Share || this is NoSource || this is Fund || this is MoneyNews
     data class Weather(val place: String) : Lookup { override val words get() = place }
     data class Money(val amount: Double, val from: String, val to: String) : Lookup { override val words get() = "$from to $to" }
     data class News(override val words: String) : Lookup
     data class Fact(override val words: String, val recent: Boolean = false) : Lookup
     /** Market prices, and the price of one company's share. */
-    data class Prices(val of: List<Instrument>, /** The weights that were asked for, in grams. */ val grams: List<Double> = emptyList()) : Lookup { override val words get() = of.joinToString(", ") { it.label } }
-    data class Share(val name: String) : Lookup { override val words get() = name }
+    data class Prices(val of: List<Instrument>, /** The weights that were asked for, in grams. */ val grams: List<Double> = emptyList(), /** Of gold, when it was said. */ val carat: Int? = null, /** For gold and silver, see [GoldRate.city]. */ val city: String? = null, val gst: Boolean = false) : Lookup {
+        override val words get() = (listOf(of.joinToString(", ") { it.label }) + listOfNotNull((city ?: GoldRate.HOME).takeIf { of.any { i -> i == Instrument.Gold || i == Instrument.Silver } })).joinToString(", ")
+    }
+    /** [others] are asked about in the same question: "Compare ITC and TCS". */
+    data class Share(val name: String, val facts: List<StockFact> = listOf(StockFact.Price), val others: List<String> = emptyList()) : Lookup { override val words get() = (listOf(name) + others).joinToString(", ") }
+    /** The value of a mutual fund. */
+    data class Fund(val name: String) : Lookup { override val words get() = name }
+    /** A number of the day that only the newspapers have. The headlines are shown as they are. */
+    data class MoneyNews(override val words: String, val about: String) : Lookup
     /** A price that no free source without a key has. */
     data class NoSource(val what: String) : Lookup { override val words get() = "" }
     /** The weather was asked for, but not where. */
@@ -87,7 +94,10 @@ object WebQuestion {
     fun of(question: String, earlier: List<String>): Lookup? {
         val q = question.trim().trimEnd('?', '.', '!', ' ')
         val l = of(question)
-        if (!isWriting(q) && q.length <= 90 && !work.containsMatchIn(q)) MarketQuestion.followUp(q, MarketQuestion.metalBefore(earlier))?.let { return it }
+        if (!isWriting(q) && q.length <= 90 && !work.containsMatchIn(StockQuestion.heard(q))) {
+            MarketQuestion.followUp(q, MarketQuestion.metalBefore(earlier))?.let { return it }
+            if (l !is Lookup.Prices && l !is Lookup.Share) StockQuestion.followUp(q, StockQuestion.before(earlier))?.let { return it }
+        }
         if (l == null || l.live && !inText.containsMatchIn(q)) return l
         return l.takeUnless { isAboutChat(question, earlier) }
     }
@@ -99,7 +109,7 @@ object WebQuestion {
         if (q.length !in 3..160 || '\n' in q || "`" in q || "://" in q || '@' in q || Regex("\\d{6,}").containsMatchIn(q)) return null
         if (isWriting(q)) return null
         val asked = asksToSearch.find(q)?.groupValues?.get(1)?.trim()
-        val s = asked ?: q
+        val s = StockQuestion.heard(asked ?: q)
         moneyBefore.find(s)?.let { return Lookup.Money(number(it.groupValues[2]), code(it.groupValues[1]), code(it.groupValues[3])).takeIf { m -> m.from != m.to } }
         money.find(s)?.let { m -> val a = code(m.groupValues[2]); val b = code(m.groupValues[3]); if (a != b) return Lookup.Money(number(m.groupValues[1]), a, b) }
         oneCoin.find(s)?.let { m -> val a = code(m.groupValues[1]); return Lookup.Money(1.0, if (a == "INR") "USD" else a, "INR") }

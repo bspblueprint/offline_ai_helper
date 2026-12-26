@@ -246,10 +246,11 @@ class OnPhoneTest {
 
     /** Prices from the real source. It may turn a server away that asks for the test phone; then the app must have nothing, not something made up. */
     @Test fun marketPrices() = kotlinx.coroutines.runBlocking {
-        for (q in listOf("NIFTY and SENSEX today", "gold rate", "1 gram of gold", "8 grams of gold", "TCS share price", "bitcoin price")) {
+        for (q in listOf("NIFTY and SENSEX today", "gold rate", "1 gram 22 karat gold in Chennai", "8 grams of gold in Salem", "silver rate in Chennai", "TCS share price", "bitcoin price", "What is ITC current price?", "P/E ratio of ITC", "ITC fundamentals", "fundamentals of Tata Motors", "ROE and dividend yield of HDFC Bank", "P/E ratio of Nifty", "Tata Elxsi stock details", "NAV of Parag Parikh Flexi Cap", "top gainers today")) {
             val f = com.bspblueprint.aihelper.web.Web.find(WebQuestion.of(q)!!)
-            Log.i("AiHelperTest", "market: $q -> ${f?.text}")
-            if (f != null) assertTrue(f.text, "Taken at" in f.text && Regex("\\d").containsMatchIn(f.text))
+            Log.i("AiHelperTest", "market: $q -> ${f?.text}. From ${f?.from}")
+            f?.cards?.forEach { c -> Log.i("AiHelperTest", "market card: ${c.name} ${c.symbol} ${c.price} ${c.change}, ${c.time}, ${c.daily.size} days, ${c.weekly.size} weeks, ${c.facts}, ${c.checks}, ${c.growth}, ${c.years}, ${c.owners}") }
+            if (f != null) assertTrue(f.text, Regex("Taken (?:at|on|from)|value of|headlines").containsMatchIn(f.text) && Regex("\\d").containsMatchIn(f.text))
         }
     }
 

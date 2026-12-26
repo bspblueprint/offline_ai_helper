@@ -26,6 +26,14 @@ class SelfTestTest {
         assertFalse(right("How do I boot an arm64 kernel in U-Boot?", "bootz arm64"))
     }
 
+    @Test fun pricesAreChecked() {
+        fun ok(ask: String, text: String, web: String = "Yahoo Finance") = SelfTest.right(q(ask), Answer(text, web = web))
+        assertTrue(ok("1 gram 22 carat gold in Chennai", "22 carat gold in Chennai is ₹11,665 for 1 gram. This is the rate of the city's jewellers' association."))
+        assertFalse("what was seen on a phone", ok("1 gram 22 carat gold in Chennai", "Gold is about ₹10,895 for 1 gram (24 carat), up 0.20% from the last close."))
+        assertTrue(ok("What is ITC current price?", "ITC is at ₹296.50, down 2.44% from the last close. Taken at 3:30 PM, 24 December.")); assertFalse("made up by the model", ok("What is ITC current price?", "ITC is at ₹430.", web = ""))
+        assertTrue(ok("What is the P/E ratio?", "ITC's P/E ratio is 19.7: the price is 19.7 times the profit of a year.")); assertFalse(ok("What is the P/E ratio?", "I couldn't get ITC's P/E ratio just now, so I won't guess."))
+    }
+
     @Test fun tamilAnswersAreChecked() {
         assertTrue(right("17 ஐயும் 26 ஐயும் கூட்டினால் என்ன", "மொத்தம் 43 வரும்.")); assertFalse(right("17 ஐயும் 26 ஐயும் கூட்டினால் என்ன", "முப்பத்தொன்பது வரும்."))
         assertFalse("an English answer", right("இந்தியாவின் தலைநகரம் எது", "The capital is New Delhi."))

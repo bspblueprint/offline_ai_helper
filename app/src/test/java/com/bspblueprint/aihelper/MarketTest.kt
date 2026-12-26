@@ -1,5 +1,6 @@
 package com.bspblueprint.aihelper
 
+import com.bspblueprint.aihelper.web.GoldRate
 import com.bspblueprint.aihelper.web.Instrument
 import com.bspblueprint.aihelper.web.Lookup
 import com.bspblueprint.aihelper.web.MarketAnswers
@@ -49,8 +50,8 @@ class MarketTest {
     }
 
     @Test fun findsTheIndianShareFirst() {
-        assertEquals("TCS.NS", MarketAnswers.readSearch("""{"quotes":[{"symbol":"TCS","quoteType":"EQUITY"},{"symbol":"TCS.BO","quoteType":"EQUITY"},{"symbol":"TCS.NS","quoteType":"EQUITY"}]}"""))
-        assertEquals("AAPL", MarketAnswers.readSearch("""{"quotes":[{"symbol":"AAPL","quoteType":"EQUITY"},{"symbol":"X","quoteType":"ETF"}]}"""))
+        assertEquals("TCS.NS" to "Tata Consultancy", MarketAnswers.readSearch("""{"quotes":[{"symbol":"TCS","quoteType":"EQUITY"},{"symbol":"TCS.BO","quoteType":"EQUITY"},{"symbol":"TCS.NS","longname":"Tata Consultancy","quoteType":"EQUITY"}]}"""))
+        assertEquals("AAPL" to "AAPL", MarketAnswers.readSearch("""{"quotes":[{"symbol":"AAPL","quoteType":"EQUITY"},{"symbol":"X","quoteType":"ETF"}]}"""))
         assertNull(MarketAnswers.readSearch("""{"quotes":[]}"""))
     }
 
@@ -64,7 +65,7 @@ class MarketTest {
         fun p(vararg g: Double) = Lookup.Prices(listOf(Instrument.Gold), g.toList())
         mapOf(
             "Gold rate today" to p(), "1 gram of gold" to p(1.0), "1 gram gold" to p(1.0), "1g gold rate" to p(1.0), "gold rate per gram" to p(1.0), "How much is one gram of gold today?" to p(1.0), "8 grams of gold" to p(8.0), "1 sovereign gold price" to p(8.0),
-            "price of 2 sovereigns of gold" to p(16.0), "one pavan gold" to p(8.0), "gold for 1 gram and 10 grams" to p(1.0, 10.0), "What is the price of 2.5 grams of gold?" to p(2.5), "24 carat gold 1 gram" to p(1.0), "gold 1 kg price" to p(1000.0), "half gram gold" to p(0.5),
+            "price of 2 sovereigns of gold" to p(16.0), "one pavan gold" to p(8.0), "gold for 1 gram and 10 grams" to p(1.0, 10.0), "What is the price of 2.5 grams of gold?" to p(2.5), "24 carat gold 1 gram" to p(1.0).copy(carat = 24), "gold 1 kg price" to p(1000.0), "half gram gold" to p(0.5),
             "100 grams of silver" to Lookup.Prices(listOf(Instrument.Silver), listOf(100.0)),
         ).forEach { (q, l) -> assertEquals(q, l, WebQuestion.of(q)) }
         listOf("How many atoms are in 1 gram of gold?", "Melt 1 gram of gold", "Correct this: 1 gram of gold cost how much", "gold medal", "1 gram of sugar").forEach { assertFalse(it, WebQuestion.of(it)?.live == true) }
@@ -81,12 +82,47 @@ class MarketTest {
         assertNull(after("Gold rate today", "Who are you?", q = "1 gram?")); assertNull(after(q = "1 gram?")); assertNull(after("Gold rate today", q = "What is a gram?"))
     }
 
+    /** Karuna's question on a phone: the 22 and the Chennai in it were passed over, and the world price was given. */
+    @Test fun goldByCaratAndCity() {
+        fun p(vararg g: Double, carat: Int? = null, city: String? = null, gst: Boolean = false) = Lookup.Prices(listOf(Instrument.Gold), g.toList(), carat, city, gst)
+        mapOf(
+            "1 gram 22 karat gold in Chennai" to p(1.0, carat = 22, city = "Chennai"), "What is the price of 1 gram 22 carat gold in Chennai today?" to p(1.0, carat = 22, city = "Chennai"), "22k gold rate" to p(carat = 22), "22 carrot gold" to p(carat = 22),
+            "one gram twenty two carat gold rate" to p(1.0, carat = 22), "gold rate in Madurai" to p(city = "Madurai"), "today gold rate in Tamil Nadu" to p(city = "Chennai"), "gold rate in India" to p(city = "India"), "24 carat gold price 10 grams" to p(10.0, carat = 24),
+            "gold rate in Salem" to p(city = "Salem"), "916 gold rate today" to p(carat = 22), "8 grams of 22 carat gold with GST" to p(8.0, carat = 22, gst = true), "price of 18 carat gold in Bangalore" to p(carat = 18, city = "Bengaluru"), "how much is 1 gram of gold in rupees" to p(1.0),
+            "silver rate in Chennai" to Lookup.Prices(listOf(Instrument.Silver), city = "Chennai"),
+        ).forEach { (q, l) -> assertEquals(q, l, WebQuestion.of(q)) }
+        fun after(vararg before: String, q: String) = WebQuestion.of(q, before.toList())
+        assertEquals(p(1.0, carat = 24, city = "Chennai"), after("1 gram 22 carat gold in Chennai", q = "And 24 carat?"))
+        assertEquals(p(8.0, carat = 22, city = "Chennai"), after("1 gram 22 carat gold in Chennai", q = "for 1 sovereign"))
+        assertEquals(p(8.0, carat = 22, city = "Madurai"), after("1 gram 22 carat gold in Chennai", "for 1 sovereign", q = "in Madurai?"))
+        assertEquals("Gold, Chennai", p(1.0).words)
+    }
+
+    /** The text of the page on 26 December 2026, in tags like the page's. */
+    private val chennai = """<html><script>var x="22K gold, per 10 g ₹1";</script><h1>Welcome to Chennai</h1><section><h3>CWJA board rate, <time>26 Dec 2026</time>, 9:14&nbsp;am IST</h3><table><tr><th>Rate</th><th>CWJA board</th><th>National (Bhavflow)</th></tr>
+        <tr><th>22K gold, per 10 g</th><td>&#8377;1,16,650</td><td>₹1,15,522</td></tr><tr><th>18K gold, per 10 g</th><td>₹95,450</td><td>₹94,518</td></tr><tr><th>Silver, per kg</th><td>₹1,65,000</td><td>₹1,53,537</td></tr></table></section></html>""".replace("<time>26 Dec 2026</time>,", "26 Dec 2026,")
+    private val allIndia = """{"source":"Bhavflow (bhavflow.com)","rows":[{"date":"2026-12-25","gold24_inr_per_10g":125997,"gold22_inr_per_10g":115497,"gold18_inr_per_10g":94497,"silver999_inr_per_kg":153500,"basis":"recorded"},{"date":"2026-12-26","gold24_inr_per_10g":126024,"gold22_inr_per_10g":115522,"gold18_inr_per_10g":94518,"silver999_inr_per_kg":153537,"basis":"recorded"}]}"""
+
+    @Test fun saysTheJewellersRate() {
+        val r = GoldRate.readCity(chennai, "Chennai")!!
+        fun say(q: String) = GoldRate.say(r, WebQuestion.of(q) as Lookup.Prices, null)
+        assertEquals("22 carat gold in Chennai is ₹11,665 for 1 gram. This is the rate of the city's jewellers' association. GST (3%) and making charges come on top. Taken at 9:14 AM, 26 December.", say("1 gram 22 karat gold in Chennai"))
+        assertTrue(say("gold rate today"), say("gold rate today").startsWith("22 carat gold in Chennai is ₹11,665 for 1 gram and ₹93,320 for 8 grams, 1 sovereign. 24 carat gold in Chennai is about ₹12,725 for 1 gram and ₹1,01,804 for 8 grams, 1 sovereign, worked out from the rate for 22 carat."))
+        assertTrue(say("18 carat gold 10 grams"), say("18 carat gold 10 grams").startsWith("18 carat gold in Chennai is ₹95,450 for 10 grams."))
+        assertTrue(say("silver price"), say("silver price").startsWith("Silver in Chennai is ₹165 for 1 gram and ₹1,65,000 for 1 kg."))
+        assertTrue(say("1 gram 22 carat gold with GST"), "is ₹12,015 for 1 gram." in say("1 gram 22 carat gold with GST") && "with 3% GST added" in say("1 gram 22 carat gold with GST"))
+        assertNull("a page without the jewellers' rate", GoldRate.readCity("<p>22K gold, per 10 g ₹1,15,522</p>", "Chennai")); assertNull(GoldRate.page("Salem"))
+        val i = GoldRate.readIndia(allIndia)!!
+        assertEquals("22 carat gold in India (I have no rate for Salem itself) is ₹11,552 for 1 gram. This is Bhavflow's estimate for all of India; a shop's rate can differ. GST (3%) and making charges come on top. Taken on 26 December.", GoldRate.say(i, WebQuestion.of("1 gram 22 carat gold in Salem") as Lookup.Prices, "Salem"))
+        assertTrue("24 carat gold in India is ₹12,602 for 1 gram and" in GoldRate.say(i, WebQuestion.of("gold rate in India") as Lookup.Prices, "India")); assertNull(GoldRate.readIndia("{}"))
+    }
+
     @Test fun theWeightIsWorkedOutInCode() {
         fun g(vararg w: Double, i: Instrument = Instrument.Gold) = MarketAnswers.metal(i, quote(4200.0, 4200.0, "USD", "Gold"), quote(90.0, 90.0, "INR", "USD/INR"), india, false, w.toList())
         assertTrue(g(1.0), g(1.0).startsWith("Gold is about ₹12,153 for 1 gram (24 carat), "))
         assertTrue(g(8.0), g(8.0).startsWith("Gold is about ₹97,224 for 8 grams, 1 sovereign (24 carat), "))
         assertTrue(g(1.0, 10.0), g(1.0, 10.0).startsWith("Gold is about ₹12,153 for 1 gram and ₹1,21,530 for 10 grams (24 carat), "))
-        assertTrue(g(2.5), g(2.5).startsWith("Gold is about ₹30,382 for 2.5 grams"))
+        assertTrue(g(2.5), g(2.5).startsWith("Gold is about ₹30,382 for 2.5 grams") && "I couldn't get the jewellers' rate just now." in g(2.5))
         assertTrue(g(i = Instrument.Silver), " for 1 kg, " in g(i = Instrument.Silver))
     }
 }

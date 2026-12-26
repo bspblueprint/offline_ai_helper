@@ -210,7 +210,11 @@ private fun IconAction(icon: Int, description: String, enabled: Boolean = true, 
 private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, onGallery: () -> Unit, onCamera: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     val list = rememberLazyListState()
     val last = hub.messages.lastOrNull()?.text?.length ?: 0
-    LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
+    LaunchedEffect(hub.messages.size, last) { 
+        // a card can be longer than the screen: then the question and the answer above it show, and not its end
+        if (hub.messages.lastOrNull()?.cards?.isNotEmpty() == true) list.scrollToItem(maxOf(0, hub.messages.size - 2))
+        else if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2)
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
             ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
@@ -251,7 +255,7 @@ private fun Welcome(hub: Hub) {
         listOf(
             "Correct my English: I am having two brothers.",
             "Make this professional: send me the file fast.",
-            "NIFTY and gold price today",
+            "ITC share price and fundamentals",
             "Write a shell loop that renames all .txt files.",
         ).forEach { q ->
             Text(
@@ -286,6 +290,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
         }
         if (m.text.isEmpty() && writing) TypingDots()
         else Rich(m.text)
+        m.cards.forEach { StockView(it) }
         if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         // the right command stands here also when the model garbled it
         if (m.commands.isNotEmpty() && !writing) SelectionContainer { Text(bold("From the command list: " + m.commands.joinToString(", ") { "`$it`" }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }

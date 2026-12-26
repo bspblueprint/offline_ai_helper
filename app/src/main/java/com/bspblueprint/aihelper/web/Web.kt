@@ -17,7 +17,7 @@ import java.util.TimeZone
  */
 object Web {
     /** Null when nothing was found in time. [brief] gives the model less to read, for a live chat. */
-    suspend fun find(l: Lookup, brief: Boolean = false, zone: TimeZone = TimeZone.getDefault(), clock24: Boolean = false): Found? = withTimeoutOrNull(9000) {
+    suspend fun find(l: Lookup, brief: Boolean = false, zone: TimeZone = TimeZone.getDefault(), clock24: Boolean = false): Found? = withTimeoutOrNull(if (l is Lookup.Share) 12_000 else 9000) {
         try { look(l, if (brief) 450 else 700, zone, clock24) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AiHelper", "web lookup", e); null }
     }
 
@@ -41,36 +41,88 @@ object Web {
             )
         }
         is Lookup.Prices -> coroutineScope {
-            val rupees = if (l.of.any { it == Instrument.Gold || it == Instrument.Silver }) async { price("INR=X") } else null
-            val quotes = l.of.take(4).map { i -> i to async { price(i.symbol) } }
-            val text = quotes.map { (i, q) ->
-                when (i) {
-                    Instrument.Nifty, Instrument.BankNifty, Instrument.Sensex -> MarketAnswers.index(i, q.await(), zone, clock24)
-                    Instrument.Gold, Instrument.Silver -> MarketAnswers.metal(i, q.await(), rupees!!.await(), zone, clock24, l.grams)
-                    else -> MarketAnswers.plain(i, q.await(), zone, clock24)
-                }
-            }.joinToString("\n")
-            Found(text, listOf("Yahoo Finance"), l.words, direct = text)
+            val (metals, others) = l.of.partition { it == Instrument.Gold || it == Instrument.Silver }
+            val quotes = others.take(4).map { i -> i to async { price(i.symbol) } }
+            val inShops = if (metals.isEmpty()) null else async { metals(l.copy(of = metals), zone, clock24) }
+            val said = quotes.map { (i, q) -> if (i == Instrument.Nifty || i == Instrument.BankNifty || i == Instrument.Sensex) MarketAnswers.index(i, q.await(), zone, clock24) else MarketAnswers.plain(i, q.await(), zone, clock24) }
+            val gold = inShops?.await()
+            val text = (said + listOfNotNull(gold?.text)).joinToString("\n")
+            Found(text, (gold?.from ?: emptyList()) + if (quotes.isEmpty()) emptyList() else listOf("Yahoo Finance"), l.words, direct = text)
         }
-        is Lookup.Share -> MarketAnswers.readSearch(get(MarketAnswers.search(l.name)))?.let { s ->
-            val t = MarketAnswers.share(price(s), zone, clock24)
-            Found(t, listOf("Yahoo Finance"), l.name, direct = t)
+        is Lookup.Share -> shares(l, zone, clock24)
+        is Lookup.Fund -> fund(l)
+        is Lookup.MoneyNews -> WebAnswers.readNews(get(WebAnswers.news(l.words)), 4).takeIf { it.isNotEmpty() }?.let { h ->
+            val t = "I have no source that gives ${l.about} as a number, so I won't guess. The newest headlines:\n" + h.joinToString("\n") { "- $it" }
+            Found(t, listOf("Google News"), l.words, direct = t)
         }
         is Lookup.NoSource, Lookup.WhichPlace -> null
     }
 
     private suspend fun price(symbol: String) = MarketAnswers.readQuote(get(MarketAnswers.quote(symbol)))
 
+    /** Null when [what] fails or takes too long, so that the rest of an answer can still be given. */
+    private suspend fun <T> soon(ms: Long, what: suspend () -> T?): T? = withTimeoutOrNull(ms) { try { what() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AiHelper", "web lookup", e); null } }
+
+    /** Gold and silver: the city's jewellers first, then the rate for all of India, and the world price only when neither answers. */
+    private suspend fun metals(l: Lookup.Prices, zone: TimeZone, clock24: Boolean): Found {
+        val city = l.city ?: GoldRate.HOME
+        val rate = soon(3500) { GoldRate.page(city)?.let { GoldRate.readCity(get(it), city) } } ?: soon(2500) { GoldRate.readIndia(get(GoldRate.ALL_INDIA)) }
+        rate?.let { r -> GoldRate.say(r, l, l.city).takeIf { it.isNotEmpty() }?.let { return Found(it, listOf(if (r.board) "the jewellers' association of ${r.place}, by Bhavflow (bhavflow.com)" else "Bhavflow (bhavflow.com), CC BY 4.0"), l.words) } }
+        return coroutineScope {
+            val rupees = async { price("INR=X") }
+            val said = l.of.map { i -> i to async { price(i.symbol) } }.map { (i, q) -> MarketAnswers.metal(i, q.await(), rupees.await(), zone, clock24, l.grams, l.carat) }
+            Found(said.joinToString("\n"), listOf("Yahoo Finance"), l.words)
+        }
+    }
+
+    /** The numbers of the companies that were asked about last. They change once a day, and "and its P/E ratio?" shouldn't fetch the page again. Gone when the app closes. */
+    private val lately = object : LinkedHashMap<String, Pair<Long, Fundamentals>>() { override fun removeEldestEntry(e: Map.Entry<String, Pair<Long, Fundamentals>>) = size > 8 }
+
+    private suspend fun fundamentals(c: Company): Fundamentals? {
+        synchronized(lately) { lately[c.symbol] }?.let { (at, f) -> if (System.currentTimeMillis() - at < 10 * 60_000) return f }
+        // the figures of the whole group; a company without one has only its own
+        val group = if (c.index) null else soon(5000) { StockReader.fundamentals(get(StockReader.screener(c.symbol, true), 2_000_000)) }
+        val f = (if (group == null || group.pe == null && group.sales.isEmpty()) soon(3500) { StockReader.fundamentals(get(StockReader.screener(c.symbol, false), 2_000_000)) } else null) ?: group
+        if (f != null) synchronized(lately) { lately[c.symbol] = System.currentTimeMillis() to f }
+        return f
+    }
+
+    private suspend fun stock(c: Company): StockAnswers.Stock = coroutineScope {
+        val day = async { soon(6000) { StockReader.readHistory(get(StockReader.history(c.yahoo, false))) } }
+        val week = async { soon(6000) { StockReader.readHistory(get(StockReader.history(c.yahoo, true))).prices } }
+        val numbers = async { if (c.index || c.yahoo.endsWith(".NS") || c.yahoo.endsWith(".BO")) fundamentals(c) else null }
+        StockAnswers.Stock(c, day.await(), week.await() ?: Prices.NONE, numbers.await())
+    }
+
+    /** The company called [name] on a stock exchange, Indian ones first. */
+    private suspend fun company(name: String): Company? = soon(3000) { MarketAnswers.readSearch(get(MarketAnswers.search(name))) }?.let { (symbol, title) -> Company(symbol.removeSuffix(".NS").removeSuffix(".BO"), title, symbol) }
+
+    private suspend fun shares(l: Lookup.Share, zone: TimeZone, clock24: Boolean): Found? = coroutineScope {
+        val companies = (listOf(l.name) + l.others).flatMap { n -> Companies.of(n).ifEmpty { listOfNotNull(company(n)) } }.distinct().take(3)
+        val stocks = companies.map { async { stock(it) } }.map { it.await() }.filter { it.price != null }
+        if (stocks.isEmpty()) return@coroutineScope null
+        val two = if (l.others.isEmpty() && stocks.size == 2) "${l.name.replaceFirstChar { it.uppercase() }} is now two companies on the stock exchange. " else ""
+        val text = two + stocks.joinToString("\n") { StockAnswers.say(it, l.facts, zone, clock24) }
+        Found(text, listOfNotNull("Yahoo Finance".takeIf { stocks.any { it.quote != null } }, "Screener.in".takeIf { stocks.any { it.numbers != null } }), l.words, direct = text, cards = stocks.mapNotNull { StockAnswers.card(it, zone, clock24) })
+    }
+
+    private suspend fun fund(l: Lookup.Fund): Found? {
+        val codes = StockAnswers.readFunds(get(StockAnswers.fundSearch(l.name)), l.name).take(3)
+        // a scheme that was closed keeps its last value; the newest one is of a scheme that still runs
+        val best = codes.mapNotNull { c -> soon(2500) { StockAnswers.readFund(get(StockAnswers.fundLatest(c))) } }.let { all -> val newest = all.maxOfOrNull { it.second }; all.firstOrNull { it.second.take(7) == newest?.take(7) } }
+        return best?.let { (t, _) -> Found(t, listOf("MFapi.in, from AMFI's data"), l.name, direct = t) }
+    }
+
     private suspend fun news(words: String, count: Int): Found? =
         WebAnswers.readNews(get(WebAnswers.news(words)), count).takeIf { it.isNotEmpty() }?.let { h -> Found("News headlines:\n" + h.joinToString("\n") { "- $it" }, listOf("Google News"), words) }
 
-    private suspend fun get(url: String): String = runInterruptible(Dispatchers.IO) {
+    private suspend fun get(url: String, most: Int = 400_000): String = runInterruptible(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 4000; c.readTimeout = 5000; c.useCaches = false
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Thunai/1.0 (+https://github.com/bspblueprint/thunai)")
             if (c.responseCode != 200) throw java.io.IOException("${URL(url).host} answered ${c.responseCode}")
-            c.inputStream.use { s -> val b = ByteArray(400_000); var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n, Charsets.UTF_8) }
+            c.inputStream.use { s -> val b = ByteArray(most); var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n, Charsets.UTF_8) }
         } finally { c.disconnect() }
     }
 }

@@ -61,6 +61,7 @@ import com.bspblueprint.aihelper.voice.VoicePack
 import com.bspblueprint.aihelper.voice.WhichTongue
 import com.bspblueprint.aihelper.web.Found
 import com.bspblueprint.aihelper.web.Lookup
+import com.bspblueprint.aihelper.web.StockCard
 import com.bspblueprint.aihelper.web.Web
 import com.bspblueprint.aihelper.web.WebAnswers
 import com.bspblueprint.aihelper.web.WebQuestion
@@ -825,8 +826,8 @@ class Hub(private val app: Application) {
         checking = true
         val f = try { Web.find(l, zone = now.zone, clock24 = now.clock24) } finally { checking = false }
         if (f != null && l is Lookup.Weather) store.town = l.place
-        if (f == null) reply(q, "I couldn't get that from ${if (l is Lookup.Weather) "the weather service" else "the price service"} just now, so I won't guess. Please try again in a moment.", aloud)
-        else reply(q, f.text, aloud, web = from(f))
+        if (f == null) reply(q, "I couldn't get that from ${if (l is Lookup.Weather) "the weather service" else if (l is Lookup.Share) "the stock price services for \u201c${l.words}\u201d" else if (l is Lookup.Fund) "the mutual fund service for \u201c${l.name}\u201d" else "the price service"} just now, so I won't guess. Please try again in a moment.", aloud)
+        else reply(q, f.text, aloud, web = from(f), cards = f.cards)
     }
 
     private fun from(f: Found) = f.from.joinToString(", ") + ". Sent: \u201c${f.sent}\u201d"
@@ -859,8 +860,8 @@ class Hub(private val app: Application) {
     }
 
     /** Puts an answer that didn't need the model in the chat, and says it. In a live chat it waits until it has been said. */
-    private suspend fun reply(q: String, text: String, aloud: Boolean, web: String = "") {
-        messages += Msg("user", q); messages += Msg("assistant", text, web = web)
+    private suspend fun reply(q: String, text: String, aloud: Boolean, web: String = "", cards: List<StockCard> = emptyList()) {
+        messages += Msg("user", q); messages += Msg("assistant", text, web = web, cards = cards)
         keepChat()
         if (!aloud) return
         speakJob = scope.launch { sayAloud(PhoneVoice.sentences(text), answers = true) }
