@@ -69,8 +69,6 @@ import com.bspblueprint.aihelper.VoiceState
 import com.bspblueprint.aihelper.llm.ModelChoice
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.llm.Tensor
-import com.bspblueprint.aihelper.llm.Way
-import com.bspblueprint.aihelper.llm.Ways
 import com.bspblueprint.aihelper.update.UpdateState
 import com.bspblueprint.aihelper.voice.TamilFiles
 
@@ -186,11 +184,11 @@ internal fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) 
 
 /** One choice a line, for a few choices with longer names. */
 @Composable
-internal fun <T> ChoiceList(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
+internal fun <T> ChoiceList(options: List<Pair<T, String>>, selected: T, enabled: Boolean = true, onPick: (T) -> Unit) {
     Column {
         options.forEach { (value, label) ->
-            Row(Modifier.fillMaxWidth().selectable(selected == value, role = Role.RadioButton) { onPick(value) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = selected == value, onClick = null); Text(label, Modifier.padding(start = 12.dp))
+            Row(Modifier.fillMaxWidth().selectable(selected == value, enabled = enabled, role = Role.RadioButton) { onPick(value) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = selected == value, onClick = null, enabled = enabled); Text(label, Modifier.padding(start = 12.dp))
             }
         }
     }
@@ -217,7 +215,7 @@ private fun ModelsPage(hub: Hub) {
         Text("${Models.LFM.name}  ·  ${mb(Models.LFM.bytes)}", fontWeight = FontWeight.Medium); Note(Models.LFM.job)
         when (hub.model) {
             ModelState.Missing -> ModelDownload(hub)
-            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
+            ModelState.Loading -> LoadingBar(hub.loadPart)
             else -> {
                 (hub.model as? ModelState.Problem)?.let { Text(it.message, color = MaterialTheme.colorScheme.error) }
                 hub.loadedInMs?.let { Note("Loaded with ${hub.big.name} in %.1f s.".format(it / 1000f) + (hub.memoryUsed?.let { m -> " The app then used ${mb(m)} of memory." } ?: "")) }
@@ -241,14 +239,26 @@ private fun ModelsPage(hub: Hub) {
         }
         Note("All models run on this phone. Each answer shows who wrote it.")
     }
+    // on a Pixel 9 there is a choice; everywhere else the processor answers
+    if (Tensor.here && Models.GEMMA_LITE.id in hub.haveModels) {
+        val free = hub.model != ModelState.Loading && !hub.busy && !hub.callOn
+        Heading("Gemma 4 answers on")
+        Card {
+            ChoiceList(listOf(true to "Graphics chip (fastest)", false to "Processor only"), hub.useChip, free) { if (it != hub.useChip) hub.chooseChip(it) }
+            Text("Answers with: ${hub.way().name}", fontWeight = FontWeight.Medium)
+            hub.chipProblem?.let { Note("The graphics chip was picked, but the processor answers: $it."); TextButton(onClick = { hub.chooseChip(true) }, enabled = free) { Text("Try the graphics chip again") } }
+            Note("On a Pixel 9a the graphics chip wrote 18.7 words a second, the processor 11.2. Pick the processor if other apps get slow while Thunai answers. Thunai runs no speed test by itself.")
+        }
+    }
     Heading("When I use another app")
     Card {
         var keep by remember { mutableStateOf(hub.store.keepReady) }
         SwitchRow("Keep the models loaded", keep) { keep = it; hub.chooseKeepReady(it) }
         Note("Android then doesn't end Thunai when you leave it for a while. A quiet notification shows it, and can free the memory. Swiping Thunai away closes it.")
     }
-    Heading("Speed on this phone")
-    Card {
+    // measured for llama.cpp only
+    if (hub.big != Models.GEMMA_LITE) Heading("Speed on this phone")
+    if (hub.big != Models.GEMMA_LITE) Card {
         val auto = hub.store.threads == 0
         val now = hub.measuring
         val m = hub.measured
@@ -256,26 +266,8 @@ private fun ModelsPage(hub: Hub) {
             Column { Text("Reads %.1f tokens a second".format(m.now.read), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.read}.".format(m.before.read)) }
             Column { Text("Writes %.1f tokens a second".format(m.now.write), fontWeight = FontWeight.Medium); Note("%.1f before, with ${hub.cores.usual} threads. Now: ${m.threads.write}.".format(m.before.write)) }
         }
-        // on a Pixel 9: what answers now, and what it was compared with
-        if (Tensor.here && hub.tried.isNotEmpty()) Column {
-            Text("Answers with: ${hub.way().name}", fontWeight = FontWeight.Medium)
-            hub.tried.filter { it.way.build.isEmpty() && it.way.engine != Way.PROBE }.forEach { t ->
-                Note("${t.way.name}: " + if (t.problem.isNotEmpty()) "${t.problem}." else if (!Ways.right(t, hub.tried)) "wrong answers, so it isn't used." else "%.1f words a second, first word after %.1f s.".format(t.words, t.first))
-            }
-        }
-        hub.gpuResult?.let { g ->
-            val used = g.best
-            Column {
-                Text("Graphics chip: " + if (used != null) "used" else "not used", fontWeight = FontWeight.Medium)
-                if (g.problem.isNotEmpty()) Note(listOf(g.name, g.problem).filter { it.isNotEmpty() }.joinToString(": ") + ".")
-                g.cpu?.let { Note("${g.name}. In the same test the processor alone read %.1f and wrote %.1f.".format(it.read, it.write)) }
-                g.tries.forEach { t ->
-                    Note((if (t.layers > 99) "Chip alone: " else "Shared: ") + (if (t.problem.isNotEmpty()) t.problem else (t.speed?.let { "read %.1f, wrote %.1f, ".format(it.read, it.write) } ?: "") + "${(t.same * 100).toInt()}% of the words right") + ".")
-                }
-            }
-        }
         if (now != null) { LinearProgressIndicator(progress = { now }, modifier = Modifier.fillMaxWidth()); Note("Measuring with ${hub.big.name}…") }
-        else if (auto) TextButton(onClick = { hub.measureAgain() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
+        else if (auto) TextButton(onClick = { hub.measureSpeed() }, enabled = hub.model == ModelState.Ready && !hub.busy) { Text(if (m == null) "Measure now" else "Measure again") }
         Note(if (auto) "Thunai tries the thread counts that fit this phone and keeps the fastest. It does so once by itself, while the app is open and idle. A token is about three quarters of a word." else "Pick Auto below to have the fastest setting measured.")
     }
     Heading("Self-test")
@@ -299,7 +291,7 @@ private fun ModelsPage(hub: Hub) {
     Card {
         var threads by remember { mutableStateOf(hub.store.threads) }
         Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto" else "$it" }, threads) { threads = it; hub.setThreads(it) }
-        Note("Auto uses what was fastest on this phone, or its ${hub.cores.count} fast cores until that is known. Try 2 if the phone gets hot.")
+        Note(if (hub.big == Models.GEMMA_LITE) "Only for ${Models.LFM.name}, which does short corrections. Where Gemma 4 answers is picked above." else "Auto uses what was fastest on this phone, or its ${hub.cores.count} fast cores until that is known. Try 2 if the phone gets hot.")
     }
 }
 

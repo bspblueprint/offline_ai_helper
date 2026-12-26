@@ -8,13 +8,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.llm.GpuResult
 import com.bspblueprint.aihelper.llm.GpuTry
 import com.bspblueprint.aihelper.llm.Llm
+import com.bspblueprint.aihelper.llm.Measured
 import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.llm.Speed
+import com.bspblueprint.aihelper.llm.Team
+import com.bspblueprint.aihelper.llm.Threads
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,46 +36,36 @@ class GraphicsOnPhoneTest {
     }
     private fun hub(): Hub { lateinit var h: Hub; inst.runOnMainSync { h = Hub(app) }; return h }
     private fun ask(h: Hub, q: String): Msg { val n = h.messages.size; inst.runOnMainSync { h.send(q) }; until(q) { h.messages.size == n + 2 && !h.busy }; Thread.sleep(100); return h.messages.last() }
-    private fun fresh() { TheModel.inPlace(app); Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = null; gpuAtWork = false } }
+    private fun fresh() { TheModel.inPlace(app); Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = null; keepReady = false } }
 
     @After fun asBefore() {
         Models.all.forEach { Llm.unload(it.slot) }
         app.getSharedPreferences("aihelper", 0).edit().remove("gpu.${Models.GEMMA.id}").remove("measured.${Models.GEMMA.id}").commit()
-        Store(app).apply { currentChat = null; useWeb = true; gpuAtWork = false }
+        Store(app).apply { currentChat = null; useWeb = true; keepReady = true }
     }
 
-    /** Whatever this phone's graphics driver does, the app goes on answering. */
-    @Test fun tryingTheGraphicsChipNeverStopsTheAnswers() {
+    /** The test APK's comparison tries it in a process of its own: whatever this phone's graphics driver does, there is a result. */
+    @Test fun tryingTheGraphicsChipAlwaysEnds() = runBlocking {
         fresh()
-        val h = hub()
-        until("loading") { h.model != ModelState.Loading }
         assertTrue("test builds have its library", GpuTrial.possible(app))
-        assertNull(h.gpuResult)
-        // it waits until the open chat has been read
-        until("the start of the trial", 60) { inst.runOnMainSync { h.tryGpu() }; h.trying }
-        // asked in the middle of it: the question goes first
-        Thread.sleep(1500)
-        val t = SystemClock.elapsedRealtime()
-        val a = ask(h, "What is the capital of France? One word.")
-        log("graphics: asked in the middle: '${a.text}' after ${SystemClock.elapsedRealtime() - t} ms")
-        assertTrue(a.text, "Paris" in a.text); assertFalse(h.trying)
-        if (h.gpuResult == null) { until("the next trial", 60) { inst.runOnMainSync { h.tryGpu() }; h.trying }; until("the trial", 800) { !h.trying && h.model == ModelState.Ready } }
-        val r = h.gpuResult
-        log("graphics: ${r.toString().replace('\n', '|')}, best ${r?.best}")
-        assertNotNull(r)
-        assertTrue("Tokyo" in ask(h, "And of Japan? One word.").text)
+        val r = GpuTrial.run(app, File(app.filesDir, "models/${Models.GEMMA.file}").takeIf { it.isFile } ?: File(Fetcher(app).dir, Models.GEMMA.file), Threads(Team(4), Team(4)), noThink = false, careful = true)
+        log("graphics: ${r.toString().replace('\n', '|')}, best ${r.best}")
+        assertTrue(r.toString(), r.problem.isNotEmpty() || r.tries.isNotEmpty())
     }
 
-    /** A driver that ends the app in an answer gets no second chance. */
-    @Test fun aChipThatEndedTheAppIsNotUsedAgain() {
+    /** On a phone that isn't a Pixel 9 the processor answers, also when an earlier version found the graphics chip faster, and nothing is tried by itself. */
+    @Test fun otherPhonesAnswerOnTheProcessorOnly() {
         fresh()
         val good = GpuResult("Chip", Speed(10.0, 5.0), listOf(GpuTry(999, Speed(40.0, 20.0), 1.0)))
         assertNotNull(good.best)
-        Store(app).apply { setGpu(Models.GEMMA.id, good.toString()); gpuAtWork = true }
+        Store(app).apply { setGpu(Models.GEMMA.id, good.toString()); setMeasured(Models.GEMMA.id, Measured(Threads(Team(4), Team(4)), Speed(10.0, 5.0), Speed(10.0, 5.0)).toString()) }
         val h = hub()
         until("loading") { h.model != ModelState.Loading }
-        assertEquals(ModelState.Ready, h.model)
-        assertNull(h.gpuResult!!.best); assertTrue(h.gpuResult!!.problem.isNotEmpty()); assertFalse(Store(app).gpuAtWork)
+        assertEquals(ModelState.Ready, h.model); assertFalse(h.way().gpu)
+        inst.runOnMainSync { h.shown(true) }
+        val end = SystemClock.elapsedRealtime() + 20_000
+        while (SystemClock.elapsedRealtime() < end) { assertFalse(h.trying); assertEquals(ModelState.Ready, h.model); Thread.sleep(50) }
+        inst.runOnMainSync { h.shown(false) }
         assertTrue("Paris" in ask(h, "What is the capital of France? One word.").text)
     }
 

@@ -14,18 +14,21 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 
   Each answer shows which one wrote it. Under an answer of LFM2.5, "Ask Gemma 4" asks the big one again.
 - **Everyday English:** corrects grammar, explains the mistake, and turns a sentence into a professional one.
-- **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. Without internet the app says that they are not available.
+- **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, mutual funds, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. When a source has no answer, or there is no internet, the app says so. See "Gold, shares and other money questions".
+- **Companies on the stock market:** "What is ITC current price?", "P/E ratio of Infosys", "Tata Motors fundamentals", then just "and its dividend?" or "What about TCS?". The answer is short, so that it can be said aloud, and a card under it shows the price chart (1 month to 5 years), the fundamentals, a few common checks, growth, sales and profit by year, and who owns the shares.
 - **Rules before models:** opening an app, the time, the date and other phone facts are done at once, without a model. See "Which model answers".
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai), which newer processors use.
-- **The graphics chip, in test APKs only:** they try it once, in a process of its own, alone and sharing the model with the processor. It would answer only where it gave at least 95% of the processor's words and was at least 10% faster, and the processor takes over when it fails. Releases don't contain it until it has been faster on a phone.
+- **On the processor:** on every phone but a Pixel 9 all answers come from the processor. Nothing looks for a graphics chip there.
 - **Finds its own best speed:** once for each model, while the app is open and idle, Thunai measures the thread counts that fit the phone, with and without tying them to the fast cores, and keeps the fastest for reading and for writing. Settings › Models shows the speed before and after. A question ends a measurement at once.
 - **Stays loaded:** a quiet notification keeps the models in memory while another app is in front, so that Android doesn't end Thunai. Its button frees the memory, swiping Thunai away closes it, and it can be switched off in Settings › Models.
 - **Quick to start:** the model reads its short instructions once; later starts take that over from a small file. Opening apps, the time and live numbers work while it is still being loaded.
 - **Fast cores only:** until it has measured, Thunai answers on as many threads as the phone has fast cores (2 on a Realme X, 4 on a Pixel 9a). Settings › Models can change the number.
 - **On a Pixel 9, 9a or 9 Pro (Tensor G4) only:**
-  - **The fastest way that answers right.** Gemma 4 E2B runs in [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), Google's own engine, and is tried on the graphics chip and on the processor, with and without guessing ahead (speculative decoding). Each way is tried once on the phone itself, while the app is idle, in a process of its own. It must copy numbers from a long list as well as the same model does on the processor, because this kind of chip is known to change numbers with some engines. When a way fails later, the next one takes over. If none works, Thunai asks for the form of Gemma that llama.cpp runs.
-  - **Asks Android for full speed** while an answer is written (its performance hints), if that was measured to help.
-  - **Reads photos** from the camera and the gallery with the same Gemma 4. The part that looks at photos is loaded with the first photo. Photos are kept as small copies in the app and go with their chat.
+  - **The graphics chip, or the processor: your choice** in Settings › Models. Gemma 4 E2B runs in [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM), Google's own engine, and starts on the graphics chip with guessing ahead (speculative decoding). That is fixed and not looked for on each phone. A Pixel 9a measured, in words a second and seconds to the first word: graphics chip with guessing ahead 18.7 and 0.3, graphics chip 13 and 0.3, processor with guessing ahead 11.2 and 1.2, processor 8.8 and 1.2.
+  - **Nothing is tested by itself.** Earlier versions tried each way while it was idle, and began again whenever it was interrupted.
+  - **When the graphics chip fails** to load, in an answer, or ends the app twice, the processor answers from then on, the same question included. Settings says why and can try the chip again. If it fails only with a photo, only chats with a photo go to the processor. If the processor can't run Google's engine either, Thunai asks for the form of Gemma that llama.cpp runs.
+  - **Asks Android for full speed** while an answer is written (its performance hints).
+  - **Reads photos** from the camera and the gallery with the same Gemma 4. The part that looks at photos works on the processor and is loaded with the first photo. Photos are kept as small copies in the app and go with their chat.
   - Other phones don't use any of this. The code is `llm/Tensor.kt`, `llm/Way.kt`, `llm/Lite.kt` and `WayTrial.kt`.
 - **Answers from your notes:** add text files, logs, code or PDFs (datasheets). The app splits them into parts and keeps a search index on the phone. For each question, the best matching parts are given to the model, and the answer says which file it used.
 - **Knows what the phone knows:** a question that can need it carries the phone's date and time, so the model doesn't make them up. Questions about the battery, storage, memory, internet connection, phone model, language or next alarm carry those too. All of it stays on the phone.
@@ -50,12 +53,27 @@ With "Look up small things online" on, and only for a question that `web/WebQues
 | Facts ("who invented the transistor") | Wikipedia | the question's search words |
 | News, or facts that change | Google News (and Wikipedia) | the question's search words |
 | Weather | Open-Meteo | the town's name, then its position. Never the phone's own location. |
-| Market prices | Yahoo Finance | the index, metal or company name. This is the feed behind its website, without an official promise that it stays, and for personal use. |
+| Gold and silver | Bhavflow (Yahoo Finance if it doesn't answer) | the city's name. Without one, Chennai is asked for. |
+| Prices of shares, indices, oil and Bitcoin | Yahoo Finance | the index or the company's name or symbol. This is the feed behind its website, without an official promise that it stays, and for personal use. |
+| A company's numbers (P/E ratio, fundamentals) | Screener.in | the company's symbol. Its page is read as in a browser, for personal use. |
+| A mutual fund's NAV | MFapi.in | the fund's name |
+| Rates and events of the day (repo rate, IPOs, top gainers) | Google News | the search words. The headlines are shown as they are, without a model. |
 | Money rates | Frankfurter | the two currencies, not the amount |
 
 The services also see the phone's internet address, as every website does. Never sent: earlier messages, notes, voice, anything longer than 160 characters or with line breaks, code, links, e-mail addresses or long numbers, and questions with "my", "this" or board work in them, unless they start with "search for". Questions about a text you pasted or about an earlier message are not looked up either. Each answer shows what was sent, and names a source only if the answer came from it.
 
 Models and updates come from Hugging Face and GitHub.
+
+## Gold, shares and other money questions
+
+No number in these answers comes from a model, and each has its time.
+
+- **Gold and silver** (`web/GoldRate.kt`): the rate that the city's association of jewellers has on its board today, as [Bhavflow](https://bhavflow.com) shows it, for the carat, weight and city that were asked for. Chennai's jewellers publish 22 and 18 carat; 24 carat is worked out from 22, and the answer says so. A city without a rate of its own gets Bhavflow's rate for all of India (open data, CC BY 4.0). Only when neither answers is the world price given, and called that: it is lower, because it is without Indian duty.
+- **Companies** (`web/Stocks.kt` for the questions, `web/StockData.kt` for the answers): price and chart from Yahoo Finance, everything else from the company's public page at Screener.in. "Usual P/E" is an estimate: each week's price of five years by the profit per share of the last full year at that time, and of these the middle one. The checks are common rules of thumb (return on equity and capital from 15%, growth from 10% a year, debt up to half of the owners' money, interest covered 3 times), not advice.
+- **Names:** `web/Companies.kt` lists more than 200 companies by the names people say, so that "ITC current price" is understood without the word "share". Others are found when "share" or "stock" is said. Add a line there for more. "Tata Motors" gives both companies that it became in 2025. The microphone writes "I2C" for "ITC"; with a word like "share price" next to it, ITC is meant.
+- **Not used:** the NSE's own website, because its terms forbid reading it automatically, and Google Finance, which shows an app only a page that checks for a browser.
+
+The self-test asks four more questions about these.
 
 ## The voice
 
@@ -135,7 +153,7 @@ A model this small is good for everyday questions, short writing and explanation
 
 ## Building
 
-GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK, "Thunai test" with the number of the pull request, installs beside the released app and has its own chats and models. On a Pixel 9 it opens with a speed test that compares every way to answer, and says on which cores and at which clock the phone really worked.
+GitHub Actions builds the APK on every push (`.github/workflows/build.yml`). Builds of `main` are published as releases, signed with a permanent key that is locked with the `KEYSTORE_PASSWORD` secret (at least 16 characters). Other builds also run on a test Android 11 phone with real models. Their APK, "Thunai test" with the number of the pull request, installs beside the released app and has its own chats and models. On a Pixel 9 it has a speed test under Settings › App updates, which starts only when it is asked for. It compares every way to answer, and says on which cores and at which clock the phone really worked.
 
 ## Licences
 

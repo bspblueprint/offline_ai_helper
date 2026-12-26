@@ -37,6 +37,14 @@ class SelfTestTest {
         assertTrue("embedded Linux" in Prompt.spokenTamil("driver probe ஆகலனா என்ன பண்ணனும்")); assertFalse("embedded Linux" in Prompt.spokenTamil("இன்னிக்கு என்ன சமைக்கலாம்"))
     }
 
+    @Test fun pricesAreChecked() {
+        fun ok(ask: String, text: String, web: String = "Yahoo Finance") = SelfTest.right(q(ask), Answer(text, web = web))
+        assertTrue(ok("1 gram 22 carat gold in Chennai", "22 carat gold in Chennai is ₹11,665 for 1 gram. This is the rate of the city's jewellers' association."))
+        assertFalse("what was seen on a phone", ok("1 gram 22 carat gold in Chennai", "Gold is about ₹10,895 for 1 gram (24 carat), up 0.20% from the last close."))
+        assertTrue(ok("What is ITC current price?", "ITC is at ₹296.50, down 2.44% from the last close. Taken at 3:30 PM, 24 December.")); assertFalse("made up by the model", ok("What is ITC current price?", "ITC is at ₹430.", web = ""))
+        assertTrue(ok("What is the P/E ratio?", "ITC's P/E ratio is 19.7: the price is 19.7 times the profit of a year.")); assertFalse(ok("What is the P/E ratio?", "I couldn't get ITC's P/E ratio just now, so I won't guess."))
+    }
+
     @Test fun whatThisPhoneCannotCheckIsNotCountedAsWrong() {
         val all = SelfTest.QUESTIONS.take(2).map { it to Answer("200 boards") } + (SelfTest.QUESTIONS.first { it.hears } to Answer("", skipped = "Tamil for the live chat isn't on this phone"))
         val r = SelfTest.report("head", all, "")

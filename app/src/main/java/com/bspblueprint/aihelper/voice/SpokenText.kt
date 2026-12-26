@@ -23,7 +23,7 @@ object SpokenText {
     /** The units that are nothing else, also without a number: "the clock in MHz". */
     private val alone = Regex("(?<![\\p{L}\\p{N}/_-])(mV|mA|µA|mW|kHz|MHz|GHz|Hz|Mbps|Gbps|µs|ms)(?![\\p{L}\\p{N}/_-])")
     /** Names that a voice would try to read as one word. */
-    private val names = listOf(Regex("\\beMMC\\b") to "E M M C", Regex("\\b[uU]-[bB]oot\\b") to "U Boot")
+    private val names = listOf(Regex("\\beMMC\\b") to "E M M C", Regex("\\b[uU]-[bB]oot\\b") to "U Boot", Regex("\\bP/([EB])\\b") to "P $1")
 
     /** A number at the start of a line, as in a list: its dot doesn't end a sentence. */
     private const val NOT_IN_A_LIST = "(?<!(?:^|\\n)[ \\t]{0,8}\\d{1,3})"

@@ -5,7 +5,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** What was found. [direct] is a full answer that doesn't need the model; otherwise the model answers from [text]. */
-data class Found(val text: String, val from: List<String>, val sent: String, val direct: String? = null)
+data class Found(val text: String, val from: List<String>, val sent: String, val direct: String? = null, /** Shown under the answer. */ val cards: List<StockCard> = emptyList())
 
 /** The addresses that are asked, and what is taken from their answers. No network here, so it can be tested. */
 object WebAnswers {

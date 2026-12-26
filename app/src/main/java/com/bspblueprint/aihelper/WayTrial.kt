@@ -41,7 +41,7 @@ import kotlin.concurrent.thread
 
 /**
  * Tries one way to answer on this phone, in a process of its own: a driver that crashes or hangs doesn't reach Thunai, and each way begins afresh.
- * Used on Pixel 9 phones, to pick the fastest way that answers right, and by the test APK, to compare them all.
+ * Used by the test APK on Pixel 9 phones, to compare them all when that is asked for. The app itself tries nothing: its way is fixed, see [Ways.LITE].
  */
 class WayTrial : Service() {
     override fun onBind(intent: Intent): IBinder {
@@ -187,13 +187,13 @@ class WayTrial : Service() {
             while (SystemClock.elapsedRealtime() - began < 60_000 && Watch.heat(power).let { !it.isNaN() && it > 0.75f }) delay(3000)
         }
 
-        /** What is worth trying in every version of the app. [now] is how llama.cpp works here, or null when its file isn't on the phone. */
+        /** The ways that could answer. [now] is how llama.cpp works here, or null when its file isn't on the phone. */
         fun plan(now: Way?, lite: Boolean): List<Way> = buildList {
             if (now != null) { add(now.copy(boost = false)); add(now.copy(boost = true)) }
             if (lite) for (gpu in listOf(false, true)) for (draft in listOf(false, true)) add(Way(Way.LITE, gpu = gpu, draft = draft, team = Team(4), boost = true))
         }
 
-        /** What the test APK compares as well: each possible reason for a slow phone by itself. */
+        /** What the test APK compares: also each possible reason for a slow phone by itself. */
         fun fullPlan(cores: Cores, now: Way?, lite: Boolean): List<Way> {
             val today = Way(Way.LLAMA, team = cores.usual)
             val top = cores.speeds; val slowest = top.minOrNull() ?: 0; val fast = top.indices.filter { top[it] > slowest }
