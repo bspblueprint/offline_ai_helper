@@ -104,10 +104,11 @@ private enum class Page { Chat, Chats, Notes, Settings }
 
 @Composable
 fun AppScreen(hub: Hub, onPickNotes: () -> Unit, onMic: () -> Unit, onCall: () -> Unit, onGallery: () -> Unit = {}, onCamera: () -> Unit = {}) {
-    // a screen that goes off would end a measurement of this phone's speed, and it would begin again each time
+    // a screen that goes off would end a measurement of this phone's speed, and it would begin again each time. In a live chat nobody
+    // touches the screen, and the phone would lock in the middle of the talk. Afterwards the phone's own time counts again
     val view = androidx.compose.ui.platform.LocalView.current
-    val measures = hub.trying || hub.measuring != null || hub.comparing || hub.testing
-    LaunchedEffect(measures) { view.keepScreenOn = measures }
+    val staysOn = hub.callOn || hub.trying || hub.measuring != null || hub.comparing || hub.testing
+    LaunchedEffect(staysOn) { view.keepScreenOn = staysOn }
     AppTheme(hub.theme) {
         if (hub.comparing) { ComparisonScreen(hub); return@AppTheme }
         var page by rememberSaveable { mutableStateOf(Page.Chat) }

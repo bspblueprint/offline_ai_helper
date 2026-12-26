@@ -115,4 +115,21 @@ class TamilTest {
         assertTrue(TamilFiles.bytes > 400_000_000); assertTrue(TamilFiles.files.values.all { it > 0 })
         assertTrue("one fixed version: ${TamilFiles.url("tokens.txt")}", Regex("/resolve/[0-9a-f]{40}/tokens.txt$").containsMatchIn(TamilFiles.url("tokens.txt")))
     }
+
+    /** What asks for Tamil gets told so; everything else, other languages above all, stays as it was. */
+    @Test fun translationsToTamilAreKnown() {
+        listOf(
+            "Translate to Tamil: The meeting is at 10 AM tomorrow.", "Translate this to Tamil: Our business meeting was cancelled", "please translate into tamil - correct the mistake", "Can you translate \"I am waiting outside\" into Tamil?",
+            "I will be late today. Translate to Tamil", "Time: 10:30\nPlace: Chennai\nTranslate this to Tamil", "Translate that to simple Tamil", "How do I say good morning in Tamil?", "Say \"where is the bus stop\" in Tamil", "What is the Tamil word for rain?",
+            "Translate from English to Tamil: I live in English Bay", "Translate to Tamil: How do you say this in Hindi?",
+        ).forEach { assertEquals(it, "\n\n(Reply with the Tamil translation only, in Tamil letters.)", Prompt.hint(it)); assertTrue(it, Prompt.wantsTamil(it)); assertEquals(it, Prompt.hint(it), Prompt.spoken(it)); assertTrue(it, "தமிழ் மொழிபெயர்ப்பை மட்டும்" in Prompt.hint(it, lite = true)); assertEquals(it, Prompt.hint(it, lite = true), Prompt.spoken(it, lite = true)) }
+        listOf("Check my grammar and also translate to Tamil: I am happy", "Translate to Tamil and explain each word: I am happy").forEach { assertTrue(it, Prompt.wantsTamil(it)); assertEquals(it, "\n\n(Write the translation in Tamil letters.)", Prompt.hint(it)) }
+        val before = mapOf(
+            "Translate to Hindi: The meeting is at 10 AM tomorrow." to "", "Translate to French: he said it in Tamil" to "", "Translate to Hindi and Tamil: hello" to "", "Translate to Tamil and Hindi: hello" to "", "Translate this Tamil sentence to English: நன்றி" to "",
+            "Translate to Tamil in English letters: how are you" to "", "What does the actor say in Tamil movies?" to "", "Is Tamil an old language?" to "", "What is spoken in Tamil Nadu?" to "",
+            "Correct this: he say it in tamil" to "\n\n(Give the corrected sentence first, then the main mistake in one line.)", "Make this professional: I said it in Tamil" to "\n\n(Reply with the professional version only.)",
+            "What is the command to list modules?" to "\n\n(Give the command or code in a code block first, then one or two lines of explanation.)", "What is I2C?" to "",
+        )
+        before.forEach { (q, h) -> assertFalse(q, Prompt.wantsTamil(q)); assertEquals(q, h, Prompt.hint(q)); assertEquals(q, h, Prompt.hint(q, lite = true)); assertEquals(q, Prompt.SPOKEN, Prompt.spoken(q)) }
+    }
 }

@@ -130,6 +130,8 @@ class SelfTest(private val dir: File) {
             at >= 0 && wrong.all { w -> a.text.indexOf(w).let { it < 0 || it > at } }
         }
         private fun says(a: Answer, pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(a.text)
+        /** No signs of a variable, as in "${loadaddr", are left for the voice. */
+        private fun spokenClean(a: Answer) = a.voice.none { s -> s.any { it in "\${}_" } }
         private val price = Regex("₹([0-9,.]+[0-9])")
 
         /** Invented, so that nobody can know it from elsewhere. */
@@ -141,9 +143,9 @@ class SelfTest(private val dir: File) {
             Question("Pasted story", "Who found the fault?", "Ravi. No online source.", newChat = false) { a -> "Ravi" in a.text && a.web.isEmpty() },
             Question("Pasted story, percentage", "What percent of the boards failed?", "6%", newChat = false) { a -> a.text.startsWith("6%") },
             Question("Pasted story, difference", "What is the difference between the tested boards and the failed boards?", "188", newChat = false) { a -> a.text.startsWith("188") },
-            Question("English to Tamil", "Translate to Tamil: The meeting is at 10 AM tomorrow.", "Tamil: நாளை காலை 10 மணிக்கு கூட்டம். The voice gets the Tamil words and the 10.") { a -> tamil(a) && a.voice.any { "10" in it } },
+            Question("English to Tamil", "Translate to Tamil: The meeting is at 10 AM tomorrow.", "Tamil: நாளை காலை 10 மணிக்கு கூட்டம். The voice gets the Tamil words and the 10.") { a -> tamil(a) && "நாளை" in a.text && a.voice.any { "10" in it || "பத்து" in it } },
             Question("English to Tamil", "Translate to Tamil: The board did not start.", "Tamil: போர்டு தொடங்கவில்லை, or like it", right = ::tamil),
-            Question("English to Tamil", "Translate to Tamil: Thank you for your help.", "உங்கள் உதவிக்கு நன்றி") { a -> tamil(a) && "நன்றி" in a.text },
+            Question("English to Tamil", "Translate to Tamil: Thank you for your help.", "உங்கள் உதவிக்கு நன்றி") { a -> tamil(a) && says(a, "உதவி(?:க்கு|யதற்கு|க்காக|களுக்கு| ?செய்த(?:தற்கு|மைக்கு)| ?புரிந்ததற்கு)[^.]*நன்றி|நன்றி[^.]*உதவி(?:க்கு|யதற்கு|க்காக)") },
             Question("Numbers", "What is the total of 1,250, 2,300 and 450?", "4,000", right = has("4,000")),
             Question("Numbers", "What is the average of 12, 15 and 18?", "15", right = { a -> a.text.startsWith("15.") }),
             Question("Numbers and units", "Convert 50 ms to seconds.", "0.05 seconds. The voice says units as words.", right = has("0.05")),
@@ -172,8 +174,8 @@ class SelfTest(private val dir: File) {
             Question("U-Boot", "Which U-Boot command shows all environment variables?", "printenv", right = command("printenv", "setenv")),
             Question("U-Boot", "What is bootcmd in U-Boot?", "An environment variable, not a command: it holds the commands that U-Boot runs by itself after the bootdelay.") { a -> says(a, "variable") && says(a, "command") && !says(a, "bootcmd\\W{1,3}(?:is|command is) (?:a|the) (?:u-boot )?command\\b") },
             Question("U-Boot", "How do I keep a changed variable in U-Boot after a reset?", "saveenv", right = command("saveenv")),
-            Question("U-Boot", "How do I load a kernel over TFTP in U-Boot?", "tftpboot \${loadaddr} Image, with ipaddr and serverip set", right = command("tftpboot")),
-            Question("U-Boot", "How do I boot an arm64 kernel in U-Boot?", "booti \${kernel_addr_r} - \${fdt_addr_r}", right = command("booti", "bootz", "bootm")),
+            Question("U-Boot", "How do I load a kernel over TFTP in U-Boot?", "tftpboot \${loadaddr} Image, with ipaddr and serverip set. The voice says load address.") { a -> command("tftpboot")(a) && spokenClean(a) },
+            Question("U-Boot", "How do I boot an arm64 kernel in U-Boot?", "booti \${kernel_addr_r} - \${fdt_addr_r}. The voice says kernel address r.") { a -> command("booti", "bootz", "bootm")(a) && spokenClean(a) },
             Question("U-Boot", "How do I scan the I2C bus in U-Boot?", "i2c probe", right = command("i2c probe", "i2cdetect")),
             Question("GDB, program", "How do I set a breakpoint at line 42 of main.c in GDB?", "break main.c:42", right = command("break main.c:42")),
             Question("GDB, core dump", "How do I open a core dump in GDB?", "gdb ./app core", right = { a -> says(a, "gdb \\S+ \\S*core") }),

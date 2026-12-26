@@ -159,6 +159,12 @@ class PixelOnPhoneTest {
         assertTrue("and without a photo", "pointer" in ask(h, "What is a pointer in C? One sentence.").text.lowercase())
     }
 
+    @Test fun itTranslatesToTamil() {
+        Store(app).bigModel = Models.GEMMA_LITE.id
+        val h = hub(); assertEquals(Models.GEMMA_LITE, h.big)
+        Translations.check(h, ::log)
+    }
+
     /** The self-test with Gemma in Google's engine: the sums come from it too, and Stop ends it in the middle of an answer. */
     @Test fun theSelfTestAsksGemmaAndStops() {
         Store(app).bigModel = Models.GEMMA_LITE.id
