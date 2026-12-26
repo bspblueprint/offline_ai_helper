@@ -40,6 +40,7 @@ import com.bspblueprint.aihelper.phone.Phone
 import com.bspblueprint.aihelper.phone.PhoneFacts
 import com.bspblueprint.aihelper.phone.TamilTalk
 import com.bspblueprint.aihelper.route.Route
+import com.bspblueprint.aihelper.ui.Bubble
 import com.bspblueprint.aihelper.update.Updater
 import com.bspblueprint.aihelper.voice.DamagedPack
 import com.bspblueprint.aihelper.voice.Ears
@@ -49,6 +50,7 @@ import com.bspblueprint.aihelper.voice.Microphone
 import com.bspblueprint.aihelper.voice.PhoneVoice
 import com.bspblueprint.aihelper.voice.Recording
 import com.bspblueprint.aihelper.voice.Speaks
+import com.bspblueprint.aihelper.voice.Sound
 import com.bspblueprint.aihelper.voice.SpeechFeed
 import com.bspblueprint.aihelper.voice.SpokenText
 import com.bspblueprint.aihelper.voice.TamilFiles
@@ -538,13 +540,15 @@ class Hub(private val app: Application) {
 
     // ---------- another app in front ----------
 
-    private var onScreen = false
+    var onScreen = false; private set
     /** True while the models have been put out of memory until the app is opened again. */
     private var resting = false
 
     /** Called when the app comes to the screen, and when it leaves it. */
     fun shown(yes: Boolean) {
         onScreen = yes
+        TalkService.now?.behind(!yes)
+        if (yes) bubbleAllowed = Bubble.allowed(app)
         // in the background it would be measured slower than it is
         if (!yes) { trialJob?.cancel(); if (!store.keepReady) stopSelfTest(); return }
         // a voice may have been installed meanwhile
@@ -833,10 +837,12 @@ class Hub(private val app: Application) {
 
     /** [said] is what the chat shows as the question. */
     private suspend fun open(q: String, a: AppName, aloud: Boolean, said: String) {
+        // from behind another app, Android lets only an app open one that may show over others
+        if (!testing && callOn && !onScreen && !Bubble.allowed(app)) return reply(said, if (WhichTongue.isTamil(said)) "துணை திரையில் இருக்கும்போது மட்டுமே என்னால் ${a.label} திறக்க முடியும்." else "I can open ${a.label} only while Thunai is on the screen.", aloud)
         // the self-test only wants to know which app it would be
         val opened = testing || apps.open(a)
-        // the microphone doesn't work behind another app
-        if (opened && callOn) endCall()
+        // the live chat goes on behind the other app. Without its service the microphone gives nothing there
+        if (opened && callOn && TalkService.now == null) endCall()
         reply(said, if (opened && WhichTongue.isTamil(said)) "${a.label} திறக்கிறேன்." else if (opened) "Opening ${a.label}." else "Android didn't let me open ${a.label}.", aloud)
     }
 
@@ -1108,6 +1114,18 @@ class Hub(private val app: Application) {
     var callHeard by mutableStateOf(""); private set
     var callReply by mutableStateOf(""); private set
     private var callJob: Job? = null
+    /** True while the live chat doesn't listen, because another app plays sound that it would take for a question. */
+    var callWaits by mutableStateOf(false); private set
+    /** When something was last said, or the live chat was last on the screen. */
+    private var callUsedAt = 0L
+
+    /** Whether the bubble may float over other apps. */
+    var bubbleAllowed by mutableStateOf(Bubble.allowed(app)); private set
+    /** Whether the live chat offers the bubble while it isn't allowed. */
+    var offersBubble by mutableStateOf(!store.bubbleTurnedDown); private set
+    fun offerBubble(yes: Boolean) { offersBubble = yes; store.bubbleTurnedDown = !yes }
+    /** True once Android's page for it was opened. */
+    var askedForBubble by mutableStateOf(false)
 
     /** A hands-free conversation: it listens, answers aloud while it writes, then listens again, until [endCall]. */
     fun startCall() {
@@ -1116,11 +1134,14 @@ class Hub(private val app: Application) {
         stopSpeaking()
         callOn = true; callHeard = ""; callReply = ""
         if (speaks != Speaks.English) loadTamil()
+        callUsedAt = SystemClock.elapsedRealtime()
+        TalkService.start(app)
         callJob = scope.launch {
             try {
                 while (callOn) callTurn(l)
             } finally {
-                callOn = false; listening = false; micLevel = 0f
+                callOn = false; callWaits = false; listening = false; micLevel = 0f
+                TalkService.stop()
                 leaveTamil()
             }
         }
@@ -1128,13 +1149,21 @@ class Hub(private val app: Application) {
 
     private suspend fun callTurn(l: Listener) {
         callPhase = CallPhase.Listening
+        if (onScreen) callUsedAt = SystemClock.elapsedRealtime()
+        // forgotten behind another app: it doesn't listen for the rest of the day
+        else if (SystemClock.elapsedRealtime() - callUsedAt > FORGOTTEN_MS) { callOn = false; return }
+        callWaits = othersAreHeard()
+        if (callWaits) { delay(500); return }
         val both = TwoTongues({ if (tamilReady) speaks else Speaks.English }, l::transcribe) { wait -> tamilEars?.let { if (wait || it.isCompleted) it.await()?.let { t -> t::transcribe } else null } }
         val ears = object : Ears by l { override suspend fun hear(sound: FloatArray, pause: Boolean) = if (l.live) both.hear(sound, pause) else l.transcribe(sound) }
-        val clean = hear(ears, 30, onEnd = { if (callOn) callPhase = CallPhase.Hearing }) { callHeard = it; callReply = "" }
-        if (!callOn) return
+        // a video that begins meanwhile isn't a question
+        val watch = scope.launch { while (!othersAreHeard()) delay(500); callWaits = true; hearing?.stop() }
+        val clean = try { hear(ears, 30, onEnd = { if (callOn) callPhase = CallPhase.Hearing }) { callHeard = it; callReply = "" } } finally { watch.cancel() }
+        if (!callOn || callWaits) return
         if (clean.isEmpty()) { delay(100); return }
         callHeard = clean; callReply = ""
         callPhase = CallPhase.Thinking
+        callUsedAt = SystemClock.elapsedRealtime()
         askedAt = SystemClock.elapsedRealtime()
         val tamil = tamilReady && (speaks == Speaks.Tamil || WhichTongue.isTamil(clean))
         if (if (tamil) actInTamil(clean, aloud = true) else act(clean, aloud = true)) return
@@ -1145,6 +1174,9 @@ class Hub(private val app: Application) {
             onFirst = { scope.launch { if (callOn && callPhase == CallPhase.Thinking) callPhase = CallPhase.Speaking } },
         )
     }
+
+    /** Only behind another app: with Thunai on the screen it listens in any case. */
+    private fun othersAreHeard() = !onScreen && phone.othersAreHeard()
 
     // ---------- Tamil in the live chat ----------
 
@@ -1230,6 +1262,7 @@ class Hub(private val app: Application) {
 
     fun endCall() {
         callOn = false
+        TalkService.stop()
         halt(); quiet(); hearing?.stop()
         callJob?.cancel()
         speaking = false
@@ -1525,12 +1558,15 @@ class Hub(private val app: Application) {
         }
     }
 
+    /** Where the sound comes from. A test on a phone puts a recording here. */
+    internal var sound: () -> Sound = ::Microphone
+
     /** Records one question and gives its text. [onText] gets the words while they are being said. */
     private suspend fun hear(l: Ears, maxSeconds: Int, onEnd: () -> Unit, onText: (String) -> Unit): String {
         hearingText = ""
         listening = true
         // what the recording's own threads report about a question that is over must not show for the next one
-        val h = try { Hearing(l, Microphone(), maxSeconds) } catch (e: Exception) { Log.w("AiHelper", "microphone", e); listening = false; return "" }
+        val h = try { Hearing(l, sound(), maxSeconds) } catch (e: Exception) { Log.w("AiHelper", "microphone", e); listening = false; return "" }
         hearing = h
         fun show(what: () -> Unit) { main.post { if (hearing === h) what() } }
         return try {
@@ -1590,6 +1626,8 @@ class Hub(private val app: Application) {
         const val TEMPERATURE = 0.3f
         /** Space left free on the phone when the voice is unpacked. */
         private const val SPARE_SPACE = 50_000_000L
+        /** So long without a word, the live chat ends behind another app. */
+        private const val FORGOTTEN_MS = 10 * 60_000L
         /** Free memory that the Tamil model needs. */
         private const val TAMIL_MEMORY = 1_200_000_000L
         private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one with the button in Settings, under Voice."

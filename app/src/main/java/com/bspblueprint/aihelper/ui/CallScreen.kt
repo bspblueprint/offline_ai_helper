@@ -1,5 +1,6 @@
 package com.bspblueprint.aihelper.ui
 
+import android.app.Activity
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,13 +50,16 @@ import com.bspblueprint.aihelper.voice.TamilFiles
 import kotlinx.coroutines.delay
 
 /** The same red in the light and in the dark, as on the phone's own call screen. */
-private val EndRed = Color(0xFFC93B33)
+internal val EndRed = Color(0xFFC93B33)
 
 /** The live voice chat: a robot that listens, thinks and speaks, with what was said under it. */
 @Composable
 fun CallScreen(hub: Hub) {
     var asked by remember { mutableStateOf(false) }
-    CallView(hub.callPhase, hub.callHeard, hub.callReply, { hub.micLevel }, { hub.interrupt() }, { hub.endCall() }, speaks = if (hub.tamilReady) hub.speaks else Speaks.English, onSpeaks = { if (hub.tamilReady) hub.nextSpeaks() else asked = !asked }) {
+    val screen = LocalContext.current as? Activity
+    // without the bubble it goes on as well, with only a notification to see
+    val onAway: () -> Unit = { if (hub.bubbleAllowed) screen?.moveTaskToBack(true) else hub.offerBubble(true) }
+    CallView(hub.callPhase, hub.callHeard, hub.callReply, { hub.micLevel }, { hub.interrupt() }, { hub.endCall() }, speaks = if (hub.tamilReady) hub.speaks else Speaks.English, onSpeaks = { if (hub.tamilReady) hub.nextSpeaks() else asked = !asked }, onAway = onAway) {
         val d = hub.tamilDownload
         val small = MaterialTheme.typography.bodySmall
         when {
@@ -63,12 +68,13 @@ fun CallScreen(hub: Hub) {
             asked && !hub.tamilReady -> Text("To speak Tamil here, download it once.", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (d == null && !hub.tamilReady && (asked || hub.tamilProblem != null)) TextButton(onClick = { hub.downloadTamil() }) { Text("Download Tamil (${mb(TamilFiles.bytes)})") }
+        if (hub.offersBubble && !hub.bubbleAllowed) BubbleOffer(hub)
     }
 }
 
 /** [speaks] is the language that is picked, for the button next to End. [still] shows the robot without its movements. */
 @Composable
-internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level: () -> Float, onInterrupt: () -> Unit, onEnd: () -> Unit, still: Face? = null, speaks: Speaks = Speaks.Auto, onSpeaks: () -> Unit = {}, note: @Composable () -> Unit = {}) {
+internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level: () -> Float, onInterrupt: () -> Unit, onEnd: () -> Unit, still: Face? = null, speaks: Speaks = Speaks.Auto, onSpeaks: () -> Unit = {}, onAway: () -> Unit = {}, note: @Composable () -> Unit = {}) {
     val type = MaterialTheme.typography
     // the words of the last question stay on the screen until new ones come
     val before = remember(phase) { heard }
@@ -117,6 +123,9 @@ internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level:
                 Surface(onClick = onSpeaks, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.CenterStart).heightIn(min = 48.dp).semantics { contentDescription = "I speak: ${speaks.label}. Tap to change" }) {
                     Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(speaks.label, style = type.labelLarge) }
                 }
+                Surface(onClick = onAway, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_minimize), contentDescription = "Talk in other apps", modifier = Modifier.size(22.dp)) }
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text("End", style = type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -126,7 +135,7 @@ internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level:
 
 /** True from the first sound of a voice, which is before its first words have been made out. */
 @Composable
-private fun hearsAVoice(level: () -> Float): Boolean {
+internal fun hearsAVoice(level: () -> Float): Boolean {
     val now by rememberUpdatedState(level)
     var speaks by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

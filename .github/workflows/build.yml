@@ -192,6 +192,15 @@ jobs:
             echo "KEEP=$keep adj=$adj process $pid, after the kill: ${after:-gone}; loading again: $(adb logcat -d -s AiHelper | grep -c 'models loaded' || true)"
             if [ $keep = true ]; then [ "$after" = "$pid" ] || exit 1; else [ -z "$after" ] || echo "::warning::not ended even without the notification"; fi
           done
+      # needs an app that begins with its models in place, so it runs by itself
+      - name: Live chat behind another app
+        if: success() || failure()
+        run: |
+          p=com.bspblueprint.aihelper
+          adb logcat -c
+          adb shell am instrument -w -e class $p.BubbleOnPhoneTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee bubble.txt
+          adb logcat -d -s AiHelperTest AiHelper AndroidRuntime | tail -60 | cut -c1-600
+          grep -q "^OK (" bubble.txt
       - name: Pictures of the screens
         if: always()
         run: |
