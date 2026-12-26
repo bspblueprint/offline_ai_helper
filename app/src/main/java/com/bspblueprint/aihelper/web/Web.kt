@@ -81,9 +81,12 @@ object Web {
 
     private suspend fun fundamentals(c: Company): Fundamentals? {
         synchronized(lately) { lately[c.symbol] }?.let { (at, f) -> if (System.currentTimeMillis() - at < 10 * 60_000) return f }
-        // the figures of the whole group; a company without one has only its own
+        val today = Math.floorDiv(System.currentTimeMillis(), 86_400_000L).toInt()
+        // the figures of the whole group; a company without one has only its own, and one that had a group once has only old ones there
         val group = if (c.index) null else soon(4500) { StockReader.fundamentals(get(StockReader.screener(c.symbol, true), 2_000_000)) }
-        val f = (if (group == null || group.pe == null && group.sales.isEmpty()) soon(3000) { StockReader.fundamentals(get(StockReader.screener(c.symbol, false), 2_000_000)) } else null) ?: group
+        val alone = if (group == null || group.old(today) || group.pe == null && group.sales.isEmpty()) soon(3000) { StockReader.fundamentals(get(StockReader.screener(c.symbol, false), 2_000_000)) } else null
+        // numbers of years ago are none: better to say that there are none
+        val f = (alone ?: group)?.takeIf { !it.old(today) }
         if (f != null) synchronized(lately) { lately[c.symbol] = System.currentTimeMillis() to f }
         return f
     }

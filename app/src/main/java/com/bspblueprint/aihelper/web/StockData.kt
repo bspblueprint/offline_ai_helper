@@ -49,7 +49,16 @@ class Fundamentals(
     val debt: Double?, val debtToEquity: Double?, /** How many times the profit covers the interest. */ val cover: Double?,
     val owners: Map<String, Double>, /** In points, over a year. */ val promoterChange: Double?, val pledged: Double?,
     /** A bank or lender: its debts are its business. */ val lender: Boolean,
-)
+) {
+    /**
+     * A one-time gain or loss is in the year's profit, as when a company splits in two. The P/E ratio leaves it out and the profit per share doesn't, so the two no longer
+     * fit together, and the return on equity says little.
+     */
+    val oneOff get() = pe != null && price != null && epsNow != null && (epsNow <= 0 || abs(price / epsNow / pe - 1) > 0.3)
+
+    /** The page of a company that no longer has a group can end years ago, and its ratios with it. [today] is counted from 1 January 1970. */
+    fun old(today: Int) = sales.keys.lastOrNull()?.let(StockReader::yearEnd)?.let { today - it > 550 } == true
+}
 
 object StockReader {
     fun screener(symbol: String, groupFigures: Boolean) = "https://www.screener.in/company/${java.net.URLEncoder.encode(symbol, "UTF-8")}/" + if (groupFigures) "consolidated/" else ""
@@ -135,7 +144,7 @@ object StockReader {
         return if (all.size < weekly.size / 2) null else all[all.size / 2]
     }
     private val months = "jan feb mar apr may jun jul aug sep oct nov dec".split(' ')
-    private fun yearEnd(y: String): Int? {
+    fun yearEnd(y: String): Int? {
         val m = months.indexOf(y.take(3).lowercase()); val n = y.takeLast(4).toIntOrNull()
         if (m < 0 || n == null) return null
         return (Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(n, m, 28) }.timeInMillis / 86_400_000).toInt()
@@ -150,7 +159,7 @@ object StockAnswers {
         val name get() = company.name
         val currency get() = quote?.currency ?: "INR"
         val price get() = quote?.price ?: numbers?.price
-        val usualPe by lazy { numbers?.takeIf { !company.index }?.let { StockReader.usualPe(weekly, it.eps) } }
+        val usualPe by lazy { numbers?.takeIf { !company.index && !it.oneOff }?.let { StockReader.usualPe(weekly, it.eps) } }
     }
 
     private fun n(v: Double, digits: Int = 2) = MarketAnswers.number(v, true, digits)
@@ -158,6 +167,7 @@ object StockAnswers {
     private fun short(v: Double) = n(v, if (abs(v) >= 100) 0 else if (abs(v) >= 10) 1 else 2)
     private fun pc(v: Double) = (if (abs(v) >= 10) String.format(Locale.ENGLISH, "%.1f", v).removeSuffix(".0") else String.format(Locale.ENGLISH, "%.2f", v).trimEnd('0').trimEnd('.')) + "%"
     private fun crore(v: Double) = if (v >= 100_000) "₹${String.format(Locale.ENGLISH, "%.2f", v / 100_000)} lakh crore" else if (v < 0) "-₹${n(-v, 0)} crore" else "₹${n(v, 0)} crore"
+    private const val ONE_OFF = "A one-time gain or loss is in the profit"
     private fun rupees(v: Double, s: Stock) = if (s.company.index) n(v) else MarketAnswers.sign(s.currency) + n(v)
 
     /** The usual questions about a business, answered from its numbers with common rules of thumb. A question whose number is missing is left out. */
@@ -165,10 +175,11 @@ object StockAnswers {
         val f = s.numbers ?: return emptyList(); if (s.company.index) return emptyList()
         val out = mutableListOf<Pair<Boolean, String>>()
         fun check(v: Double?, ok: (Double) -> Boolean, text: (Double, Boolean) -> String) { if (v != null) ok(v).let { out += it to text(v, it) } }
-        check(f.roe, { it >= if (f.lender) 12.0 else 15.0 }) { v, _ -> "Return on equity is ${pc(v)} (good from ${if (f.lender) 12 else 15}%)" }
+        if (f.oneOff) out += false to "$ONE_OFF, so the return on equity and the profit per share say little"
+        if (!f.oneOff) check(f.roe, { it >= if (f.lender) 12.0 else 15.0 }) { v, _ -> "Return on equity is ${pc(v)} (good from ${if (f.lender) 12 else 15}%)" }
         if (!f.lender) check(f.roce, { it >= 15 }) { v, _ -> "Return on capital is ${pc(v)} (good from 15%)" }
         check(f.sales5 ?: f.sales3, { it >= 10 }) { v, _ -> "Sales grew ${pc(v)} a year over ${if (f.sales5 != null) 5 else 3} years (good from 10%)" }
-        check(f.profit5 ?: f.profit3, { it >= 10 }) { v, _ -> "Profit grew ${pc(v)} a year over ${if (f.profit5 != null) 5 else 3} years (good from 10%)" }
+        if (!f.oneOff) check(f.profit5 ?: f.profit3, { it >= 10 }) { v, _ -> "Profit grew ${pc(v)} a year over ${if (f.profit5 != null) 5 else 3} years (good from 10%)" }
         if (!f.lender) check(f.debtToEquity, { it <= 0.5 }) { v, _ -> if (v < 0.01) "Almost no debt" else "Debt is ${String.format(Locale.ENGLISH, "%.2f", v)} times the owners' money (good up to 0.5)" }
         if (!f.lender) check(f.cover?.takeIf { (f.debtToEquity ?: 0.0) >= 0.01 }, { it >= 3 }) { v, _ -> "Profit covers the interest ${if (v > 99) "more than 99" else short(v)} times (good from 3)" }
         val pe = f.pe; val usual = s.usualPe
@@ -205,6 +216,8 @@ object StockAnswers {
         return f?.price?.let { p -> "${s.name} is at ${if (s.company.index) "" else "₹"}${n(p, if (p % 1.0 == 0.0) 0 else 2)}" + (f.change?.let { ", ${if (it < 0) "down" else "up"} ${pc(abs(it))} from the last close" } ?: "") + (f.time?.let { ". Taken from Screener.in: ${it.replace(" - ", ", ")}." } ?: ".") }
     }
 
+    private fun oneOff(f: Fundamentals?) = if (f?.oneOff == true) "$ONE_OFF, so this number says little." else null
+
     /** What was asked about [s], in words that can also be said aloud. A number that wasn't found is said to be missing. */
     fun say(s: Stock, asked: List<StockFact>, zone: TimeZone, clock24: Boolean): String {
         val f = s.numbers; val whose = if (s.name.endsWith("s")) "${s.name}'" else "${s.name}'s"
@@ -218,9 +231,9 @@ object StockAnswers {
                 StockFact.MarketCap -> listOf(or(f?.cap, "market value") { "$whose market value is ${crore(it)}." })
                 StockFact.YearRange -> listOf(or(f?.high, "52-week high and low") { h -> "In the last 52 weeks, ${s.name} was between ${if (s.company.index) "" else "₹"}${short(f?.low ?: 0.0)} and ${if (s.company.index) "" else "₹"}${short(h)}." })
                 StockFact.Dividend -> listOf(or(f?.dividend, "dividend yield") { if (it == 0.0) "${s.name} paid no dividend in the last year." else "$whose dividend yield is ${pc(it)}: that much of the price comes back as dividend in a year." })
-                StockFact.Roe -> listOf(or(f?.roe, "return on equity") { r -> "$whose return on equity is ${pc(r)}" + (f?.roe5?.let { ", and ${pc(it)} over 5 years" } ?: "") + "." })
+                StockFact.Roe -> listOf(or(f?.roe, "return on equity") { r -> "$whose return on equity is ${pc(r)}" + (f?.roe5?.let { ", and ${pc(it)} over 5 years" } ?: "") + "." }, oneOff(f))
                 StockFact.Roce -> listOf(or(f?.roce, "return on capital") { "$whose return on capital employed is ${pc(it)}." })
-                StockFact.Eps -> listOf(or(f?.epsNow, "earnings per share") { "${s.name} earned ${if (it < 0) "-₹" else "₹"}${n(abs(it))} a share in the last 12 months." })
+                StockFact.Eps -> listOf(or(f?.epsNow, "earnings per share") { "${s.name} earned ${if (it < 0) "-₹" else "₹"}${n(abs(it))} a share in the last 12 months." }, oneOff(f))
                 StockFact.Debt -> listOf(or(f?.debt, "debt") { d -> "${s.name} has ${if (f!!.lender) "borrowed" else "debts of"} ${crore(d)}" + (f.debtToEquity?.takeIf { !f.lender }?.let { ", ${String.format(Locale.ENGLISH, "%.2f", it)} times the owners' money" } ?: "") + "." })
                 StockFact.Sales -> listOf(or(f?.sales?.entries?.lastOrNull(), "sales") { (y, v) -> "$whose sales in the year to $y were ${crore(v)}" + ((f?.sales5 ?: f?.sales3)?.let { ". They grew ${pc(it)} a year over ${if (f?.sales5 != null) 5 else 3} years" } ?: "") + "." })
                 StockFact.Profit -> listOf(or(f?.profit?.entries?.lastOrNull(), "profit") { (y, v) -> "$whose net profit in the year to $y was ${crore(v)}" + ((f?.profit5 ?: f?.profit3)?.let { ". It grew ${pc(it)} a year over ${if (f?.profit5 != null) 5 else 3} years" } ?: "") + "." })
@@ -239,7 +252,7 @@ object StockAnswers {
     private fun summary(s: Stock, advice: Boolean, zone: TimeZone, clock24: Boolean, missing: MutableList<String>): List<String?> {
         val f = s.numbers; val c = checks(s)
         if (f == null) missing += "fundamentals"
-        val main = f?.let { listOfNotNull(it.pe?.let { v -> "P/E ratio ${short(v)}" }, it.cap?.let { v -> "market value ${crore(v)}" }, it.roe?.let { v -> "return on equity ${pc(v)}" }, it.dividend?.let { v -> "dividend yield ${pc(v)}" }) }.orEmpty()
+        val main = f?.let { listOfNotNull(it.pe?.let { v -> "P/E ratio ${short(v)}" }, it.cap?.let { v -> "market value ${crore(v)}" }, it.roe?.takeIf { _ -> !it.oneOff }?.let { v -> "return on equity ${pc(v)}" }, it.dividend?.let { v -> "dividend yield ${pc(v)}" }) }.orEmpty()
         return listOf(
             if (advice) "Whether to buy or sell is your decision; I can only show the numbers." else null,
             price(s, zone, clock24),

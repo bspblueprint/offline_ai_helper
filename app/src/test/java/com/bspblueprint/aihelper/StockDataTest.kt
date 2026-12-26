@@ -77,6 +77,24 @@ class StockDataTest {
         assertTrue(say(StockFact.Advice).startsWith("Whether to buy or sell is your decision; I can only show the numbers. ITC is at"))
     }
 
+    /** Tata Elxsi's page for the group ends in March 2015, and the P/E ratio on it, 228, is of that year. */
+    @Test fun numbersOfYearsAgoAreNoticed() {
+        val f = StockReader.fundamentals(page)!!
+        assertFalse(f.old(20811)); assertFalse("a year's result can be late", f.old(StockReader.yearEnd("Sep 2027")!!)); assertTrue(f.old(StockReader.yearEnd("Mar 2028")!!)); assertTrue(StockReader.fundamentals(page.replace("Mar 20", "Mar 19"))!!.old(20811))
+    }
+
+    /** Tata Motors Passenger Vehicles: P/E 19.4 with a loss per share and a return on equity of 75.7%, from the year in which the company was split. */
+    @Test fun aOneTimeGainIsSaidToBeOne() {
+        assertFalse(StockReader.fundamentals(page)!!.oneOff)
+        val f = StockReader.fundamentals(page.replace(">15.08<", ">-6.69<").replace(">29.3<", ">75.7<"))!!
+        assertEquals(-6.69, f.epsNow!!, 0.0); assertEquals(75.7, f.roe!!, 0.0); assertTrue(f.oneOff)
+        val s = StockAnswers.Stock(Companies.of("TMPV")[0], StockReader.readHistory(yahoo()), weekly(400.0), f)
+        assertNull(s.usualPe); assertTrue(StockAnswers.checks(s).none { "is 75.7%" in it.second || it.second.startsWith("Profit grew") })
+        val all = say(StockFact.Everything, s = s)
+        assertFalse(all, "75.7" in all); assertTrue(all, "a one-time gain or loss is in the profit" in all)
+        assertTrue(say(StockFact.Roe, s = s), "A one-time gain or loss is in the profit, so this number says little." in say(StockFact.Roe, s = s))
+    }
+
     @Test fun neverMakesANumberUp() {
         val s = StockAnswers.Stock(Companies.of("ITC")[0], StockReader.readHistory(yahoo()), Prices.NONE, null)
         assertEquals("ITC is at ₹296.50, down 2.44% from the last close. Taken at 3:30 PM, 24 December. I couldn't get ITC's fundamentals just now, so I won't guess.", say(StockFact.Everything, s = s))
