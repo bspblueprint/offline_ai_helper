@@ -39,6 +39,24 @@ class WaysTest {
         assertEquals(cpu, best(lite(cpu, 6.0), lite(cpu.copy(build = Way.PHOTO_CPU), 20.0)))
     }
 
+    @Test fun theChipAnswersUntilItFailsAndThenTheProcessor() {
+        val cpuAhead = cpu.copy(draft = true)
+        fun failed(w: Way) = Tried(w, problem = "it stopped in an answer")
+        assertEquals("nothing has to be tried before", ahead, Ways.next(emptyList(), chip = true))
+        assertEquals("the processor was picked", cpuAhead, Ways.next(emptyList(), chip = false))
+        // after the chip there is no second try on the chip
+        assertEquals(cpuAhead, Ways.next(listOf(failed(ahead)), chip = true))
+        assertEquals(cpu, Ways.next(listOf(failed(ahead), failed(cpuAhead)), chip = true))
+        assertEquals(null, Ways.next(listOf(failed(ahead), failed(cpuAhead), failed(cpu)), chip = true))
+        assertEquals("what llama.cpp did doesn't matter", ahead, Ways.next(listOf(now, failed(today)), chip = true))
+        // failed with a photo: only photos go to the processor
+        val photo = listOf(failed(ahead.copy(build = Way.PHOTO_CPU)))
+        assertEquals(ahead, Ways.next(photo, chip = true)); assertEquals(cpuAhead, Ways.next(photo, chip = true, photo = true))
+        // the test APK's comparison found wrong numbers
+        assertEquals(cpuAhead, Ways.next(listOf(lite(cpu, 6.0), lite(cpuAhead, 7.0), lite(ahead, 14.0, right = listOf(0, 1, 2, 4))), chip = true))
+        assertEquals(ahead, Ways.next(listOf(lite(cpu, 6.0), lite(cpuAhead, 7.0), lite(ahead, 14.0)), chip = true))
+    }
+
     @Test fun aResultIsKeptAsItIs() {
         val t = lite(ahead, 14.25, right = listOf(0, 3)).copy(read = 210.5, write = 18.0, loadSeconds = 9.1, problem = "a \"b\"\nc", hardware = Hardware("90% on cores 4-6", "2.6 GHz", "", "x", "3 W", "m"), answer = "A", wrong = "1 became 2.")
         assertEquals(listOf(t, now), Tried.listOf(Tried.text(listOf(t, now))))

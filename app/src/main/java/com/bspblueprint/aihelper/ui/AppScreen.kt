@@ -210,10 +210,14 @@ private fun IconAction(icon: Int, description: String, enabled: Boolean = true, 
 private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, onGallery: () -> Unit, onCamera: () -> Unit, openSettings: (SettingsPart?) -> Unit) {
     val list = rememberLazyListState()
     val last = hub.messages.lastOrNull()?.text?.length ?: 0
-    LaunchedEffect(hub.messages.size, last) { if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2) }
+    LaunchedEffect(hub.messages.size, last) { 
+        // a card can be longer than the screen: then the question and the answer above it show, and not its end
+        if (hub.messages.lastOrNull()?.cards?.isNotEmpty() == true) list.scrollToItem(maxOf(0, hub.messages.size - 2))
+        else if (hub.messages.isNotEmpty()) list.scrollToItem(hub.messages.size - 1, Int.MAX_VALUE / 2)
+    }
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
-            ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
+            ModelState.Loading -> LoadingBar(hub.loadPart)
             ModelState.Ready -> hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
@@ -251,7 +255,7 @@ private fun Welcome(hub: Hub) {
         listOf(
             "Correct my English: I am having two brothers.",
             "Make this professional: send me the file fast.",
-            "NIFTY and gold price today",
+            "ITC share price and fundamentals",
             "Write a shell loop that renames all .txt files.",
         ).forEach { q ->
             Text(
@@ -286,6 +290,7 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
         }
         if (m.text.isEmpty() && writing) TypingDots()
         else Rich(m.text)
+        m.cards.forEach { StockView(it) }
         if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         // the right command stands here also when the model garbled it
         if (m.commands.isNotEmpty() && !writing) SelectionContainer { Text(bold("From the command list: " + m.commands.joinToString(", ") { "`$it`" }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
@@ -474,10 +479,10 @@ private fun RoundButton(icon: Int, description: String, enabled: Boolean = true,
 
 /** A thin bar while the model is loaded in the background. Everything else on the screen can be used meanwhile. */
 @Composable
-internal fun LoadingBar(part: Float, trying: Boolean = false, way: Hub.Trying? = null) {
+internal fun LoadingBar(part: Float) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        LinearProgressIndicator(progress = { way?.let { (it.step - 1f) / it.of } ?: part }, modifier = Modifier.fillMaxWidth().height(3.dp))
-        Text(if (way != null) "Finding the fastest way on this phone (${way.step} of ${way.of}). Ask anything to stop it." else if (trying) "Testing this phone's graphics chip. Ask anything to stop it." else if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth().height(3.dp))
+        Text(if (part < 0.995f) "Loading the models… ${(part * 100).toInt()}%" else "Almost ready…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -26,7 +26,7 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * Tries the phone's graphics chip in a process of its own. Drivers for it are often broken for this kind of work: they crash, hang, or give
+ * Tries llama.cpp on the phone's graphics chip, for the test APK's comparison only, in a process of its own. Drivers for it are often broken for this kind of work: they crash, hang, or give
  * wrong words. None of that reaches Thunai here, and the processor goes on answering.
  */
 class GpuTrial : Service() {
