@@ -91,13 +91,13 @@ Percentages, totals, differences and averages are worked out in code (`maths/Sum
 
 ## Self-test
 
-Settings › Models › Run self-test asks 55 fixed questions through the same code as the chat and writes a report: question, expected answer, answer, online source, seconds to the first word, words per second, the text for the voice, and errors. The voice makes the sound of each sentence without playing it. No app is opened, nothing is set or added, and chats and notes are left out. The report is a text file on the phone, which goes out only when you share it. The questions are in `SelfTest.kt`.
+Settings › Models › Run self-test asks 60 fixed questions through the same code as the chat and writes a report: question, expected answer, answer, online source, seconds to the first word, words per second, the text for the voice, and errors. The voice makes the sound of each sentence without playing it. No app is opened, nothing is set or added, and chats and notes are left out. The report is a text file on the phone, which goes out only when you share it. The questions are in `SelfTest.kt`.
 
-Three questions test hearing: the phone's voice says a sentence into a file, and the app listens to that. They need the Tamil download and the phone's Tamil voice, so they only run on a real phone, and the report says when they were left out. The microphone and a noisy room aren't tested by them.
+Three questions test hearing: the phone's voice says a sentence into a file, and the app listens to that. They need the Tamil download and the phone's Tamil voice, so they only run on a real phone, and the report says when they were left out. The microphone and a noisy room aren't tested by them. The report also says how much memory was free for the Tamil part.
 
 ## The command list
 
-`app/src/main/assets/commands.tsv` holds 259 commands for Linux, U-Boot and GDB (programs, core dumps, threads, a board with gdbserver, the kernel with KGDB, JTAG with OpenOCD). `commands/CommandList.kt` looks there first when a question is about one of these, which takes less than a millisecond. The model gets the one to three commands that fit and explains them, and the answer names them under it. When nothing fits, the model answers alone, as before.
+`app/src/main/assets/commands.tsv` holds 259 commands for Linux, U-Boot and GDB (programs, core dumps, threads, a board with gdbserver, the kernel with KGDB, JTAG with OpenOCD). `commands/CommandList.kt` looks there first when a question is about one of these, which takes less than a millisecond. The model gets the one to three commands that fit and explains them, and the answer names them under it. To join a running program it gives `gdb -p`, and gdbserver only when the question speaks of a board or another machine: with both, Gemma took the wrong one. When nothing fits, the model answers alone, as before.
 
 **To add a command**, add one line with five fields and a tab between them:
 
@@ -150,6 +150,16 @@ Step 2 is needed because LFM2.5 350M can't sort requests by itself. Eight differ
 | Whisper small | 72 to 83% of the words wrong | | | 0.4 s | |
 
 Many of the "wrong" words are only written differently: Tamil joins words, and an English word can stand in either letters. What it really gets wrong most are years and long numbers. As the app uses it, with the first seconds and the end, it told the language right in 268 of 270 Tamil questions and in all 270 English ones; more than a third of the Tamil ones showed English words for about a second first. English still goes to Parakeet, which gets more of it right (15 to 18% of the words wrong, against 22 to 23%) and is four times as fast; that is why both are used.
+
+Memory: as it comes, ONNX Runtime copies the model's 475 MB of weights and lays them out anew. `voice/SlimModel.kt` therefore writes a small file next to the model (3.4 MB, once) that only says where the weights stand in it, and they are read from there. Next to Gemma on the graphics chip there may be little memory left, so there are two ways to load it (`TamilRoom`), by what Android has free. Own memory of the process on an ARM server, with four threads:
+
+| | loaded | during 5 s of speech | during 28 s | work for 5 s |
+|---|---|---|---|---|
+| as it comes, used until 1.0.127 | 710 MB | 811 MB | 1,301 MB, and kept | 0.27 s |
+| **Quick**, with 1.2 GB or more free | 433 MB | 503 MB | about 700 MB | 0.27 s |
+| **Small**, with less | 72 MB | 163 MB | 337 MB | 0.36 s |
+
+Small leaves the weights in the file, where Android can take their pages back and read them again; that costs time when it happens. Its words were the same as before in all of 150 Tamil and 50 English recordings. How much is free on a phone next to Gemma differs; the self-test's report says it.
 
 ## Limits
 

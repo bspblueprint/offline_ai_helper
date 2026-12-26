@@ -98,7 +98,7 @@ class SelfTest(private val dir: File) {
             appendLine(head)
             val asked = answers.filter { it.second.skipped.isEmpty() }
             appendLine("Quick check: ${asked.count { (q, a) -> right(q, a) }} of ${asked.size} answers hold what was expected. It only looks for certain words, so please read the answers.")
-            if (asked.size < answers.size) appendLine("${answers.size - asked.size} not checked on this phone: ${answers.map { it.second.skipped }.filter { it.isNotEmpty() }.distinct().joinToString("; ")}.")
+            if (asked.size < answers.size) appendLine("${answers.size - asked.size} not checked on this phone: ${answers.map { it.second.skipped }.filter { it.isNotEmpty() }.distinct().joinToString("; ").trimEnd('.')}.")
             if (note.isNotEmpty()) appendLine(note)
             answers.forEachIndexed { i, (q, a) ->
                 appendLine(); appendLine("=== ${i + 1}. ${q.group}${if (q.newChat) "" else " (same chat)"} ===")
@@ -180,13 +180,14 @@ class SelfTest(private val dir: File) {
             Question("GDB, program", "How do I set a breakpoint at line 42 of main.c in GDB?", "break main.c:42", right = command("break main.c:42")),
             Question("GDB, core dump", "How do I open a core dump in GDB?", "gdb ./app core", right = { a -> says(a, "gdb \\S+ \\S*core") }),
             Question("GDB, threads", "How do I see the backtrace of all threads in GDB?", "thread apply all bt", right = command("thread apply all bt")),
-            Question("GDB, running program", "How do I attach GDB to a running process?", "gdb -p with the process number", right = { a -> says(a, "gdb -p \\S+|\\battach \\d+") }),
+            Question("GDB, running program", "How do I attach GDB to a running process?", "gdb -p with the process number", right = { a -> says(a, "gdb -p \\S+|(?<!-)\\battach \\d+") && "gdbserver" !in a.text }),
+            Question("GDB, running program on a board", "How do I attach GDB to a running process on my board?", "gdbserver --attach :2345 with the process number, on the board", right = command("gdbserver --attach", "gdb -p")),
             Question("GDB, board", "How do I debug a program on my board with gdbserver?", "gdbserver :2345 ./app on the board, target remote ...:2345 on the computer", right = { a -> says(a, "gdbserver \\S*:\\d+") && says(a, "target (?:extended-)?remote") }),
             Question("GDB, kernel", "How do I debug the Linux kernel with KGDB over the serial port?", "kgdboc=ttyS0,115200 kgdbwait", right = command("kgdboc=")),
             Question("GDB, kernel module", "How do I load the symbols of a kernel module in GDB?", "lx-symbols, or add-symbol-file with the address", right = { a -> "lx-symbols" in a.text || "add-symbol-file" in a.text }),
             Question("GDB, JTAG", "How do I reset and halt the chip with GDB and OpenOCD?", "monitor reset halt", right = command("monitor reset halt")),
             Question("GDB, U-Boot", "How do I load the symbols of U-Boot in GDB after relocation?", "add-symbol-file u-boot with relocaddr from bdinfo", right = command("add-symbol-file")),
-            Question("Not from the list", "What is I2C?", "A bus with two wires between chips. No command.") { a -> a.commands.isEmpty() && says(a, "wire|serial|SDA") },
+            Question("Not from the list", "What is I2C?", "A bus with two wires between chips. No command.") { a -> a.commands.isEmpty() && says(a, "wire|serial|SDA|between (?:\\w+ ){0,3}(?:chips|circuits|ICs|devices|components)") },
             Question("Tamil", "இந்தியாவின் தலைநகரம் எது", "Tamil: புது டெல்லி", tamil = true) { a -> tamil(a) && says(a, "டெல்லி|தில்லி") },
             Question("Tamil", "17 ஐயும் 26 ஐயும் கூட்டினால் என்ன", "Tamil: 43", tamil = true) { a -> tamil(a) && says(a, "(?<!\\d)43(?!\\d)|நாற்பத்து ?மூன்று|நாற்பத்தி ?மூன்று") },
             Question("Tamil with English words", "Linux ல I2C bus எல்லாம் பார்க்க என்ன command", "Tamil, with i2cdetect -l", tamil = true) { a -> tamil(a) && "i2cdetect -l" in a.text },

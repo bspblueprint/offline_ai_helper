@@ -30,6 +30,13 @@ GDB: thread apply all bt	How do I get the backtrace of all threads
 GDB: thread apply all bt	How do I debug a multithreaded deadlock with gdb
 GDB: gdbserver :2345 ./app	How do I debug a program on the board remotely with GDB?
 GDB: gdbserver :2345 ./app	How do I use gdbserver
+GDB: gdb -p 1234	How to attach gdb to a running program?
+GDB: gdb -p 1234	How can I debug a process that is already running with GDB?
+GDB: gdb -p 1234	running process ku gdb epdi attach pannuvathu
+GDB: gdbserver --attach :2345 1234	How do I attach GDB to a running process on my board?
+GDB: gdbserver --attach :2345 1234	How do I attach gdbserver to a running process?
+GDB: gdbserver --attach :2345 1234	How do I attach GDB to a running process on a remote target?
+GDB: gdbserver --attach :2345 1234	board ல running process ku gdb epdi attach pannuvathu
 GDB: kgdboc=ttyS0,115200 kgdbwait	How do I debug the kernel with KGDB
 GDB: lx-symbols	How do I load the symbols of a kernel module in GDB
 GDB: add-symbol-file u-boot 0x7ff50000	How do I load the symbols of U-Boot in GDB after relocation?

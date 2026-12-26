@@ -58,6 +58,7 @@ import com.bspblueprint.aihelper.voice.SpeechFeed
 import com.bspblueprint.aihelper.voice.SpokenText
 import com.bspblueprint.aihelper.voice.TamilFiles
 import com.bspblueprint.aihelper.voice.TamilListener
+import com.bspblueprint.aihelper.voice.TamilRoom
 import com.bspblueprint.aihelper.voice.Tongue
 import com.bspblueprint.aihelper.voice.TwoTongues
 import com.bspblueprint.aihelper.voice.VoiceFailed
@@ -1107,7 +1108,7 @@ class Hub(private val app: Application) {
                 val sound = Recording.read(file)
                 val began = SystemClock.elapsedRealtime()
                 val heard = TwoTongues({ Speaks.Auto }, l::transcribe) { tamil::transcribe }.hear(sound, pause = true)
-                SelfTest.Answer(heard, if (WhichTongue.isTamil(heard)) "Tamil speech to text" else "English speech to text", firstWord = (SystemClock.elapsedRealtime() - began) / 1000.0, note = "%.1f seconds of speech".format(sound.size / 16000f))
+                SelfTest.Answer(heard, if (WhichTongue.isTamil(heard)) "Tamil speech to text" else "English speech to text", firstWord = (SystemClock.elapsedRealtime() - began) / 1000.0, note = "%.1f seconds of speech. Tamil was loaded $tamilHow".format(sound.size / 16000f))
             }
         } finally { leaveTamil() }
     }
@@ -1202,17 +1203,23 @@ class Hub(private val app: Application) {
     /** The model, or null after it couldn't be loaded. */
     private var tamilEars: Deferred<TamilListener?>? = null
     private var tamilLeaves: Job? = null
+    /** How it was last loaded, for the self-test's report. */
+    private var tamilHow = ""
 
     /** Loads the Tamil model for the live chat. What is said meanwhile isn't lost: it waits. */
     private fun loadTamil() {
         tamilLeaves?.cancel()
         if (!tamilReady || tamilEars != null) return
         tamilProblem = null
-        if (phone.memory().availMem < TAMIL_MEMORY) { tamilProblem = "There isn't enough free memory for Tamil just now. Close other apps and start the live chat again. English works."; return }
+        val memory = phone.memory(); val free = "${memory.availMem / 1_000_000} MB"
+        val room = TamilRoom.of(memory.availMem, memory.threshold, TAMIL_MEMORY)
+        Log.i("AiHelper", "Tamil: $free free, low at ${memory.threshold / 1_000_000} MB: $room")
+        tamilHow = "with $free of memory free" + if (room == TamilRoom.Small) ", in the small form" else ""
+        if (room == null) { tamilProblem = "There isn't enough free memory for Tamil just now: Android has $free left. Close other apps and start the live chat again. English works."; return }
         val dir = tamilDir
         tamilEars = scope.async(Dispatchers.Default) {
             val began = SystemClock.elapsedRealtime()
-            try { TamilListener(dir, cores.count).also { Log.i("AiHelper", "Tamil loaded in ${SystemClock.elapsedRealtime() - began} ms") } } catch (e: Throwable) {
+            try { TamilListener(dir, cores.count, room).also { Log.i("AiHelper", "Tamil loaded in ${SystemClock.elapsedRealtime() - began} ms") } } catch (e: Throwable) {
                 Log.w("AiHelper", "Tamil", e); main.post { tamilProblem = "Tamil couldn't be started: ${e.message ?: "unknown reason"}" }; null
             }
         }
@@ -1636,7 +1643,7 @@ class Hub(private val app: Application) {
         private const val SPARE_SPACE = 50_000_000L
         /** So long without a word, the live chat ends behind another app. */
         private const val FORGOTTEN_MS = 10 * 60_000L
-        /** Free memory that the Tamil model needs. */
+        /** Free memory from which the Tamil model is loaded in its quick form, see [TamilRoom]: that takes about 460 MB, and 700 MB during a sentence of 28 seconds. */
         private const val TAMIL_MEMORY = 1_200_000_000L
         private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one with the button in Settings, under Voice."
     }
