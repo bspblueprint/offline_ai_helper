@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["system-images;android-30;google_apis;x86_64", "system-images;android-35;google_apis;x86_64", "newest"]
+        image: ["system-images;android-30;google_apis;x86_64", "system-images;android-35;google_apis;x86_64", "system-images;android-37.0;google_apis;x86_64"]
     steps:
       - uses: actions/download-artifact@v4
         with: { name: phone, path: phone }
@@ -51,7 +51,6 @@ jobs:
           sudo chmod 666 /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           image="${{ matrix.image }}"
-          [ "$image" = newest ] && image=$(sdkmanager --list 2>/dev/null | grep -oE "system-images;android-37[^ ]*;google_apis[^ ]*;x86_64" | sort -V | tail -1)
           echo "image: $image"
           yes | sdkmanager --install emulator platform-tools "$image" > /dev/null
           echo no | avdmanager create avd -n phone -k "$image" -d pixel_7 --force
@@ -73,6 +72,7 @@ jobs:
           adb shell am instrument -w -e class $p.BubbleOnPhoneTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper AndroidRuntime AudioHardening ActivityTaskManager:W | tail -150 | cut -c1-700
           ok=0; grep -q "^OK (" result.txt || ok=1
+          adb logcat -d | grep -iE 'harden' | tail -8 | cut -c1-300 || true; adb shell dumpsys audio | grep -iA12 harden | head -40 || true
           bash scripts/test-background-mic.sh || ok=1
           exit $ok
       - name: Pictures

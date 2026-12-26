@@ -147,7 +147,7 @@ class BubbleOnPhoneTest {
     @Test fun withoutTheBubbleItGoesOn() {
         mayFloat(false)
         main { hub.offerBubble(true) }
-        begin(); until("the offer") { find("Allow the bubble") != null }; Thread.sleep(1000); picture("bubble-offer")
+        begin(); Thread.sleep(1500); picture("bubble-offer"); until("the offer") { find("Allow the bubble") != null }
         otherApp(); Thread.sleep(2500)
         assertNull(find(BACK)); assertTrue(hub.callOn); assertNotNull(TalkService.now); until("the microphone") { hears() == true }
         mayFloat(true); until("the bubble") { find(BACK) != null }
