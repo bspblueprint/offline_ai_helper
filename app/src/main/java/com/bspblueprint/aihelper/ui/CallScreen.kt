@@ -1,6 +1,7 @@
 package com.bspblueprint.aihelper.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.R
 import com.bspblueprint.aihelper.voice.Speaks
 import com.bspblueprint.aihelper.voice.TamilFiles
+import com.bspblueprint.aihelper.web.StockCard
 import kotlinx.coroutines.delay
 
 /** The same red in the light and in the dark, as on the phone's own call screen. */
@@ -57,6 +59,8 @@ fun CallScreen(hub: Hub) {
     CallView(hub.callPhase, hub.callHeard, hub.callReply, { hub.micLevel }, { hub.interrupt() }, { hub.endCall() }, speaks = if (hub.tamilReady) hub.speaks else Speaks.English, onSpeaks = { if (hub.tamilReady) hub.nextSpeaks() else asked = !asked }) {
         val d = hub.tamilDownload
         val small = MaterialTheme.typography.bodySmall
+        // what was just said about a company, to look at
+        hub.messages.lastOrNull()?.cards?.takeIf { it.isNotEmpty() }?.let { StockCards(it) }
         when {
             d != null -> Text("Downloading Tamil: ${d.percent}%" + if (d.paused) ", waiting for the network" else "", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
             hub.tamilProblem != null -> Text(hub.tamilProblem.orEmpty(), style = small, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
@@ -122,6 +126,12 @@ internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level:
             Text("End", style = type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Companies' numbers in the live chat. They scroll in a part of the screen, so that the robot and the End button stay. */
+@Composable
+internal fun StockCards(cards: List<StockCard>) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(remember(cards) { ScrollState(0) }), Arrangement.spacedBy(10.dp)) { cards.forEach { StockView(it) } }
 }
 
 /** True from the first sound of a voice, which is before its first words have been made out. */

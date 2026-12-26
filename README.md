@@ -14,7 +14,8 @@ Thunai (Tamil for "companion") is a general AI assistant for Android that runs a
 
   Each answer shows which one wrote it. Under an answer of LFM2.5, "Ask Gemma 4" asks the big one again.
 - **Everyday English:** corrects grammar, explains the mistake, and turns a sentence into a professional one.
-- **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. Without internet the app says that they are not available.
+- **Live numbers with their time:** temperature, NIFTY, SENSEX, shares, mutual funds, gold, silver, oil, Bitcoin and money rates come straight from free sources, never from the model. When a source has no answer, or there is no internet, the app says so. See "Gold, shares and other money questions".
+- **Companies on the stock market:** "What is ITC current price?", "P/E ratio of Infosys", "Tata Motors fundamentals", then just "and its dividend?" or "What about TCS?". The answer is short, so that it can be said aloud, and a card under it shows the price chart (1 month to 5 years), the fundamentals, a few common checks, growth, sales and profit by year, and who owns the shares.
 - **Rules before models:** opening an app, the time, the date and other phone facts are done at once, without a model. See "Which model answers".
 - **Arm's routines:** on phones, llama.cpp is built with [KleidiAI](https://github.com/ARM-software/kleidiai), which newer processors use.
 - **The graphics chip, in test APKs only:** they try it once, in a process of its own, alone and sharing the model with the processor. It would answer only where it gave at least 95% of the processor's words and was at least 10% faster, and the processor takes over when it fails. Releases don't contain it until it has been faster on a phone.
@@ -48,12 +49,27 @@ With "Look up small things online" on, and only for a question that `web/WebQues
 | Facts ("who invented the transistor") | Wikipedia | the question's search words |
 | News, or facts that change | Google News (and Wikipedia) | the question's search words |
 | Weather | Open-Meteo | the town's name, then its position. Never the phone's own location. |
-| Market prices | Yahoo Finance | the index, metal or company name. This is the feed behind its website, without an official promise that it stays, and for personal use. |
+| Gold and silver | Bhavflow (Yahoo Finance if it doesn't answer) | the city's name. Without one, Chennai is asked for. |
+| Prices of shares, indices, oil and Bitcoin | Yahoo Finance | the index or the company's name or symbol. This is the feed behind its website, without an official promise that it stays, and for personal use. |
+| A company's numbers (P/E ratio, fundamentals) | Screener.in | the company's symbol. Its page is read as in a browser, for personal use. |
+| A mutual fund's NAV | MFapi.in | the fund's name |
+| Rates and events of the day (repo rate, IPOs, top gainers) | Google News | the search words. The headlines are shown as they are, without a model. |
 | Money rates | Frankfurter | the two currencies, not the amount |
 
 The services also see the phone's internet address, as every website does. Never sent: earlier messages, notes, voice, anything longer than 160 characters or with line breaks, code, links, e-mail addresses or long numbers, and questions with "my", "this" or board work in them, unless they start with "search for". Questions about a text you pasted or about an earlier message are not looked up either. Each answer shows what was sent, and names a source only if the answer came from it.
 
 Models and updates come from Hugging Face and GitHub.
+
+## Gold, shares and other money questions
+
+No number in these answers comes from a model, and each has its time.
+
+- **Gold and silver** (`web/GoldRate.kt`): the rate that the city's association of jewellers has on its board today, as [Bhavflow](https://bhavflow.com) shows it, for the carat, weight and city that were asked for. Chennai's jewellers publish 22 and 18 carat; 24 carat is worked out from 22, and the answer says so. A city without a rate of its own gets Bhavflow's rate for all of India (open data, CC BY 4.0). Only when neither answers is the world price given, and called that: it is lower, because it is without Indian duty.
+- **Companies** (`web/Stocks.kt` for the questions, `web/StockData.kt` for the answers): price and chart from Yahoo Finance, everything else from the company's public page at Screener.in. "Usual P/E" is an estimate: each week's price of five years by the profit per share of the last full year at that time, and of these the middle one. The checks are common rules of thumb (return on equity and capital from 15%, growth from 10% a year, debt up to half of the owners' money, interest covered 3 times), not advice.
+- **Names:** `web/Companies.kt` lists more than 200 companies by the names people say, so that "ITC current price" is understood without the word "share". Others are found when "share" or "stock" is said. Add a line there for more. "Tata Motors" gives both companies that it became in 2025. The microphone writes "I2C" for "ITC"; with a word like "share price" next to it, ITC is meant.
+- **Not used:** the NSE's own website, because its terms forbid reading it automatically, and Google Finance, which shows an app only a page that checks for a browser.
+
+The self-test asks four more questions about these.
 
 ## The voice
 
