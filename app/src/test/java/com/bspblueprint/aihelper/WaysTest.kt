@@ -18,35 +18,32 @@ class WaysTest {
     private fun lite(w: Way, words: Double, right: List<Int> = (0..4).toList(), first: Double = 0.5) = Tried(w, first = first, words = words, right = right, asked = 5)
     private val now = Tried(today, first = 1.0, words = 3.4)
 
+    private fun best(vararg all: Tried) = Ways.usable(all.toList(), Way.LITE).firstOrNull()?.way
+
     @Test fun theFastestRightWayAnswers() {
-        val all = listOf(now, lite(cpu, 6.0), lite(gpu, 9.0), lite(ahead, 14.0))
-        assertEquals(ahead, Ways.best(all, today))
-        assertEquals(listOf(ahead, gpu, cpu, today), Ways.usable(all).map { it.way })
+        assertEquals(ahead, best(now, lite(cpu, 6.0), lite(gpu, 9.0), lite(ahead, 14.0)))
+        assertEquals(listOf(ahead, gpu, cpu, today), Ways.usable(listOf(now, lite(cpu, 6.0), lite(gpu, 9.0), lite(ahead, 14.0))).map { it.way })
     }
 
     @Test fun aFastWayThatChangesNumbersIsNotUsed() {
-        val all = listOf(now, lite(cpu, 6.0), lite(gpu, 9.0), lite(ahead, 14.0, right = listOf(0, 1, 2, 4)))
-        assertEquals(gpu, Ways.best(all, today))
-        assertEquals(cpu, Ways.best(listOf(now, lite(cpu, 6.0), lite(gpu, 9.0, right = listOf(1)), lite(ahead, 14.0, right = emptyList())), today))
+        assertEquals(gpu, best(now, lite(cpu, 6.0), lite(gpu, 9.0), lite(ahead, 14.0, right = listOf(0, 1, 2, 4))))
+        assertEquals(cpu, best(now, lite(cpu, 6.0), lite(gpu, 9.0, right = listOf(1)), lite(ahead, 14.0, right = emptyList())))
         // what the model can't do on the processor either says nothing about the chip
-        assertEquals(gpu, Ways.best(listOf(now, lite(cpu, 6.0, right = listOf(0, 1, 2)), lite(gpu, 9.0, right = listOf(0, 1, 2))), today))
+        assertEquals(gpu, best(now, lite(cpu, 6.0, right = listOf(0, 1, 2)), lite(gpu, 9.0, right = listOf(0, 1, 2))))
         // without a right answer to compare with, nothing can be trusted
-        assertEquals(today, Ways.best(listOf(now, lite(cpu, 6.0, right = listOf(1)), lite(gpu, 9.0)), today))
-        assertEquals(today, Ways.best(listOf(now, lite(gpu, 9.0)), today))
-    }
-
-    @Test fun aWayThatFailedOrIsHardlyFasterLeavesThingsAsTheyAre() {
-        assertEquals(today, Ways.best(listOf(now, lite(cpu, 3.2), lite(gpu, 9.0).copy(problem = "it crashed")), today))
-        assertEquals(today, Ways.best(listOf(now, now.copy(way = today.copy(boost = true), words = 3.5)), today))
-        assertEquals(today, Ways.best(emptyList(), today))
+        assertEquals(null, best(now, lite(cpu, 6.0, right = listOf(1)), lite(gpu, 9.0)))
+        assertEquals(null, best(now, lite(gpu, 9.0)))
+        assertEquals(null, best())
+        assertEquals("it crashed", cpu, best(now, lite(cpu, 3.2), lite(gpu, 9.0).copy(problem = "it crashed")))
         // ways that are only for comparing never answer
-        assertEquals(today, Ways.best(listOf(now, now.copy(way = today.copy(build = "libggml-cpu-android_armv9.0_1.so"), words = 20.0)), today))
+        assertEquals(cpu, best(lite(cpu, 6.0), lite(cpu.copy(build = Way.PHOTO_CPU), 20.0)))
     }
 
     @Test fun aResultIsKeptAsItIs() {
         val t = lite(ahead, 14.25, right = listOf(0, 3)).copy(read = 210.5, write = 18.0, loadSeconds = 9.1, problem = "a \"b\"\nc", hardware = Hardware("90% on cores 4-6", "2.6 GHz", "", "x", "3 W", "m"), answer = "A", wrong = "1 became 2.")
         assertEquals(listOf(t, now), Tried.listOf(Tried.text(listOf(t, now))))
         assertEquals(emptyList<Tried>(), Tried.listOf(null)); assertEquals(emptyList<Tried>(), Tried.listOf("nonsense"))
+        assertEquals("measured with Qwen3.5, which is gone", emptyList<Tried>(), Tried.listOf(Tried.text(listOf(now)).replace("gemma-llama", "llama")))
         for (w in listOf(today, gpu, ahead, today.copy(team = Team(3, 0b1110000), build = "x.so"))) assertEquals(w, Way.of(w.id))
     }
 
@@ -67,7 +64,9 @@ class WaysTest {
         assertTrue(Way(Way.LLAMA, team = Team(4, 0xF0)) in plan); assertTrue(Way(Way.LLAMA, team = Team(3, 0x70), boost = true) in plan); assertTrue(Way(Way.LLAMA, team = Team(1, 0x80), boost = true) in plan)
         assertEquals("Google's engine: chip and processor, with and without guessing ahead", 4, plan.count { it.engine == Way.LITE })
         assertEquals(plan.size, plan.toSet().size)
-        assertEquals("Qwen3.5, 3 threads on cores 4-6, full clock asked", Way(Way.LLAMA, team = Team(3, 0x70), boost = true).name)
+        assertEquals("Gemma 4 with llama.cpp, 3 threads on cores 4-6, full clock asked", Way(Way.LLAMA, team = Team(3, 0x70), boost = true).name)
         assertFalse(WayTrial.plan(today, lite = false).any { it.engine == Way.LITE })
+        // without the file for llama.cpp only Google's engine is compared
+        assertEquals(listOf(Way.PROBE) + List(4) { Way.LITE }, WayTrial.fullPlan(pixel9a, null, lite = true).map { it.engine })
     }
 }

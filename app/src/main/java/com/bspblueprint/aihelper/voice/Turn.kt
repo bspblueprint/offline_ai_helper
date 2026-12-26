@@ -34,6 +34,7 @@ class Turn(val window: Int = 512, private val rate: Int = 16000) {
         private val HANGING = setOf(
             "a", "an", "the", "and", "or", "but", "so", "because", "if", "when", "to", "of", "for", "with", "in", "on", "at", "from", "by", "my", "your",
             "is", "are", "was", "does", "do", "did", "can", "should", "how", "what", "which", "why", "where", "open", "um", "uh", "like", "then", "between",
+            "மற்றும்", "அல்லது", "ஆனால்", "ஆனா", "அப்புறம்", "அப்பறம்", "என்றால்", "ஒரு", "இந்த", "அந்த", "வந்து",
         )
         fun unfinished(text: String): Boolean {
             val t = text.trim()

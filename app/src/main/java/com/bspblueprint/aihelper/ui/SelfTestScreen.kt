@@ -45,7 +45,8 @@ internal fun SelfTestScreen(hub: Hub) {
                 Note("Please leave this screen open. Nothing is said aloud, and no app is opened. The two gold questions get their price online, as always.")
             } else if (t.answers.isNotEmpty()) {
                 val good = t.answers.count { (q, a) -> SelfTest.right(q, a) }
-                Text(if (t.problem.isEmpty()) "Done: $good of ${t.answers.size} hold what was expected" else "The test was ${t.problem} after ${t.answers.size} of $all questions", fontWeight = FontWeight.Medium)
+                val skipped = t.answers.count { it.second.skipped.isNotEmpty() }
+                Text(if (t.problem.isEmpty()) "Done: $good of ${t.answers.size - skipped} hold what was expected" + (if (skipped > 0) ", $skipped not checked" else "") else "The test was ${t.problem} after ${t.answers.size} of $all questions", fontWeight = FontWeight.Medium)
                 Note("The report has these questions, your phone's model and the app's version. It has no chats and no notes, and stays on this phone until you share it.")
             }
             val list = rememberLazyListState()
@@ -55,13 +56,14 @@ internal fun SelfTestScreen(hub: Hub) {
                 LazyColumn(Modifier.weight(1f)) { item { SelectionContainer { Text(last, style = MaterialTheme.typography.bodySmall) } } }
             } else LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(t.answers) { i, (q, a) ->
-                    val right = SelfTest.right(q, a)
+                    val right = SelfTest.right(q, a) || a.skipped.isNotEmpty()
                     Card {
                         Text("${i + 1}. " + q.ask.lines().last(), fontWeight = FontWeight.Medium)
-                        Text(a.text.ifEmpty { "(no answer)" }, style = MaterialTheme.typography.bodyMedium)
+                        Text(a.skipped.ifEmpty { a.text.ifEmpty { "(no answer)" } }, style = MaterialTheme.typography.bodyMedium)
                         if (!right) Text("Look at this. Expected: ${q.expected}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         if (a.error.isNotEmpty()) Text(a.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        Note(listOfNotNull(a.model.ifEmpty { null }, "first word %.1f s".format(a.firstWord), a.wordsPerSecond?.let { "%.1f words/s".format(it) }).joinToString(" · "))
+                        if (a.commands.isNotEmpty()) Note("From the command list: " + a.commands.joinToString(" | "))
+                        if (a.skipped.isEmpty()) Note(listOfNotNull(a.model.ifEmpty { null }, (if (q.hears) "text after %.1f s" else "first word %.1f s").format(a.firstWord), a.wordsPerSecond?.let { "%.1f words/s".format(it) }).joinToString(" · "))
                     }
                 }
             }

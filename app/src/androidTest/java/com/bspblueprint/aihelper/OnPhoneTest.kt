@@ -34,10 +34,10 @@ class OnPhoneTest {
     /** Both models side by side: each answers, a follow-up doesn't read the chat again, and going back in a chat works. */
     @Test fun bothModelsAnswerAndRemember() {
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
-        val lfm = Models.LFM.slot; val qwen = Models.QWEN.slot
+        val lfm = Models.LFM.slot; val big = Models.GEMMA.slot
         assertEquals(0, Llm.load(lfm, File(dir, Models.LFM.file).path, 1024, 4, noThink = false))
-        assertEquals(0, Llm.load(qwen, File(dir, Models.QWEN.file).path, 2048, 4, noThink = true))
-        assertEquals(0, Llm.warm(lfm, Prompt.SMALL)); assertEquals(0, Llm.warm(qwen, Prompt.SYSTEM))
+        assertEquals(0, Llm.load(big, File(dir, Models.GEMMA.file).path, 2048, 4, noThink = false))
+        assertEquals(0, Llm.warm(lfm, Prompt.SMALL)); assertEquals(0, Llm.warm(big, Prompt.SYSTEM))
         fun ask(slot: Int, chat: List<Pair<String, String>>, max: Int = 48): Pair<String, com.bspblueprint.aihelper.llm.ChatResult> {
             val sb = StringBuilder(); val r = Llm.chat(slot, chat, max, 0f) { sb.append(it); true }
             Log.i("AiHelperTest", "slot $slot: '${chat.last().second}' -> $sb ($r)")
@@ -46,16 +46,16 @@ class OnPhoneTest {
         val fixed = ask(lfm, listOf("system" to Prompt.SMALL, "user" to "Correct my English: I am having two brothers"))
         assertTrue(fixed.first, "have two" in fixed.first); assertTrue("${fixed.second}", fixed.second.reused > 10)
         val q1 = "Which Linux command lists the I2C buses? Answer in one short line."
-        val a1 = ask(qwen, listOf("system" to Prompt.SYSTEM, "user" to q1))
+        val a1 = ask(big, listOf("system" to Prompt.SYSTEM, "user" to q1))
         assertTrue(a1.first, a1.first.isNotBlank() && "<think>" !in a1.first); assertTrue("the instructions are read already: ${a1.second}", a1.second.reused > 20)
         val start = listOf("system" to Prompt.SYSTEM, "user" to q1, "assistant" to a1.first)
-        val a2 = ask(qwen, start + ("user" to "And how do I scan bus 1?"))
+        val a2 = ask(big, start + ("user" to "And how do I scan bus 1?"))
         if (a1.second.code == 0 && a1.second.newTokens < 48) assertTrue("the follow-up reads only what is new: ${a2.second}", a2.second.reused >= a1.second.promptTokens)
         // another question in place of the last one: back to the instructions, not to nothing
-        val a3 = ask(qwen, listOf("system" to Prompt.SYSTEM, "user" to "What is the capital of France? One word."), 12)
+        val a3 = ask(big, listOf("system" to Prompt.SYSTEM, "user" to "What is the capital of France? One word."), 12)
         assertTrue(a3.first, "Paris" in a3.first); assertTrue("${a3.second}", a3.second.reused > 20)
-        Llm.unload(lfm); Llm.unload(qwen)
-        assertEquals(com.bspblueprint.aihelper.llm.ChatResult.NO_MODEL, Llm.chat(qwen, start, 4, 0f) { true }.code)
+        Llm.unload(lfm); Llm.unload(big)
+        assertEquals(com.bspblueprint.aihelper.llm.ChatResult.NO_MODEL, Llm.chat(big, start, 4, 0f) { true }.code)
     }
 
     /** The app was closed while it unpacked, and is opened again: it goes on without downloading, and the voice starts. */
@@ -196,10 +196,10 @@ class OnPhoneTest {
     /** The second start takes over what the first one read, and answers the same. */
     @Test fun theInstructionsAreReadOnlyOnce() {
         Llm.init(ctx.applicationInfo.nativeLibraryDir)
-        val m = Models.QWEN
+        val m = Models.GEMMA
         val kept = File(ctx.cacheDir, "kept-test").apply { delete() }
         fun start(): Triple<Int, Long, String> {
-            assertEquals(0, Llm.load(m.slot, File(dir, m.file).path, 1024, 4, noThink = true))
+            assertEquals(0, Llm.load(m.slot, File(dir, m.file).path, 1024, 4, noThink = false))
             val t = SystemClock.elapsedRealtime()
             val r = Llm.warm(m.slot, Prompt.SYSTEM, kept = kept.path)
             val took = SystemClock.elapsedRealtime() - t
@@ -267,7 +267,7 @@ class OnPhoneTest {
         until { hub.oldModelBytes == 0L }
         assertTrue(old.none { it.exists() })
         until { hub.model == ModelState.Ready }
-        assertTrue("the model in use stays", File(Fetcher(app).dir, Models.QWEN.file).exists())
+        assertTrue("the model in use stays", File(Fetcher(app).dir, Models.GEMMA.file).exists())
     }
 
     /** Asked or begun in the moment the app opens, while the last chat is still being read: nothing gets mixed, nothing gets lost. */
@@ -344,7 +344,7 @@ class OnPhoneTest {
             Log.i("AiHelperTest", "daily: '$q' shown after $first ms, in $steps steps, ${a.stats}: ${a.text.replace("\n", " / ")}")
             assertTrue("$q: ${a.text}", must in a.text.lowercase())
             assertTrue("words should show as they are written: $steps", steps > 1)
-            assertEquals(q, if (q.startsWith("Correct")) Models.LFM.short else Models.QWEN.short, a.model)
+            assertEquals(q, if (q.startsWith("Correct")) Models.LFM.short else Models.GEMMA.short, a.model)
         }
         // the button under an answer of the small model
         inst.runOnMainSync { hub.newChat(); hub.send("Correct this: she go to office daily") }
@@ -353,10 +353,10 @@ class OnPhoneTest {
         inst.runOnMainSync { hub.askBig() }
         until("the big answer") { hub.messages.size == 3 && !hub.busy && hub.messages.last().text.isNotEmpty() }
         Log.i("AiHelperTest", "daily: asked again: '${hub.messages[1].text}' and then ${hub.messages.last().model}: '${hub.messages.last().text.replace("\n", " / ")}' ${hub.messages.last().stats}")
-        assertEquals(Models.QWEN.short, hub.messages.last().model)
+        assertEquals(Models.GEMMA.short, hub.messages.last().model)
         inst.runOnMainSync { hub.send("And what is the past tense of it?") }
         until("a follow-up") { hub.messages.size == 5 && !hub.busy }
-        assertEquals("a question about the last answer isn't for the small model", Models.QWEN.short, hub.messages.last().model)
+        assertEquals("a question about the last answer isn't for the small model", Models.GEMMA.short, hub.messages.last().model)
         Log.i("AiHelperTest", "daily: follow-up: ${hub.messages.last().text.replace("\n", " / ")} ${hub.messages.last().stats}")
         watching = false
         Store(app).useWeb = true
@@ -365,10 +365,10 @@ class OnPhoneTest {
     }
 }
 
-/** Puts the models where the app looks for them. They are big, so they stay there for all tests. */
+/** Puts the models that this test phone has where the app looks for them. They are big, so they stay there for all tests. */
 object TheModel {
-    fun inPlace(app: Application) = listOf(Models.LFM, Models.QWEN).forEach { m ->
+    fun inPlace(app: Application, models: List<com.bspblueprint.aihelper.llm.ModelChoice> = listOf(Models.LFM, Models.GEMMA)) = models.forEach { m ->
         val to = File(Fetcher(app).dir, m.file); val from = File(app.filesDir, "models/${m.file}")
-        if (to.length() != from.length()) from.copyTo(to, overwrite = true)
+        if (from.isFile && to.length() != from.length()) from.copyTo(to, overwrite = true)
     }
 }

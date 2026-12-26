@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.R
+import com.bspblueprint.aihelper.voice.Speaks
+import com.bspblueprint.aihelper.voice.TamilFiles
 import kotlinx.coroutines.delay
 
 /** The same red in the light and in the dark, as on the phone's own call screen. */
@@ -48,11 +52,23 @@ private val EndRed = Color(0xFFC93B33)
 
 /** The live voice chat: a robot that listens, thinks and speaks, with what was said under it. */
 @Composable
-fun CallScreen(hub: Hub) = CallView(hub.callPhase, hub.callHeard, hub.callReply, { hub.micLevel }, { hub.interrupt() }, { hub.endCall() })
+fun CallScreen(hub: Hub) {
+    var asked by remember { mutableStateOf(false) }
+    CallView(hub.callPhase, hub.callHeard, hub.callReply, { hub.micLevel }, { hub.interrupt() }, { hub.endCall() }, speaks = if (hub.tamilReady) hub.speaks else Speaks.English, onSpeaks = { if (hub.tamilReady) hub.nextSpeaks() else asked = !asked }) {
+        val d = hub.tamilDownload
+        val small = MaterialTheme.typography.bodySmall
+        when {
+            d != null -> Text("Downloading Tamil: ${d.percent}%" + if (d.paused) ", waiting for the network" else "", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            hub.tamilProblem != null -> Text(hub.tamilProblem.orEmpty(), style = small, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            asked && !hub.tamilReady -> Text("To speak Tamil here, download it once.", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (d == null && !hub.tamilReady && (asked || hub.tamilProblem != null)) TextButton(onClick = { hub.downloadTamil() }) { Text("Download Tamil (${mb(TamilFiles.bytes)})") }
+    }
+}
 
-/** [still] shows the robot without its movements. */
+/** [speaks] is the language that is picked, for the button next to End. [still] shows the robot without its movements. */
 @Composable
-internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level: () -> Float, onInterrupt: () -> Unit, onEnd: () -> Unit, still: Face? = null) {
+internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level: () -> Float, onInterrupt: () -> Unit, onEnd: () -> Unit, still: Face? = null, speaks: Speaks = Speaks.Auto, onSpeaks: () -> Unit = {}, note: @Composable () -> Unit = {}) {
     val type = MaterialTheme.typography
     // the words of the last question stay on the screen until new ones come
     val before = remember(phase) { heard }
@@ -93,8 +109,14 @@ internal fun CallView(phase: Hub.CallPhase, heard: String, reply: String, level:
                 if (heard.isNotEmpty()) Text("You: $heard", style = type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 if (reply.isNotEmpty()) Text(reply.replace(Regex("```[\\s\\S]*?(```|$)"), "[command on screen]").takeLast(220), style = type.bodyLarge, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
-            Surface(onClick = onEnd, shape = CircleShape, color = EndRed, contentColor = Color.White, modifier = Modifier.size(64.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), contentDescription = "End live chat", modifier = Modifier.size(28.dp)) }
+            note()
+            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                Surface(onClick = onEnd, shape = CircleShape, color = EndRed, contentColor = Color.White, modifier = Modifier.size(64.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), contentDescription = "End live chat", modifier = Modifier.size(28.dp)) }
+                }
+                Surface(onClick = onSpeaks, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.align(Alignment.CenterStart).heightIn(min = 48.dp).semantics { contentDescription = "I speak: ${speaks.label}. Tap to change" }) {
+                    Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Text(speaks.label, style = type.labelLarge) }
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text("End", style = type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

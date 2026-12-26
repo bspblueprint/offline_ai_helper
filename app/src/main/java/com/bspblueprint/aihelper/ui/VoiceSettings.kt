@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.bspblueprint.aihelper.Hub
 import com.bspblueprint.aihelper.VoiceState
+import com.bspblueprint.aihelper.voice.TamilFiles
 import com.bspblueprint.aihelper.voice.Tongue
 import com.bspblueprint.aihelper.voice.VoiceFiles
 
@@ -59,7 +60,7 @@ private fun TongueRow(hub: Hub, t: Tongue, here: Boolean) {
 internal fun SpeechPage(hub: Hub) {
     Card {
         Text("Speak your questions", fontWeight = FontWeight.Medium)
-        Note("Needed for the microphone and the live chat. Your words are turned into text on this phone, without internet. English only for now.")
+        Note("Needed for the microphone and the live chat. Your words are turned into text on this phone, without internet. The microphone hears English.")
         when (val v = hub.voice) {
             VoiceState.Off -> {
                 Button(onClick = { hub.enableVoice() }) { Text("Download (${mb(VoiceFiles.parakeet.bytes)})") }
@@ -71,6 +72,21 @@ internal fun SpeechPage(hub: Hub) {
             }
             else -> Fetch(v, onRetry = { hub.enableVoice() })
         }
+    }
+    Card {
+        Text("Tamil in the live chat", fontWeight = FontWeight.Medium)
+        Note("In the live chat you can then speak Tamil, English or both, and Thunai answers in the same language. It hears which one you speak; the button next to End can also fix it.")
+        hub.tamilProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        val d = hub.tamilDownload
+        if (hub.tamilReady) {
+            Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            TextButton(onClick = { hub.deleteTamil() }, enabled = !hub.callOn) { Text("Delete, and free ${mb(TamilFiles.bytes)}") }
+        } else if (d != null) {
+            Text("Downloading: ${d.percent}%" + if (d.paused) " (waiting for the network)" else if (d.checking) " (checking the file)" else "", style = MaterialTheme.typography.labelMedium)
+            LinearProgressIndicator(progress = { d.percent / 100f }, modifier = Modifier.fillMaxWidth())
+            TextButton(onClick = { hub.deleteTamil() }) { Text("Cancel") }
+        } else Button(onClick = { hub.downloadTamil() }) { Text("Download (${mb(TamilFiles.bytes)})") }
+        Note("It takes about 1 GB of memory, only during a live chat.")
     }
     hub.newListener?.let {
         Card {

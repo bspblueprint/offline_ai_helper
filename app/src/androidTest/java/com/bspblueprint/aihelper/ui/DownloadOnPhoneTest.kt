@@ -63,11 +63,11 @@ class DownloadOnPhoneTest {
         val began = SystemClock.elapsedRealtime()
         inst.runOnMainSync { hub.download() }
         val most = mutableMapOf<String, Int>(); var notice = false; var pictured = false; var fastest = 0L
-        until("the download", 900) {
+        until("the download", 1500) {
             hub.downloads.toMap().forEach { (id, d) -> most[id] = maxOf(most[id] ?: 0, d.parts.count { it.done > 0 && it.done < it.length }) }
             fastest = maxOf(fastest, hub.downloads.values.sumOf { it.speed })
             notice = notice || app.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == 1 }
-            if (!pictured && hub.downloads[Models.QWEN.id]?.let { it.percent in 15..80 && it.speed > 0 } == true) {
+            if (!pictured && hub.downloads[Models.GEMMA.id]?.let { it.percent in 15..80 && it.speed > 0 } == true) {
                 pictured = true
                 File(app.filesDir, "pictures").apply { mkdirs() }.let { File(it, "download.png") }.outputStream().use { screen.onNodeWithTag("download").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
@@ -75,7 +75,7 @@ class DownloadOnPhoneTest {
         }
         Log.i("AiHelperTest", "split download: both models in ${SystemClock.elapsedRealtime() - began} ms, most connections at once $most, fastest ${fastest / 1_000_000} MB/s, notice: $notice")
         assertNull(hub.downloadProblem)
-        assertTrue("several connections at once: $most", most[Models.LFM.id]!! >= 3 && most[Models.QWEN.id]!! >= 6)
+        assertTrue("several connections at once: $most", most[Models.LFM.id]!! >= 3 && most[Models.GEMMA.id]!! >= 6)
         assertTrue("the notification", notice)
         hub.inUse.forEach { m ->
             assertEquals("byte for byte the same as in one piece", -1L, java.nio.file.Files.newInputStream(File(dir, m.file).toPath()).buffered(1 shl 20).use { a -> File(app.filesDir, "models/${m.file}").inputStream().buffered(1 shl 20).use { b -> firstDifference(a, b) } })

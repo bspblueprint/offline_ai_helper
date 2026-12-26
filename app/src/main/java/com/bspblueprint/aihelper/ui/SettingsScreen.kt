@@ -72,6 +72,7 @@ import com.bspblueprint.aihelper.llm.Tensor
 import com.bspblueprint.aihelper.llm.Way
 import com.bspblueprint.aihelper.llm.Ways
 import com.bspblueprint.aihelper.update.UpdateState
+import com.bspblueprint.aihelper.voice.TamilFiles
 
 /** The pages of Settings, in the order of the list. */
 enum class SettingsPart(val title: String, val icon: Int) {
@@ -107,7 +108,7 @@ internal fun SettingsScreen(hub: Hub, part: SettingsPart?, open: (SettingsPart?)
 
 /** What each page is set to now, so that most questions are answered without opening it. */
 private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
-    SettingsPart.Models -> hub.downloads.values.takeIf { it.isNotEmpty() }?.let { d -> "Downloading ${d.sumOf { it.done } * 100 / d.sumOf { it.total }.coerceAtLeast(1)}%" } ?: when (hub.model) {
+    SettingsPart.Models -> hub.downloads.filterKeys { it != TamilFiles.KEY }.values.takeIf { it.isNotEmpty() }?.let { d -> "Downloading ${d.sumOf { it.done } * 100 / d.sumOf { it.total }.coerceAtLeast(1)}%" } ?: when (hub.model) {
         ModelState.Missing -> "Not downloaded"
         ModelState.Loading -> "Loading…"
         ModelState.Ready -> "LFM2.5 and ${hub.big.short}, ready"
@@ -115,7 +116,7 @@ private fun summary(hub: Hub, part: SettingsPart): String = when (part) {
     }
     SettingsPart.Voice -> hub.tongues?.let { t -> if (t.isEmpty()) "Needs attention" else "Phone's own voice, " + t.joinToString(" and ") { it.title } } ?: "Starting…"
     SettingsPart.Speech -> when (val v = hub.voice) {
-        VoiceState.Ready -> "Ready, works offline"
+        VoiceState.Ready -> (if (hub.tamilReady) "English, and Tamil in the live chat" else "English") + (hub.tamilDownload?.let { ". Downloading Tamil ${it.percent}%" } ?: "")
         VoiceState.Off -> "Not downloaded"
         is VoiceState.Downloading -> "Downloading ${v.percent}%"
         is VoiceState.Problem -> "Needs attention"
@@ -227,17 +228,18 @@ private fun ModelsPage(hub: Hub) {
     Card {
         hub.pickProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         val free = hub.model != ModelState.Loading && !hub.busy
-        Models.big.forEach { m ->
+        // one that is only there for a phone on which the first doesn't work shows when it is needed
+        val choices = if (Tensor.here) Models.big.filter { it == Models.big.first() || it == hub.big || it.id in hub.haveModels } else Models.big
+        choices.forEach { m ->
             val here = m.id in hub.haveModels
             Row(Modifier.fillMaxWidth().selectable(hub.big == m, enabled = here && free, role = Role.RadioButton) { hub.pick(m) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = hub.big == m, onClick = null, enabled = here && free)
-                Column(Modifier.padding(start = 12.dp)) { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) }
+                if (choices.size > 1) RadioButton(selected = hub.big == m, onClick = null, enabled = here && free)
+                Column(Modifier.padding(start = if (choices.size > 1) 12.dp else 0.dp)) { Text("${m.name}  ·  ${mb(m.bytes)}", fontWeight = FontWeight.Medium); Note(m.job) }
             }
-            if (m == Models.QWEN && hub.fasterQwen) FasterQwen(hub)
             if (m != hub.big && !here) ModelDownload(hub, listOf(m), " and use")
             if (m != hub.big && here) TextButton(onClick = { hub.delete(m) }, enabled = free) { Text("Delete ${m.name} (${mb(m.bytes)})") }
         }
-        Note("All models run on this phone. Only the picked one is loaded, next to ${Models.LFM.name}. Each answer shows who wrote it.")
+        Note("All models run on this phone. Each answer shows who wrote it.")
     }
     Heading("When I use another app")
     Card {
@@ -289,7 +291,7 @@ private fun ModelsPage(hub: Hub) {
         Heading("Old models")
         Card {
             Text("${mb(hub.oldModelBytes)} can be freed", fontWeight = FontWeight.Medium)
-            Note("Models that an earlier version downloaded, such as Qwen2.5, Phi-4 mini or Llama. Thunai no longer uses them.")
+            Note("Models that an earlier version downloaded, such as Qwen3.5, Phi-4 mini or Llama. Thunai no longer uses them.")
             Button(onClick = { hub.deleteOldModels() }) { Text("Delete old models") }
         }
     }
@@ -298,22 +300,6 @@ private fun ModelsPage(hub: Hub) {
         var threads by remember { mutableStateOf(hub.store.threads) }
         Choices(listOf(0, 2, 4, 6).map { it to if (it == 0) "Auto" else "$it" }, threads) { threads = it; hub.setThreads(it) }
         Note("Auto uses what was fastest on this phone, or its ${hub.cores.count} fast cores until that is known. Try 2 if the phone gets hot.")
-    }
-}
-
-/** Offers the faster file of Qwen3.5 to those who have the one before it. */
-@Composable
-internal fun FasterQwen(hub: Hub, modifier: Modifier = Modifier) {
-    val m = Models.QWEN; val dl = hub.downloads[m.id]
-    Column(modifier) {
-        hub.downloadProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        if (dl == null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("There is a faster ${m.name}. It takes the place of yours.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { hub.downloadFasterQwen() }) { Text("Download ${mb(m.bytes)}") }
-        } else {
-            Note("Faster ${m.name}: ${dl.percent}%" + (if (dl.paused) ", waiting for the network" else if (dl.checking) ", checking the file" else "") + ". You can go on asking.")
-            LinearProgressIndicator(progress = { dl.percent / 100f }, modifier = Modifier.fillMaxWidth())
-        }
     }
 }
 
@@ -388,8 +374,8 @@ private fun AboutPage(hub: Hub) {
 }
 
 private val MADE_WITH = listOf(
-    "llama.cpp" to "MIT", "LiteRT-LM, by Google, on Pixel 9 phones" to "Apache-2.0", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Qwen3.5 2B" to "Apache-2.0", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
-    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "Silero VAD" to "MIT", "Whisper" to "MIT",
+    "llama.cpp" to "MIT", "LiteRT-LM, by Google, on Pixel 9 phones" to "Apache-2.0", "KleidiAI" to "Apache-2.0, BSD-3-Clause", "Gemma 4 E2B, by Google" to "Apache-2.0", "LFM2.5 350M, by Liquid AI" to "LFM Open License 1.0",
+    "sherpa-onnx" to "Apache-2.0", "Parakeet 110M, by NVIDIA and Suno" to "CC-BY-4.0", "SraVaani 1.5, by ARTPARK at IISc" to "MIT", "Silero VAD" to "MIT", "Whisper" to "MIT",
     "PdfBox-Android" to "Apache-2.0", "Apache Commons Compress" to "Apache-2.0",
 )
 

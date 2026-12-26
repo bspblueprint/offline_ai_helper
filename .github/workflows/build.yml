@@ -124,7 +124,6 @@ jobs:
         run: |
           mkdir -p models
           curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
-          curl -fsSL --retry 3 -o models/Qwen_Qwen3.5-2B-Q4_0.gguf https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf
           curl -fsSL --retry 3 -o models/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
           mkdir -p models/whisper models/packs
           curl -fsSL --retry 3 -o models/packs/whisper.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
@@ -132,6 +131,8 @@ jobs:
           mkdir -p models/parakeet
           curl -fsSL --retry 3 -o models/packs/parakeet.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2
           tar xjf models/packs/parakeet.tar.bz2 -C models/parakeet --strip-components=2 --wildcards '*/*.onnx' '*/tokens.txt'
+          mkdir -p models/tamil
+          for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do curl -fsSL --retry 3 -o models/tamil/$f https://huggingface.co/SumanthBolle/SraVaani-1.5-sherpa-onnx-int8/resolve/871128932345eabad1e0510a98e61f3cc154f896/$f; done
           # whisper: what older versions of the app used
           rm models/packs/whisper.tar.bz2
           find models -type f | xargs ls -l
@@ -218,7 +219,7 @@ jobs:
         run: |
           mkdir -p models
           curl -fsSL --retry 3 -o models/LFM2.5-350M-Q4_K_M.gguf https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf
-          curl -fsSL --retry 3 -o models/Qwen_Qwen3.5-2B-Q4_0.gguf https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_0.gguf
+          curl -fsSL --retry 3 -o models/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
           curl -fsSL --retry 3 -o models/gemma-4-E2B-it.litertlm https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
           ls -l models; df -h . | tail -1
       - name: Start Android 15

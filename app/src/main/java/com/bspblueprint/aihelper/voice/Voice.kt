@@ -99,7 +99,7 @@ class SpeechDetector(assets: AssetManager) {
  * Takes down one spoken question while it is being said. The words so far are worked out again and again during the speech, so they show
  * at once, and by the time a pause has shown that the question is over its text is usually ready.
  */
-class Hearing(private val listener: Listener, private val sound: Sound, private val maxSeconds: Int = 60) {
+class Hearing(private val listener: Ears, private val sound: Sound, private val maxSeconds: Int = 60) {
     @Volatile private var going = true
     @Volatile private var stopped = false
     @Volatile private var text = ""
@@ -135,7 +135,7 @@ class Hearing(private val listener: Listener, private val sound: Sound, private 
                 }
                 if (part == null) { if (over) break; delay(30); continue }
                 val (sound, end, quiet) = part
-                val new = listener.transcribe(sound)
+                val new = listener.hear(sound, pause = over || quiet >= 250)
                 done = end
                 text = (kept + " " + new).trim()
                 if (text.isNotEmpty() && firstWordsAt < 0) firstWordsAt = synchronized(turn) { size } * 1000 / RATE
@@ -186,11 +186,11 @@ class Hearing(private val listener: Listener, private val sound: Sound, private 
 }
 
 /** Offline speech to text, run by sherpa-onnx: Parakeet, or Whisper where an older version of the app left it. */
-class Listener(dir: File, threads: Int, assets: AssetManager) {
-    val detector = SpeechDetector(assets)
+class Listener(dir: File, threads: Int, assets: AssetManager) : Ears {
+    override val detector = SpeechDetector(assets)
     private val whisper = !VoiceFiles.parakeet.ready(dir)
-    /** Whether it is quick enough to show words during the speech. */
-    val live get() = !whisper
+    override val live get() = !whisper
+    override suspend fun hear(sound: FloatArray, pause: Boolean) = transcribe(sound)
 
     private val recognizer = OfflineRecognizer(
         config = OfflineRecognizerConfig(

@@ -20,12 +20,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** The faster model file, and trying the graphics chip. */
+/** Trying the graphics chip. */
 @RunWith(AndroidJUnit4::class)
-class FasterOnPhoneTest {
+class GraphicsOnPhoneTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val app = inst.targetContext.applicationContext as Application
-    private val dir = Fetcher(app).dir
 
     private fun log(s: String) { Log.i("AiHelperTest", s) }
     private fun until(what: String, seconds: Int = 400, done: () -> Boolean) {
@@ -38,26 +37,8 @@ class FasterOnPhoneTest {
 
     @After fun asBefore() {
         Models.all.forEach { Llm.unload(it.slot) }
-        app.getSharedPreferences("aihelper", 0).edit().remove("gpu.${Models.QWEN.id}").remove("measured.${Models.QWEN.id}").commit()
+        app.getSharedPreferences("aihelper", 0).edit().remove("gpu.${Models.GEMMA.id}").remove("measured.${Models.GEMMA.id}").commit()
         Store(app).apply { currentChat = null; useWeb = true; gpuAtWork = false }
-        File(dir, Models.QWEN_BEFORE).delete()
-    }
-
-    /** Someone who updates has the file before it: it answers at once, and gives way when the faster one has come. */
-    @Test fun theFileFromBeforeAnswersUntilTheFasterOneIsThere() {
-        fresh()
-        val now = File(dir, Models.QWEN.file); val before = File(dir, Models.QWEN_BEFORE)
-        assertTrue(now.renameTo(before))
-        val h = hub()
-        until("loading") { h.model != ModelState.Loading }
-        assertEquals(ModelState.Ready, h.model); assertTrue(h.fasterQwen); assertTrue(Models.QWEN.id in h.haveModels)
-        inst.runOnMainSync { h.downloadFasterQwen() }
-        assertTrue("it answers during the download", "Paris" in ask(h, "What is the capital of France? One word.").text)
-        until("the faster one", 900) { !h.fasterQwen || h.downloadProblem != null }
-        assertNull(h.downloadProblem)
-        until("changing over") { !before.exists() && h.model == ModelState.Ready }
-        assertEquals(Models.QWEN.bytes, now.length())
-        assertTrue("Tokyo" in ask(h, "And of Japan? One word.").text)
     }
 
     /** Whatever this phone's graphics driver does, the app goes on answering. */
@@ -87,7 +68,7 @@ class FasterOnPhoneTest {
         fresh()
         val good = GpuResult("Chip", Speed(10.0, 5.0), listOf(GpuTry(999, Speed(40.0, 20.0), 1.0)))
         assertNotNull(good.best)
-        Store(app).apply { setGpu(Models.QWEN.id, good.toString()); gpuAtWork = true }
+        Store(app).apply { setGpu(Models.GEMMA.id, good.toString()); gpuAtWork = true }
         val h = hub()
         until("loading") { h.model != ModelState.Loading }
         assertEquals(ModelState.Ready, h.model)
@@ -98,8 +79,8 @@ class FasterOnPhoneTest {
     /** The check that compares words finds the same way of working right, and another text wrong. */
     @Test fun theCheckTellsRightFromWrong() {
         Llm.init(app.applicationInfo.nativeLibraryDir)
-        val m = Models.QWEN
-        assertEquals(0, Llm.load(m.slot, File(app.filesDir, "models/${m.file}").path, 1024, 4, noThink = true))
+        val m = Models.GEMMA
+        assertEquals(0, Llm.load(m.slot, File(app.filesDir, "models/${m.file}").path, 1024, 4, noThink = false))
         val chat = listOf("system" to Prompt.SYSTEM, "user" to "Explain what a mutex is.")
         val right = Llm.likely(m.slot, chat, n = 24)
         assertTrue(right.size in 8..24)

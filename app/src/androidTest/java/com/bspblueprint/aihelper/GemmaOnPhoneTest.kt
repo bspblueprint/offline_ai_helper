@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.io.RandomAccessFile
 
-/** The model that can be picked in place of Qwen3.5, and measuring the speed. */
+/** The model that answers most questions, and measuring the speed. */
 @RunWith(AndroidJUnit4::class)
 class GemmaOnPhoneTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
@@ -38,7 +38,8 @@ class GemmaOnPhoneTest {
 
     @After fun asBefore() {
         Models.all.forEach { Llm.unload(it.slot) }
-        place.delete()
+        if (place.length() != given.length()) place.delete()
+        Models.OLD.values.forEach { o -> listOf("", ".split", ".split.parts").forEach { File(Fetcher(app).dir, o + it).delete() } }
         Store(app).apply { bigModel = null; loadsCutShort = 0; currentChat = null; useWeb = true; Models.big.forEach { setMeasured(it.id, null) } }
     }
 
@@ -67,47 +68,49 @@ class GemmaOnPhoneTest {
         assertTrue(c.first, "has two cars" in c.first)
     }
 
-    @Test fun gemmaCanBePickedAndLeft() {
+    /** Someone who updates has only Qwen3.5, which no longer answers: the app offers Gemma, and leaves the old file to its owner. */
+    @Test fun someoneWithOnlyQwenIsLedToGemma() {
+        TheModel.inPlace(app, listOf(Models.LFM)); place.delete()
+        val dir = Fetcher(app).dir
+        val qwen = File(dir, Models.OLD.getValue("qwen3.5-2b")).apply { writeBytes(ByteArray(3_000_000)) }
+        // a download of it that had been begun isn't gone on with
+        val begun = File(dir, Models.OLD.getValue("qwen3.5-2b-before") + ".split").apply { writeBytes(ByteArray(1000)); File("$path.parts").writeText("1 1000 -\n0 10 999") }
+        Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = "qwen3.5-2b" }
+        val h = hub()
+        assertEquals(ModelState.Missing, h.model); assertEquals(Models.GEMMA, h.big); assertEquals(setOf(Models.LFM.id), h.haveModels)
+        until("looking for old models") { h.oldQwen }
+        assertTrue("${h.oldModelBytes}", h.oldModelBytes > 3_000_000); assertTrue(h.downloads.isEmpty())
+        assertTrue(ask(h, "What is a mutex?").text, "I need the model for that" in h.messages.last().text)
+        assertTrue("the time works without it", ask(h, "What is the time now?").text.startsWith("It is"))
+        assertTrue("nobody asked for it to go", qwen.isFile)
+        // Gemma has come
         TheModel.inPlace(app)
-        Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = null }
-        assertTrue("moved, there isn't room for two", given.renameTo(place) || run { given.copyTo(place, overwrite = true); true })
-        try {
-            val h = hub()
-            assertEquals(Models.QWEN, h.big); assertTrue(Models.GEMMA.id in h.haveModels)
-            val withQwen = h.memoryUsed!!
-            inst.runOnMainSync { h.pick(Models.GEMMA) }
-            until("picking") { h.big == Models.GEMMA && h.model == ModelState.Ready && h.loadedInMs != null }
-            Thread.sleep(500)
-            until("loading it") { h.model == ModelState.Ready && h.memoryUsed != null }
-            assertNull(h.pickProblem)
-            log("gemma: picked, both loaded in ${h.loadedInMs} ms, the app uses ${h.memoryUsed!! / 1_000_000} MB (with Qwen ${withQwen / 1_000_000} MB)")
-            for ((q, must) in listOf("Make this professional: send me the file fast." to "file", "Which Linux command loads a kernel module?" to "mod", "What is the difference between a mutex and a spinlock?" to "spin")) {
-                val m = ask(h, q)
-                log("gemma: '$q' ${m.stats}: ${m.text.replace("\n", " / ")}")
-                assertEquals(Models.GEMMA.short, m.model); assertTrue(m.text, must in m.text.lowercase())
-            }
-            assertEquals("short corrections stay with the small one", Models.LFM.short, ask(h, "Correct my English: I am having two brothers.").model)
-            // the choice is kept, and can be taken back
-            Models.all.forEach { Llm.unload(it.slot) }
-            val again = hub()
-            assertEquals(Models.GEMMA, again.big); assertEquals(ModelState.Ready, again.model)
-            inst.runOnMainSync { again.pick(Models.QWEN) }
-            until("back") { again.big == Models.QWEN && again.model == ModelState.Ready }
-            assertEquals(Models.QWEN.short, ask(again, "What is a pointer in C? One sentence.").model)
-        } finally { if (place.exists() && !given.exists()) place.renameTo(given) || place.copyTo(given, overwrite = true).exists() }
+        val then = hub()
+        assertEquals(ModelState.Ready, then.model); assertNull(then.pickProblem)
+        log("gemma: both loaded in ${then.loadedInMs} ms, the app uses ${then.memoryUsed!! / 1_000_000} MB")
+        val m = ask(then, "What is the difference between a mutex and a spinlock?")
+        log("gemma: ${m.stats}: ${m.text.replace("\n", " / ")}"); assertEquals(Models.GEMMA.short, m.model); assertTrue(m.text, "spin" in m.text.lowercase())
+        assertEquals("short corrections stay with the small one", Models.LFM.short, ask(then, "Correct my English: I am having two brothers.").model)
+        assertTrue(qwen.isFile)
+        until("looking again") { then.oldQwen }
+        inst.runOnMainSync { then.deleteOldModels() }
+        until("deleting") { then.oldModelBytes == 0L }
+        assertFalse(qwen.exists() || begun.exists() || then.oldQwen); assertTrue(place.isFile)
     }
 
-    /** A picked model that can't be loaded must not leave someone without answers, also not when Android ends the app each time. */
-    @Test fun aModelThatDoesNotFitGivesWayToQwen() {
+    /** A model that can't be loaded: the app says why, and doesn't try for ever when Android ends it each time. */
+    @Test fun aModelThatDoesNotFitSaysSo() {
         TheModel.inPlace(app)
-        Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = Models.GEMMA.id }
-        place.writeBytes(ByteArray(2_000_000).also { "GGUF".toByteArray().copyInto(it) })
+        Store(app).apply { speak = false; currentChat = null; useWeb = false; loadsCutShort = 2 }
         val h = hub()
-        assertEquals(ModelState.Ready, h.model); assertEquals(Models.QWEN, h.big); assertNotNull(h.pickProblem)
+        assertTrue("${h.model}", (h.model as? ModelState.Problem)?.message?.contains("memory was too full") == true)
+        assertEquals(0, Store(app).loadsCutShort)
+        inst.runOnMainSync { h.tryAgain() }
+        until("the second try") { h.model != ModelState.Loading }
+        assertEquals(ModelState.Ready, h.model); assertEquals(0, Store(app).loadsCutShort)
         Models.all.forEach { Llm.unload(it.slot) }
-        Store(app).apply { bigModel = Models.GEMMA.id; loadsCutShort = 2 }
-        val second = hub()
-        assertEquals(ModelState.Ready, second.model); assertEquals(Models.QWEN, second.big); assertNotNull(second.pickProblem)
+        place.writeBytes(ByteArray(2_000_000).also { "GGUF".toByteArray().copyInto(it) })
+        assertTrue(hub().model is ModelState.Problem)
         assertEquals(0, Store(app).loadsCutShort)
     }
 

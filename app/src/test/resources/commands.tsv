@@ -1,0 +1,71 @@
+Linux: i2cdetect -l	Which Linux command lists the I2C buses?
+Linux: dmesg	How do I see the kernel log in Linux?
+Linux: insmod ./mydriver.ko	What is the difference between insmod and modprobe?
+U-Boot: printenv	Which U-Boot command shows all environment variables?
+U-Boot: bootcmd	What is bootcmd in U-Boot?
+Linux: i2cdetect -y 1	How do I scan I2C bus 1?
+Linux: i2cget -y 1 0x50 0x00	how to read a register over i2c
+Linux: i2cset -y 1 0x50 0x10 0xff	How do I write a byte to an i2c device from linux
+U-Boot: bootargs	What is bootargs?
+U-Boot: bootdelay	What does bootdelay do
+U-Boot: saveenv	How do I save the environment in U-Boot?
+U-Boot: saveenv	How do I change a variable in U-Boot permanently
+U-Boot: saveenv	How do I keep a changed variable in U-Boot after a reset?
+U-Boot: tftpboot ${loadaddr} Image	How do I load the kernel over TFTP in U-Boot?
+U-Boot: booti ${kernel_addr_r} - ${fdt_addr_r}	How do I boot an arm64 kernel in uboot
+U-Boot: mtest 0x80000000 0x80100000	How do I test the memory in U-Boot
+U-Boot: md.l 0x40020000 4	How do I read a register in U-Boot
+U-Boot: i2c probe	How do I scan the I2C bus in U-Boot
+U-Boot: reset	How to reset the board from U-Boot
+U-Boot: env default -a	How do I reset the U-Boot environment to default
+U-Boot: sf update ${loadaddr} 0x100000 ${filesize}	How do I write to SPI flash in U-Boot
+U-Boot: setenv serverip 192.168.1.10; setenv ipaddr 192.168.1.50	How do I set the IP address in U-Boot
+U-Boot: bootargs	How do I pass arguments to the kernel from U-Boot
+U-Boot: bootflow scan -lb	How to boot from SD card in U-Boot
+GDB: gdb ./app core	How do I debug a core dump with GDB?
+GDB: ulimit -c unlimited	How to enable core dumps in Linux
+GDB: gdb -p 1234	How do I attach GDB to a running process?
+GDB: info threads	How do I see all threads in GDB
+GDB: thread apply all bt	How do I get the backtrace of all threads
+GDB: thread apply all bt	How do I debug a multithreaded deadlock with gdb
+GDB: gdbserver :2345 ./app	How do I debug a program on the board remotely with GDB?
+GDB: gdbserver :2345 ./app	How do I use gdbserver
+GDB: kgdboc=ttyS0,115200 kgdbwait	How do I debug the kernel with KGDB
+GDB: lx-symbols	How do I load the symbols of a kernel module in GDB
+GDB: add-symbol-file u-boot 0x7ff50000	How do I load the symbols of U-Boot in GDB after relocation?
+GDB: break main.c:42	How do I set a breakpoint at a line
+GDB: break main.c:42 if count == 10	How do I set a conditional breakpoint
+GDB: info registers	Which gdb command shows the registers
+GDB: watch counter	How do I see where a variable is changed in gdb
+GDB: step	How do I step into a function in GDB
+GDB: finish	What is the finish command in GDB
+GDB: x/16xw 0x20000000	How do I examine memory in GDB
+GDB: monitor reset halt	How do I reset and halt the chip with OpenOCD
+GDB: load	How to flash a program with GDB over JTAG
+GDB: gcc -g -O0 app.c -o app	how to debug gdb
+Linux: i2cdetect -l	i2c bus list panna enna command
+Linux: dmesg	kernel log eppadi parkurathu command
+Linux: free -h	Which command shows free memory in Linux?
+Linux: gpioget -c gpiochip0 5	How to read a GPIO from userspace?
+Linux: echo 'file mydriver.c +p' > /proc/dynamic_debug/control	How do I enable debug messages with dynamic debug?
+Linux: ls /proc/device-tree/	How do I see the device tree of the running kernel
+Linux: dtc -I dtb -O dts -o board.dts board.dtb	How do I decompile a dtb
+Linux: date	What is the command to see the current date in Linux?
+Linux: lsof /dev/ttyS1	How do I find which process uses the serial port
+Linux: ethtool eth0	How do I check the ethernet link speed
+Linux: rmmod mydriver	How do I unload a module
+Linux: lsmod	How to check if a driver is loaded
+Linux: cat /proc/interrupts	How do I see the interrupts count
+Linux: cat /sys/kernel/debug/devices_deferred	How do I find devices waiting in deferred probe
+Linux: scripts/decode_stacktrace.sh vmlinux < oops.txt	How do I see the stack trace of an oops with file and line number
+Linux: iperf3 -c 192.168.1.10	How to measure network speed
+Linux: mount -o remount,rw /	how to make the root filesystem writable
+Linux: systemd-analyze blame	How do I see boot time of services
+Linux: scp app root@192.168.1.50:/usr/bin/	How do I copy a file to the board
+Linux: dd if=image.img of=/dev/sdX bs=4M conv=fsync status=progress	How do I flash an image to an SD card in Linux
+U-Boot: printenv	printenv
+Linux: dmesg	dmesg
+Linux: i2cdetect -l	what does i2cdetect do
+Linux: i2cdetect -l	Linux ல I2C bus எல்லாம் பார்க்க என்ன command
+U-Boot: printenv	U-Boot ல environment variables எல்லாம் எப்படி பார்ப்பது
+GDB: break main.c:42	GDB ல breakpoint எப்படி set பண்றது

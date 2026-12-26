@@ -214,7 +214,7 @@ private fun ChatPage(hub: Hub, onMic: () -> Unit, onCall: () -> Unit, onGallery:
     Column(Modifier.fillMaxSize().imePadding()) {
         when (hub.model) {
             ModelState.Loading -> LoadingBar(hub.loadPart, hub.trying, hub.tryingWay)
-            ModelState.Ready -> if (hub.offersGemma) GetGemma(hub) else if (hub.fasterQwen) FasterQwen(hub, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) else hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            ModelState.Ready -> hub.pickProblem?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             else -> ModelCard(hub)
         }
         if (hub.messages.isEmpty() && (hub.model == ModelState.Ready || hub.model == ModelState.Loading)) Box(Modifier.weight(1f).fillMaxWidth()) { Welcome(hub) }
@@ -287,6 +287,8 @@ private fun AnswerMessage(m: Msg, writing: Boolean, onSpeak: (() -> Unit)?, onAs
         if (m.text.isEmpty() && writing) TypingDots()
         else Rich(m.text)
         if (m.sources.isNotEmpty()) Text("From your notes: " + m.sources.joinToString("; "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        // the right command stands here also when the model garbled it
+        if (m.commands.isNotEmpty() && !writing) SelectionContainer { Text(bold("From the command list: " + m.commands.joinToString(", ") { "`$it`" }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
         if (m.web.isNotEmpty()) Text("Looked up online: " + m.web, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (!writing && m.text.isNotBlank()) {
             FlowRow(verticalArrangement = Arrangement.Center) {
@@ -484,10 +486,19 @@ private fun ModelCard(hub: Hub) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (val s = hub.model) {
-                is ModelState.Problem -> { Text(s.message, color = MaterialTheme.colorScheme.error); TextButton(onClick = { hub.deleteModels() }) { Text("Delete the models") } }
+                is ModelState.Problem -> { Text(s.message, color = MaterialTheme.colorScheme.error); Row { TextButton(onClick = { hub.tryAgain() }) { Text("Try again") }; TextButton(onClick = { hub.deleteModels() }) { Text("Delete the models") } } }
                 else -> {
-                    Text("Download the two models to start. They are downloaded once, then answer without internet. Wi-Fi is best, and the download goes on if you leave the app.", style = MaterialTheme.typography.bodyMedium)
+                    val gemma = Models.big.first().name; val lfm = Models.LFM.id in hub.haveModels
+                    Text(
+                        (hub.pickProblem ?: if (hub.oldQwen) "$gemma now answers in place of Qwen3.5." else if (lfm) "Thunai needs $gemma to answer." else "Download the two models to start.") +
+                            " " + (if (lfm) "It is" else "They are") + " downloaded once, and then " + (if (lfm) "answers" else "answer") + " without internet. Wi-Fi is best, and the download goes on if you leave the app.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     ModelDownload(hub)
+                    if (hub.oldModelBytes > 0) {
+                        Text((if (hub.oldQwen) "Qwen3.5 is" else "Old models are") + " still on this phone, and no longer used.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { hub.deleteOldModels() }) { Text("Delete, and free ${mb(hub.oldModelBytes)}") }
+                    }
                 }
             }
         }
@@ -495,19 +506,6 @@ private fun ModelCard(hub: Hub) {
 }
 
 internal fun mb(bytes: Long) = if (bytes >= 1_000_000_000) "%.1f GB".format(bytes / 1e9) else "${bytes / 1_000_000} MB"
-
-/** The model that reads photos, and may answer faster, on a Pixel 9. */
-@Composable
-private fun GetGemma(hub: Hub) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val m = Models.GEMMA_LITE
-            Text("${m.name} reads photos. It stays on this phone, like the others. When it is here, Thunai also tries whether it answers faster, and uses it if it does.", style = MaterialTheme.typography.bodyMedium)
-            ModelDownload(hub, listOf(m))
-            if (hub.downloads[m.id] == null) TextButton(onClick = { hub.leavePhotoOffer() }) { Text("Not now") }
-        }
-    }
-}
 
 @Composable
 private fun Photo(path: String, modifier: Modifier) {
