@@ -41,9 +41,9 @@ object TamilVoices {
     /** The one that is marked in the list. */
     fun inUse(all: List<TamilVoice>, chosen: String?): TamilVoice? = online(all, chosen) ?: offline(all, chosen)
 
-    /** "Female voice", numbered where there are several speakers. One speaker's offline and online voices have the same number. */
+    /** "Female voice", numbered where there are several speakers. One speaker's offline and online voices have the same number, and it stays the same after a download. */
     fun titles(all: List<TamilVoice>): Map<String, String> = all.groupBy { it.sex }.flatMap { (sex, same) ->
-        val speakers = sorted(same).map { speaker(it.name) }.distinct()
+        val speakers = same.map { speaker(it.name) }.distinct().sorted()
         same.map { v -> v.name to (sex?.let { "${it.name} voice" } ?: "Voice") + if (speakers.size > 1) " ${speakers.indexOf(speaker(v.name)) + 1}" else "" }
     }.toMap()
 }

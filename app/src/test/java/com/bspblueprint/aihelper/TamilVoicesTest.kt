@@ -43,6 +43,8 @@ class TamilVoicesTest {
         assertEquals("Female voice 1", t["ta-in-x-tac-local"]); assertEquals("Female voice 1", t["ta-in-x-tac-network"]); assertEquals("Female voice 2", t["ta-in-x-taf-local"])
         assertEquals("Male voice 1", t["ta-in-x-tad-local"]); assertEquals("Male voice 2", t["ta-in-x-tag-local"])
         assertEquals(mapOf("ta-in-x-taf-local" to "Female voice", "ta-in-x-tag-local" to "Male voice"), TamilVoices.titles(listOf(v("ta-in-x-taf-local"), v("ta-in-x-tag-local"))))
+        // the numbers stay when one is downloaded, although it moves up in the list
+        assertEquals(t, TamilVoices.titles(google.map { if ("tad" in it.name || "tac" in it.name) it.copy(here = false) else it }))
         assertEquals(mapOf("ta-IN-language" to "Voice"), TamilVoices.titles(listOf(v("ta-IN-language"))))
         assertEquals(listOf("tac-local", "taf-local", "tad-local", "tag-local", "tac-network", "tad-network"), TamilVoices.sorted(google).map { it.name.substringAfter("-x-") })
         assertEquals(listOf("ta-in-x-taf-local"), TamilVoices.worthListing(listOf("ta-IN-language", "ta-in-x-taf-local"))); assertEquals(listOf("ta-IN-language"), TamilVoices.worthListing(listOf("ta-IN-language")))
