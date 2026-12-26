@@ -69,6 +69,8 @@ No number in these answers comes from a model, and each has its time.
 - **Names:** `web/Companies.kt` lists more than 200 companies by the names people say, so that "ITC current price" is understood without the word "share". Others are found when "share" or "stock" is said. Add a line there for more. "Tata Motors" gives both companies that it became in 2025. The microphone writes "I2C" for "ITC"; with a word like "share price" next to it, ITC is meant.
 - **Not used:** the NSE's own website, because its terms forbid reading it automatically, and Google Finance, which shows an app only a page that checks for a browser.
 
+The self-test asks four more questions about these.
+
 ## The voice
 
 Answers are read by the phone's own text-to-speech, in English and Tamil, with voices that work offline (`voice/PhoneVoice.kt`). Each sentence is read in its language. A sentence with any Tamil in it goes to the Tamil voice, which also reads English words. If the Tamil voice isn't on the phone, Thunai says so and opens Android's screen for downloading it. The voices of earlier versions (Piper and Kokoro) are deleted from the phone at the first start.
@@ -81,7 +83,7 @@ Percentages, totals, differences and averages are worked out in code (`maths/Sum
 
 ## Self-test
 
-Settings › Models › Run self-test asks 53 fixed questions through the same code as the chat and writes a report: question, expected answer, answer, online source, seconds to the first word, words per second, the text for the voice, and errors. The voice makes the sound of each sentence without playing it. No app is opened, and chats and notes are left out. The report is a text file on the phone, which goes out only when you share it. The questions are in `SelfTest.kt`.
+Settings › Models › Run self-test asks 49 fixed questions through the same code as the chat and writes a report: question, expected answer, answer, online source, seconds to the first word, words per second, the text for the voice, and errors. The voice makes the sound of each sentence without playing it. No app is opened, and chats and notes are left out. The report is a text file on the phone, which goes out only when you share it. The questions are in `SelfTest.kt`.
 
 Three questions test hearing: the phone's voice says a sentence into a file, and the app listens to that. They need the Tamil download and the phone's Tamil voice, so they only run on a real phone, and the report says when they were left out. The microphone and a noisy room aren't tested by them.
 

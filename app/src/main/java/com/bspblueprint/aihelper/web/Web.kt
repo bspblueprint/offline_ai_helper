@@ -3,9 +3,10 @@ package com.bspblueprint.aihelper.web
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
@@ -81,8 +82,8 @@ object Web {
     private suspend fun fundamentals(c: Company): Fundamentals? {
         synchronized(lately) { lately[c.symbol] }?.let { (at, f) -> if (System.currentTimeMillis() - at < 10 * 60_000) return f }
         // the figures of the whole group; a company without one has only its own
-        val group = if (c.index) null else soon(5000) { StockReader.fundamentals(get(StockReader.screener(c.symbol, true), 2_000_000)) }
-        val f = (if (group == null || group.pe == null && group.sales.isEmpty()) soon(3500) { StockReader.fundamentals(get(StockReader.screener(c.symbol, false), 2_000_000)) } else null) ?: group
+        val group = if (c.index) null else soon(4500) { StockReader.fundamentals(get(StockReader.screener(c.symbol, true), 2_000_000)) }
+        val f = (if (group == null || group.pe == null && group.sales.isEmpty()) soon(3000) { StockReader.fundamentals(get(StockReader.screener(c.symbol, false), 2_000_000)) } else null) ?: group
         if (f != null) synchronized(lately) { lately[c.symbol] = System.currentTimeMillis() to f }
         return f
     }
@@ -106,23 +107,26 @@ object Web {
         Found(text, listOfNotNull("Yahoo Finance".takeIf { stocks.any { it.quote != null } }, "Screener.in".takeIf { stocks.any { it.numbers != null } }), l.words, direct = text, cards = stocks.mapNotNull { StockAnswers.card(it, zone, clock24) })
     }
 
-    private suspend fun fund(l: Lookup.Fund): Found? {
+    private suspend fun fund(l: Lookup.Fund): Found? = coroutineScope {
         val codes = StockAnswers.readFunds(get(StockAnswers.fundSearch(l.name)), l.name).take(3)
         // a scheme that was closed keeps its last value; the newest one is of a scheme that still runs
-        val best = codes.mapNotNull { c -> soon(2500) { StockAnswers.readFund(get(StockAnswers.fundLatest(c))) } }.let { all -> val newest = all.maxOfOrNull { it.second }; all.firstOrNull { it.second.take(7) == newest?.take(7) } }
-        return best?.let { (t, _) -> Found(t, listOf("MFapi.in, from AMFI's data"), l.name, direct = t) }
+        val best = codes.map { c -> async { soon(3000) { StockAnswers.readFund(get(StockAnswers.fundLatest(c))) } } }.mapNotNull { it.await() }.let { all -> val newest = all.maxOfOrNull { it.second }; all.firstOrNull { it.second.take(7) == newest?.take(7) } }
+        best?.let { (t, _) -> Found(t, listOf("MFapi.in, from AMFI's data"), l.name, direct = t) }
     }
 
     private suspend fun news(words: String, count: Int): Found? =
         WebAnswers.readNews(get(WebAnswers.news(words)), count).takeIf { it.isNotEmpty() }?.let { h -> Found("News headlines:\n" + h.joinToString("\n") { "- $it" }, listOf("Google News"), words) }
 
-    private suspend fun get(url: String, most: Int = 400_000): String = runInterruptible(Dispatchers.IO) {
+    /** A site that hangs keeps its own thread waiting, and not the answer. */
+    private suspend fun get(url: String, most: Int = 400_000): String = suspendCancellableCoroutine { waiting -> Dispatchers.IO.asExecutor().execute { waiting.resumeWith(runCatching { read(url, most) }) } }
+
+    private fun read(url: String, most: Int): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 4000; c.readTimeout = 5000; c.useCaches = false
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) Thunai/1.0 (+https://github.com/bspblueprint/thunai)")
             if (c.responseCode != 200) throw java.io.IOException("${URL(url).host} answered ${c.responseCode}")
-            c.inputStream.use { s -> val b = ByteArray(most); var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n, Charsets.UTF_8) }
+            return c.inputStream.use { s -> val b = ByteArray(most); var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n, Charsets.UTF_8) }
         } finally { c.disconnect() }
     }
 }
