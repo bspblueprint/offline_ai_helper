@@ -51,6 +51,8 @@ import com.bspblueprint.aihelper.voice.Hearing
 import com.bspblueprint.aihelper.voice.Listener
 import com.bspblueprint.aihelper.voice.Microphone
 import com.bspblueprint.aihelper.voice.PhoneVoice
+import com.bspblueprint.aihelper.voice.TamilVoice
+import com.bspblueprint.aihelper.voice.TamilVoices
 import com.bspblueprint.aihelper.voice.Recording
 import com.bspblueprint.aihelper.voice.Speaks
 import com.bspblueprint.aihelper.voice.Sound
@@ -520,7 +522,7 @@ class Hub(private val app: Application) {
         // in the background it would be measured slower than it is
         if (!yes) { trialJob?.cancel(); if (!store.keepReady) stopSelfTest(); return }
         // a voice may have been installed meanwhile
-        if (tamilMissing) startVoice()
+        if (tamilMissing || lookAgain) { lookAgain = false; startVoice() }
         if (resting) { resting = false; startModels() }
         stayReady()
         measureWhenIdle()
@@ -1486,7 +1488,23 @@ class Hub(private val app: Application) {
     // ---------- the voice that speaks ----------
 
     /** Android's own voice, for English and Tamil. */
-    private val phoneVoice = PhoneVoice(app)
+    private val phoneVoice = PhoneVoice(app) { phone.network() != null }.apply { chosen = store.tamilVoice }
+    /** The Tamil voices of the phone, and the name of the one that speaks. */
+    var tamilVoices by mutableStateOf<List<TamilVoice>>(emptyList()); private set
+    var tamilVoice by mutableStateOf<String?>(null); private set
+
+    /** From now on [v] reads Tamil. It says a sentence at once, so that it is heard who that is. */
+    fun chooseTamil(v: TamilVoice) {
+        store.tamilVoice = v.name; phoneVoice.chosen = v.name; tamilVoice = v.name
+        tryTamil(v)
+    }
+
+    /** Lets a Tamil voice speak without choosing it. */
+    fun tryTamil(v: TamilVoice) {
+        stopSpeaking(); speakerNote = null
+        if (v.online && phone.network() == null) { speakerNote = "This voice needs the internet, and there is none now."; return }
+        speakJob = scope.launch { sayAloud(PhoneVoice.sentences(TRY_TAMIL), with = v.name) }
+    }
     /** The name of the voice once it can speak, or null while it starts or when the phone has none. */
     var speakingAs by mutableStateOf<String?>(null); private set
     /** Why nothing speaks. */
@@ -1506,6 +1524,7 @@ class Hub(private val app: Application) {
         speakerJob = scope.launch {
             val can = phoneVoice.look()
             tongues = Tongue.entries.filter(phoneVoice::has).toSet()
+            tamilVoices = TamilVoices.sorted(phoneVoice.tamil); tamilVoice = TamilVoices.inUse(tamilVoices, store.tamilVoice)?.name
             speakingAs = if (can) "Phone's own voice" else null
             speakerNote = if (can) null else NO_PHONE_VOICE
             if (!tamilMissing) askForTamil = false
@@ -1514,16 +1533,18 @@ class Hub(private val app: Application) {
 
     /** Opens Android's screen for downloading voices. When Thunai comes back to the screen, it looks again. */
     fun getVoices() {
-        askForTamil = false
+        askForTamil = false; lookAgain = true
         if (!phoneVoice.openDownloads()) speakerNote = "This phone doesn't show its voices. Look for text-to-speech in the phone's settings."
     }
     private var voicesOpened = false
+    /** True after Android's voice screen was opened: there may be other voices now. */
+    private var lookAgain = false
 
     /** Counts what is said aloud, so that an answer that was stopped can't switch off the sign for the next one. */
     private var sayings = 0
 
     /** Says sentences as they come. With [answers], they are the answer to the last question, and how long it took is shown with it. */
-    private suspend fun sayAloud(sentences: ReceiveChannel<String>, answers: Boolean = false, onFirst: () -> Unit = {}) {
+    private suspend fun sayAloud(sentences: ReceiveChannel<String>, answers: Boolean = false, with: String? = null, onFirst: () -> Unit = {}) {
         val me = ++sayings; val from = if (answers) askedAt else SystemClock.elapsedRealtime()
         val first: () -> Unit = {
             val after = (SystemClock.elapsedRealtime() - from) / 1000f
@@ -1535,7 +1556,7 @@ class Hub(private val app: Application) {
             onFirst()
         }
         var tamil = false
-        try { phoneVoice.sayStream(sentences, first) { tamil = true } } catch (e: VoiceFailed) {
+        try { phoneVoice.sayStream(sentences, first, with) { tamil = true } } catch (e: VoiceFailed) {
             Log.w("AiHelper", "voice", e); speakerNote = if (tongues.isNullOrEmpty()) NO_PHONE_VOICE else e.message
             for (s in sentences) Unit // nobody can say them
         } finally { if (me == sayings) speaking = false }
@@ -1638,6 +1659,7 @@ class Hub(private val app: Application) {
         private const val FORGOTTEN_MS = 10 * 60_000L
         /** Free memory that the Tamil model needs. */
         private const val TAMIL_MEMORY = 1_200_000_000L
+        const val TRY_TAMIL = "வணக்கம். உங்கள் பதில்களை நான் இப்படித்தான் படிப்பேன்."
         private const val NO_PHONE_VOICE = "The phone has no English voice that works offline. Add one with the button in Settings, under Voice."
     }
 }
