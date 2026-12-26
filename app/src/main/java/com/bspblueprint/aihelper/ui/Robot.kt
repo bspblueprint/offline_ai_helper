@@ -98,9 +98,9 @@ internal class Loudness {
     }
 }
 
-/** The robot of the live chat. [still] is a picture of it that doesn't move. */
+/** The face to draw now, as it moves in [mood]. Read it only while drawing: a new face then draws the robot again and nothing else. [still] is a picture that doesn't move. */
 @Composable
-fun Robot(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, still: Face? = null) {
+private fun faces(mood: Mood, level: () -> Float, still: Face?): () -> Face {
     val now by rememberUpdatedState(mood)
     val loud by rememberUpdatedState(level)
     var face by remember { mutableStateOf(still ?: Moves.face(mood, 0)) }
@@ -120,13 +120,20 @@ fun Robot(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, still: 
         }
     }
     val shown = still ?: if (moving) null else Moves.face(mood, 0)
+    return { shown ?: face }
+}
+
+/** The robot of the live chat. [still] is a picture of it that doesn't move. */
+@Composable
+fun Robot(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, still: Face? = null) {
+    val face = faces(mood, level, still)
     val colors = robotColors()
     val smile = remember { Path() }
     // the face is read only while drawing, and the picture is a layer of its own: a new face draws this part of the screen again and nothing else
     Canvas(modifier.graphicsLayer()) {
         val s = min(size.width / WIDTH, size.height / HEIGHT)
         withTransform({ translate((size.width - WIDTH * s) / 2, (size.height - HEIGHT * s) / 2); scale(s, s, Offset.Zero) }) {
-            val f = shown ?: face
+            val f = face()
             body(f, colors)
             rotate(f.tilt, Offset(100f, 146f)) { head(f, colors, smile, antenna = true) }
             front(f, colors)
@@ -143,6 +150,15 @@ fun RobotHead(size: Dp, busy: Boolean = false) {
             while (true) for (f in WRITING) { withFrameNanos {}; face = f; delay(450) }
         } finally { face = Face() }
     }
+    HeadOnly(size) { face }
+}
+
+/** The robot's head with the moods of the live chat, for the bubble over other apps. */
+@Composable
+fun TalkingHead(mood: Mood, level: () -> Float, size: Dp, still: Face? = null) = HeadOnly(size, faces(mood, level, still))
+
+@Composable
+private fun HeadOnly(size: Dp, face: () -> Face) {
     val colors = robotColors()
     val smile = remember { Path() }
     Canvas(Modifier.size(size).graphicsLayer()) {
@@ -150,7 +166,7 @@ fun RobotHead(size: Dp, busy: Boolean = false) {
         val antenna = size.value >= 28
         val top = if (antenna) 6f else 24f
         val s = this.size.minDimension / 162f
-        withTransform({ scale(s, s, Offset.Zero); translate(-19f, -top) }) { head(face, colors, smile, antenna) }
+        withTransform({ scale(s, s, Offset.Zero); translate(-19f, -top) }) { head(face(), colors, smile, antenna) }
     }
 }
 

@@ -5,21 +5,38 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- To know whether the phone is online. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Only while you hold a spoken question; the words are turned into text on the phone. -->
+    <!-- Only while you speak a question or a live chat is on; the words are turned into text on the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Model downloads go on with the screen off or another app in front, with a notification that shows how far they are. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- The models stay in memory while another app is in front, with a notification that says so. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- A live chat that you began goes on while another app is in front, with a notification and until you end it. Never without one. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- The live chat's bubble over other apps. Android asks you to allow it. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android asks before it installs a new version. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "Set an alarm for 6 AM": hands it to the phone's Clock app. Android doesn't ask about this one. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- "Remind me to call the bank tomorrow at 5 PM": Android asks the first time you want one. Nothing in the calendar is read but the names of its calendars and the task that was just added. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- To say so when the Google calendar isn't synced on this phone. Android doesn't ask about this one. -->
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Lets the app see the phone's own text-to-speech, its voice, and the apps it can open when asked. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -54,6 +71,7 @@
         </provider>
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".TalkService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".GpuTrial" android:exported="false" android:process=":trial" />
         <service android:name=".WayTrial" android:exported="false" android:process=":way" />
         <!-- The graphics chip's library, which Google's engine uses on Pixel 9 phones. -->

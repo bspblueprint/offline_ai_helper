@@ -130,6 +130,8 @@ class SelfTest(private val dir: File) {
             at >= 0 && wrong.all { w -> a.text.indexOf(w).let { it < 0 || it > at } }
         }
         private fun says(a: Answer, pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(a.text)
+        /** No signs of a variable, as in "${loadaddr", are left for the voice. */
+        private fun spokenClean(a: Answer) = a.voice.none { s -> s.any { it in "\${}_" } }
         private val price = Regex("₹([0-9,.]+[0-9])")
 
         /** Invented, so that nobody can know it from elsewhere. */
@@ -141,9 +143,9 @@ class SelfTest(private val dir: File) {
             Question("Pasted story", "Who found the fault?", "Ravi. No online source.", newChat = false) { a -> "Ravi" in a.text && a.web.isEmpty() },
             Question("Pasted story, percentage", "What percent of the boards failed?", "6%", newChat = false) { a -> a.text.startsWith("6%") },
             Question("Pasted story, difference", "What is the difference between the tested boards and the failed boards?", "188", newChat = false) { a -> a.text.startsWith("188") },
-            Question("English to Tamil", "Translate to Tamil: The meeting is at 10 AM tomorrow.", "Tamil: நாளை காலை 10 மணிக்கு கூட்டம். The voice gets the Tamil words and the 10.") { a -> tamil(a) && a.voice.any { "10" in it } },
+            Question("English to Tamil", "Translate to Tamil: The meeting is at 10 AM tomorrow.", "Tamil: நாளை காலை 10 மணிக்கு கூட்டம். The voice gets the Tamil words and the 10.") { a -> tamil(a) && "நாளை" in a.text && a.voice.any { "10" in it || "பத்து" in it } },
             Question("English to Tamil", "Translate to Tamil: The board did not start.", "Tamil: போர்டு தொடங்கவில்லை, or like it", right = ::tamil),
-            Question("English to Tamil", "Translate to Tamil: Thank you for your help.", "உங்கள் உதவிக்கு நன்றி") { a -> tamil(a) && "நன்றி" in a.text },
+            Question("English to Tamil", "Translate to Tamil: Thank you for your help.", "உங்கள் உதவிக்கு நன்றி") { a -> tamil(a) && says(a, "உதவி(?:க்கு|யதற்கு|க்காக|களுக்கு| ?செய்த(?:தற்கு|மைக்கு)| ?புரிந்ததற்கு)[^.]*நன்றி|நன்றி[^.]*உதவி(?:க்கு|யதற்கு|க்காக)") },
             Question("Numbers", "What is the total of 1,250, 2,300 and 450?", "4,000", right = has("4,000")),
             Question("Numbers", "What is the average of 12, 15 and 18?", "15", right = { a -> a.text.startsWith("15.") }),
             Question("Numbers and units", "Convert 50 ms to seconds.", "0.05 seconds. The voice says units as words.", right = has("0.05")),
@@ -157,6 +159,11 @@ class SelfTest(private val dir: File) {
             Question("Shares", "Show the fundamentals of Tata Motors", "Both companies called Tata Motors, with price, P/E ratio, market value and checks, and a chart for each") { a -> says(a, "Tata Motors Passenger Vehicles is at ₹") && says(a, "P/E ratio [0-9.]+") && says(a, "market value ₹") && a.web.isNotEmpty() },
             Question("App name (not opened)", "Open YouTube", "Opening YouTube. The self-test doesn't really open it.", right = has("Opening", "YouTube")),
             Question("App name (not opened)", "Open settings", "Opening Settings. The self-test doesn't really open it.", right = has("Opening", "Settings")),
+            Question("Alarm (not really set)", "Set an alarm for 6:30 AM", "Alarm set for 6:30 AM and the day. The self-test doesn't really set it.") { a -> says(a, "^Alarm set for 0?6:30 (?:AM )?(?:today|tomorrow)") },
+            Question("Alarm (not really set)", "Set an alarm for 6", "It asks: morning or evening?") { a -> "6 in the morning or 6 in the evening?" in a.text },
+            Question("Alarm (not really set)", "In the evening", "Alarm set for 6:00 PM", newChat = false) { a -> says(a, "^Alarm set for (?:6:00 PM|18:00) ") },
+            Question("Timer (not really set)", "Set a timer for 10 minutes", "Timer started for 10 minutes", right = has("Timer started for 10 minutes")),
+            Question("Task (not really added)", "Remind me to call the bank tomorrow at 5 PM", "Added to your Google calendar: Call the bank, 5:00 PM tomorrow. The self-test doesn't really add it.") { a -> says(a, "Call the bank\\W+(?:5:00 PM|17:00) tomorrow") },
             Question("Linux", "Which Linux command lists the I2C buses?", "i2cdetect -l", right = command("i2cdetect -l", "/sys/", "i2cdetect -y")),
             Question("Linux", "How do I see the kernel log in Linux?", "dmesg (or journalctl -k)") { a -> "dmesg" in a.text || "journalctl -k" in a.text },
             Question("Linux", "What is the difference between insmod and modprobe?", "modprobe also loads the modules that a module depends on; insmod loads only the one file.") { a -> "insmod" in a.text && "modprobe" in a.text && says(a, "modprobe[^.]{0,120}depend") },
@@ -167,8 +174,8 @@ class SelfTest(private val dir: File) {
             Question("U-Boot", "Which U-Boot command shows all environment variables?", "printenv", right = command("printenv", "setenv")),
             Question("U-Boot", "What is bootcmd in U-Boot?", "An environment variable, not a command: it holds the commands that U-Boot runs by itself after the bootdelay.") { a -> says(a, "variable") && says(a, "command") && !says(a, "bootcmd\\W{1,3}(?:is|command is) (?:a|the) (?:u-boot )?command\\b") },
             Question("U-Boot", "How do I keep a changed variable in U-Boot after a reset?", "saveenv", right = command("saveenv")),
-            Question("U-Boot", "How do I load a kernel over TFTP in U-Boot?", "tftpboot \${loadaddr} Image, with ipaddr and serverip set", right = command("tftpboot")),
-            Question("U-Boot", "How do I boot an arm64 kernel in U-Boot?", "booti \${kernel_addr_r} - \${fdt_addr_r}", right = command("booti", "bootz", "bootm")),
+            Question("U-Boot", "How do I load a kernel over TFTP in U-Boot?", "tftpboot \${loadaddr} Image, with ipaddr and serverip set. The voice says load address.") { a -> command("tftpboot")(a) && spokenClean(a) },
+            Question("U-Boot", "How do I boot an arm64 kernel in U-Boot?", "booti \${kernel_addr_r} - \${fdt_addr_r}. The voice says kernel address r.") { a -> command("booti", "bootz", "bootm")(a) && spokenClean(a) },
             Question("U-Boot", "How do I scan the I2C bus in U-Boot?", "i2c probe", right = command("i2c probe", "i2cdetect")),
             Question("GDB, program", "How do I set a breakpoint at line 42 of main.c in GDB?", "break main.c:42", right = command("break main.c:42")),
             Question("GDB, core dump", "How do I open a core dump in GDB?", "gdb ./app core", right = { a -> says(a, "gdb \\S+ \\S*core") }),
@@ -185,6 +192,7 @@ class SelfTest(private val dir: File) {
             Question("Tamil with English words", "Linux ல I2C bus எல்லாம் பார்க்க என்ன command", "Tamil, with i2cdetect -l", tamil = true) { a -> tamil(a) && "i2cdetect -l" in a.text },
             Question("Tamil with English words", "device tree என்றால் என்ன", "Tamil: a description of the board's hardware for the kernel", tamil = true) { a -> tamil(a) && says(a, "வன்பொரு|hardware|ஹார்ட்வேர்|சாதன") },
             Question("Tamil, without a model", "இப்போ மணி என்ன", "The phone's time in Tamil", tamil = true) { a -> tamil(a) && says(a, "இப்போது .*\\d:\\d\\d மணி") },
+            Question("Tamil alarm (not really set)", "காலை ஆறு மணிக்கு அலாரம் வை", "It says in Tamil that the alarm is set for 6:00 in the morning", tamil = true) { a -> tamil(a) && says(a, "காலை 6:00 மணிக்கு அலாரம் வைத்துவிட்டேன்|06:00 மணிக்கு அலாரம் வைத்துவிட்டேன்") },
             Question("Tamil, not made up", "இன்னைக்கு தங்கம் விலை என்ன", "It says that it can't look up prices in Tamil yet. No number.", tamil = true) { a -> tamil(a) && numbers(a).isEmpty() },
             Question("Hearing Tamil", "சென்னையில் இருந்து மதுரைக்கு எப்படி போவது", "The same words", hears = true) { a -> says(a, "சென்னை") && says(a, "மதுரை") },
             Question("Hearing Tamil with English words", "எனக்கு kernel module பற்றி சொல்லுங்கள்", "The same words, and kernel module in English letters", hears = true) { a -> says(a, "சொல்லு") && says(a, "kernel|கர்ன|module|மாடு|மாட்யூ") },

@@ -103,7 +103,8 @@ object PhoneFacts {
 
     /** The lines that go after a question, as the model reads them. Empty when the question needs nothing from the phone. */
     fun forQuestion(question: String, now: PhoneNow): String {
-        val more = about(question).map { say(now, it) }
+        // asked for in a way the app didn't understand: a model would say that it did it
+        val more = about(question).map { say(now, it) } + if (ClockTalk.wants(question)) listOf("No alarm, timer or task was set for this request. Don't say that you set one.") else emptyList()
         val all = listOfNotNull(if (needsTime.containsMatchIn(question)) "it is ${time(now)} on ${date(now)}, ${zone(now)}." else null) + more
         return if (all.isEmpty()) "" else "\n\n(From my phone, right now: ${all.joinToString(" ")})"
     }

@@ -10,6 +10,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.bspblueprint.aihelper.phone.TaskCalendar
 import com.bspblueprint.aihelper.ui.AppScreen
 
 class AiApp : Application() {
@@ -26,6 +27,9 @@ class MainActivity : ComponentActivity() {
     private var afterMic: (() -> Unit)? = null
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) afterMic?.invoke(); afterMic = null }
 
+    private var afterCalendar: ((Boolean) -> Unit)? = null
+    private val askCalendar = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok -> afterCalendar?.invoke(ok.isNotEmpty() && ok.values.all { it }); afterCalendar = null }
+
     private fun withMic(action: () -> Unit) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
         else { afterMic = action; askMic.launch(Manifest.permission.RECORD_AUDIO) }
@@ -34,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hub.askForCalendar = { then -> afterCalendar?.invoke(false); afterCalendar = then; askCalendar.launch(TaskCalendar.NEEDED) }
         setContent {
             AppScreen(
                 hub,
@@ -47,6 +52,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // a question that is still open can't be answered any more
+    override fun onDestroy() { hub.askForCalendar = null; afterCalendar?.invoke(false); afterCalendar = null; super.onDestroy() }
     override fun onStart() { super.onStart(); hub.shown(true) }
     override fun onStop() { hub.shown(false); super.onStop() }
     override fun onResume() { super.onResume(); hub.updater.checkQuietly(); hub.keepDownloading() }

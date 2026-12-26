@@ -116,6 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: Thunai-phone-test
@@ -192,6 +193,16 @@ jobs:
             echo "KEEP=$keep adj=$adj process $pid, after the kill: ${after:-gone}; loading again: $(adb logcat -d -s AiHelper | grep -c 'models loaded' || true)"
             if [ $keep = true ]; then [ "$after" = "$pid" ] || exit 1; else [ -z "$after" ] || echo "::warning::not ended even without the notification"; fi
           done
+      # needs an app that begins with its models in place, so it runs by itself
+      - name: Live chat behind another app
+        if: success() || failure()
+        run: |
+          p=com.bspblueprint.aihelper
+          adb logcat -c
+          adb shell am instrument -w -e class $p.BubbleOnPhoneTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee bubble.txt
+          adb logcat -d -s AiHelperTest AiHelper AndroidRuntime | tail -60 | cut -c1-600
+          grep -q "^OK (" bubble.txt
+          tools/test-background-mic.sh
       - name: Pictures of the screens
         if: always()
         run: |
@@ -248,7 +259,7 @@ jobs:
           done
           adb shell run-as $p ls -l files/models
           adb logcat -G 8M; adb logcat -c
-          adb shell am instrument -w -e class $p.PixelOnPhoneTest,$p.ui.PixelPicturesTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          adb shell am instrument -w -e class $p.ClockOnPhoneTest,$p.PixelOnPhoneTest,$p.ui.PixelPicturesTest $p.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
           adb logcat -d -s AiHelperTest AiHelper TestRunner AndroidRuntime DEBUG | tail -160 | cut -c1-900
           grep -q "^OK (" result.txt
       - name: Pictures of the screens
