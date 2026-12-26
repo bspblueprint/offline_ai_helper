@@ -28,6 +28,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,7 +36,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.aihelper.AiApp
 import com.bspblueprint.aihelper.ModelState
 import com.bspblueprint.aihelper.Msg
+import com.bspblueprint.aihelper.Hub
+import com.bspblueprint.aihelper.Store
 import com.bspblueprint.aihelper.llm.Hardware
+import com.bspblueprint.aihelper.llm.Lite
+import com.bspblueprint.aihelper.llm.Llm
+import com.bspblueprint.aihelper.llm.Models
 import com.bspblueprint.aihelper.llm.Team
 import com.bspblueprint.aihelper.llm.Tensor
 import com.bspblueprint.aihelper.llm.Tried
@@ -87,6 +93,25 @@ class PixelPicturesTest {
         val bottom = screen.onNodeWithText("Send as text").getUnclippedBoundsInRoot().bottom
         assertTrue("all of it on one screen: $bottom", bottom <= 924.dp)
         listOf("USED", "1.4 of 2.6 GHz", "FE05F1C0 became").forEach { assertTrue(it, it in r.text()) }
+    }
+
+    /** Settings › Models as a Pixel 9 shows it, with the choice between the graphics chip and the processor. */
+    @Test fun theChoiceOfTheChipCanBeRead() {
+        screen.waitUntil(180_000) { hub.model != ModelState.Loading }
+        // the app itself started before this phone took itself for a Pixel
+        lateinit var h: Hub; inst.runOnMainSync { h = Hub(inst.targetContext.applicationContext as AiApp) }
+        assumeTrue("PixelOnPhoneTest puts the model there", Models.GEMMA_LITE.id in h.haveModels)
+        screen.waitUntil(400_000) { h.model != ModelState.Loading }
+        var look by mutableStateOf("light")
+        try {
+            screen.setContent { CompositionLocalProvider(LocalDensity provides Density(2.15f, 1f)) { AppTheme(look) { Surface(Modifier.requiredSize(412.dp, 924.dp).testTag("phone"), color = MaterialTheme.colorScheme.background) { SettingsScreen(h, SettingsPart.Models) {} } } } }
+            screen.onNodeWithText("Processor only").performScrollTo(); picture("light-pixel-chip-failed")
+            screen.onNodeWithText("Try the graphics chip again").assertIsDisplayed()
+            inst.runOnMainSync { h.chooseChip(false) }
+            screen.waitUntil(400_000) { h.model != ModelState.Loading }
+            for (l in listOf("light", "dark")) { look = l; screen.onNodeWithText("Processor only").performScrollTo(); picture("$l-pixel-chip-choice") }
+            screen.onNodeWithText("Graphics chip (fastest)").assertIsDisplayed()
+        } finally { Store(inst.targetContext).apply { useChip = true; tried = null }; Lite.unload(); Llm.unload(0) }
     }
 
     @Test fun aChatWithAPhoto() {

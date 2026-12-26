@@ -56,13 +56,13 @@ class PixelOnPhoneTest {
         assumeTrue("the model for the Pixel is only on one of the test phones", gemma.isFile)
         TheModel.inPlace(app, listOf(Models.LFM))
         Tensor.here = true
-        Store(app).apply { speak = false; currentChat = null; useWeb = false; bigModel = null; tried = null; triedAll = 0; comparison = 2; wayAtWork = null; wayCutShort = 0; setMeasured(Models.GEMMA.id, null) }
+        Store(app).apply { speak = false; currentChat = null; useWeb = false; keepReady = false; bigModel = null; tried = null; useChip = true; comparison = 2; wayAtWork = null; wayCutShort = 0; setMeasured(Models.GEMMA.id, null) }
     }
 
     @After fun asBefore() {
         Lite.unload(); Llm.unload(0); Llm.unload(1)
         Tensor.here = false
-        Store(app).apply { currentChat = null; useWeb = true; tried = null; triedAll = 0; bigModel = null; wayAtWork = null; wayCutShort = 0 }
+        Store(app).apply { currentChat = null; useWeb = true; keepReady = true; tried = null; useChip = true; bigModel = null; wayAtWork = null; wayCutShort = 0 }
     }
 
     /** The engine itself: it answers, remembers, stops, and starts again. */
@@ -81,10 +81,39 @@ class PixelOnPhoneTest {
         assertEquals(ChatResult.TOO_LONG, ask(listOf(system, Turn("user", "word ".repeat(9000)))).second.code)
     }
 
-    /** Every way is tried by itself. What can't work here is found out, and never answers. */
-    @Test fun itFindsTheFastestRightWayByItself() {
+    /** Left alone, it answers, and no test begins by itself. The chip, which can't work here, leaves it to the processor. */
+    @Test fun itAnswersAtOnceAndTestsNothingByItself() {
         val h = hub()
-        assertEquals(Models.GEMMA_LITE, h.big); assertFalse("the safe way, until something has been tried", h.way().gpu)
+        assertEquals(ModelState.Ready, h.model); assertEquals(Models.GEMMA_LITE, h.big)
+        assertEquals("the chip first, then the processor", listOf(Ways.LITE[0]), h.tried.map { it.way }); assertEquals(Ways.LITE[1], h.way()); assertNotNull(h.chipProblem)
+        assertFalse(h.comparing)
+        inst.runOnMainSync { h.shown(true) }
+        val end = SystemClock.elapsedRealtime() + 25_000
+        while (SystemClock.elapsedRealtime() < end) { assertFalse("nothing is tried", h.trying); assertNull("or measured", h.measuring); assertEquals(ModelState.Ready, h.model); Thread.sleep(50) }
+        inst.runOnMainSync { h.shown(false) }
+        assertTrue("Paris" in ask(h, "What is the capital of France? One word.").text)
+        WayTrial.cache(app).walk().filter { it.isFile }.forEach { log("pixel: prepared ${it.name}, ${it.length() / 1_000_000} MB") }
+    }
+
+    /** The choice in Settings: it is taken into use at once, and kept. */
+    @Test fun theProcessorCanBePicked() {
+        val h = hub()
+        inst.runOnMainSync { h.chooseChip(false) }
+        until("loading") { h.model != ModelState.Loading }
+        assertEquals(ModelState.Ready, h.model); assertFalse(h.way().gpu); assertNull("nothing to explain", h.chipProblem); assertFalse(Store(app).useChip)
+        assertTrue("Paris" in ask(h, "What is the capital of France? One word.").text)
+        // the chip gets a new chance when it is picked again; here it fails again, and that is said
+        lateinit var asked: Way; inst.runOnMainSync { h.chooseChip(true); asked = h.way() }
+        assertEquals(Ways.LITE[0], asked)
+        until("loading") { h.model != ModelState.Loading }
+        assertEquals(ModelState.Ready, h.model); assertFalse(h.way().gpu); assertNotNull(h.chipProblem); assertTrue(Store(app).useChip)
+        assertTrue("Tokyo" in ask(h, "What is the capital of Japan? One word.").text)
+    }
+
+    /** The comparison of the test APK, asked for: every way is tried by itself, and it ends. */
+    @Test fun theComparisonTriesEveryWayWhenAskedFor() {
+        val h = hub()
+        inst.runOnMainSync { h.compareAgain() }
         until("the start", 90) { inst.runOnMainSync { h.tryWays() }; h.trying }
         until("trying", 1500) { !h.trying }
         until("loading") { h.model != ModelState.Loading }
@@ -92,8 +121,8 @@ class PixelOnPhoneTest {
         val cpu = h.tried.first { it.way == Way(Way.LITE, boost = true) }
         assertEquals("", cpu.problem); assertTrue("numbers right: ${cpu.right} ${cpu.wrong}", cpu.right.size >= 4)
         assertTrue("no graphics chip here", h.tried.filter { it.way.gpu }.let { l -> l.size >= 2 && l.all { it.problem.isNotEmpty() } })
-        assertEquals("the fastest right one", Ways.usable(h.tried, Way.LITE).first().way, h.way()); assertEquals(Models.GEMMA_LITE, h.big); assertFalse(h.way().gpu)
-        assertEquals(ModelState.Ready, h.model); assertEquals(2, Store(app).triedAll)
+        assertEquals(ModelState.Ready, h.model); assertEquals(2, Store(app).comparison); assertEquals(Models.GEMMA_LITE, h.big); assertFalse(h.way().gpu)
+        inst.runOnMainSync { h.leaveComparison() }
         assertTrue("Paris" in ask(h, "What is the capital of France? One word.").text)
     }
 
@@ -160,18 +189,19 @@ class PixelOnPhoneTest {
 
     /** A way that ends the app twice in an answer gets no third chance, and there is always one that answers. */
     @Test fun aWayThatEndsTheAppIsLeft() {
-        val chip = Way(Way.LITE, gpu = true, draft = true, boost = true); val cpu = Way(Way.LITE, boost = true); val all = (0..4).toList()
-        fun t(w: Way, words: Double) = com.bspblueprint.aihelper.llm.Tried(w, first = 0.2, words = words, right = if (w.engine == Way.LITE) all else emptyList(), asked = if (w.engine == Way.LITE) 5 else 0)
-        Store(app).apply { tried = com.bspblueprint.aihelper.llm.Tried.text(listOf(t(Way(Way.LLAMA, team = com.bspblueprint.aihelper.llm.Cores.ofThisPhone().usual), 1.0), t(cpu, 20.0), t(chip, 60.0))); triedAll = 2; wayAtWork = chip.id; wayCutShort = 1 }
+        val chip = Ways.LITE[0]; val cpu = Ways.LITE[1]
+        Store(app).apply { wayAtWork = chip.id; wayCutShort = 1 }
         val h = hub()
-        assertEquals("the next one takes over", Models.GEMMA_LITE, h.big); assertEquals(cpu, h.way()); assertEquals(ModelState.Ready, h.model)
+        assertEquals("the processor takes over", Models.GEMMA_LITE, h.big); assertEquals(cpu, h.way()); assertEquals(ModelState.Ready, h.model)
+        assertTrue(h.chipProblem, "ended twice" in h.chipProblem!!)
         assertTrue("Paris" in ask(h, "What is the capital of France? One word.").text)
         Lite.unload(); Llm.unload(0); Llm.unload(1)
-        // a chip that can't be used at all: found out while loading, and the processor answers
-        Store(app).apply { tried = com.bspblueprint.aihelper.llm.Tried.text(listOf(t(cpu, 20.0), t(chip, 60.0))); wayAtWork = null; wayCutShort = 0 }
-        val second = hub()
-        assertEquals(ModelState.Ready, second.model); assertFalse(second.way().gpu); assertTrue(second.tried.first { it.way == chip }.problem.isNotEmpty())
-        assertTrue("Tokyo" in ask(second, "What is the capital of Japan? One word.").text)
+        // it ended the app with a photo: that says nothing about answers without one
+        Store(app).apply { tried = null; wayAtWork = chip.copy(build = Way.PHOTO_CPU).id; wayCutShort = 1 }
+        lateinit var photo: Hub; lateinit var used: Way; inst.runOnMainSync { photo = Hub(app); used = photo.way() }
+        assertEquals(chip, used)
+        until("loading") { photo.model != ModelState.Loading }
+        assertEquals(ModelState.Ready, photo.model)
         // Google's engine can't load it any more: the app asks for the other form of Gemma, and answers with that
         Lite.unload(); Llm.unload(0); Llm.unload(1)
         val aside = File(gemma.path + ".aside"); assertTrue(gemma.renameTo(aside))
@@ -203,7 +233,7 @@ class PixelOnPhoneTest {
         val h = hub()
         assertEquals(Models.GEMMA, h.big); assertEquals(ModelState.Ready, h.model); assertFalse(h.comparing); assertFalse(Lite.loaded)
         inst.runOnMainSync { h.tryWays() }; assertFalse(h.trying)
-        assertFalse(Models.GEMMA_LITE.id in h.haveModels)
+        assertFalse(Models.GEMMA_LITE.id in h.haveModels); assertFalse("the processor only", h.way().gpu)
         }
     }
 }

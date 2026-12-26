@@ -94,7 +94,7 @@ internal fun ComparisonScreen(hub: Hub) {
     val needed = listOf(Models.LFM, Models.GEMMA_LITE)
     val here = needed.all { it.id in hub.haveModels }
     // goes on by itself, also after the app was left in the middle
-    LaunchedEffect(begun, here) { while (begun && !done) { if (here && !hub.trying) hub.tryWays(full = true); delay(1000); done = hub.store.comparison == 2 } }
+    LaunchedEffect(begun, here) { while (begun && !done) { if (here && !hub.trying) hub.tryWays(); delay(1000); done = hub.store.comparison == 2 } }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (done) Result(Report(hub.tried, hub.way(), hub.gpuResult), onShare = { text ->

@@ -22,19 +22,15 @@ class Store(context: Context) {
     fun gpu(id: String): String? = p.getString("gpu.$id", null)?.takeIf { it.substringBefore('\n') == "${BuildConfig.VERSION_CODE}" }?.substringAfter('\n')
     fun setGpu(id: String, v: String) = p.edit().putString("gpu.$id", "${BuildConfig.VERSION_CODE}\n$v").apply()
     fun clearGpu(id: String) = p.edit().remove("gpu.$id").apply()
-    /** True while the graphics chip works for Thunai. Still true at the next start means that the app ended in the middle of it. */
-    var gpuAtWork: Boolean
-        get() = p.getBoolean("gpuAtWork", false)
-        set(v) { p.edit().putBoolean("gpuAtWork", v).commit() }
-    /** What trying the ways to answer gave on this phone, see [com.bspblueprint.aihelper.llm.Tried]. Only on Pixel 9 phones. [TRIED] counts up when another version must look again. */
+    /** On Pixel 9 phones: answer on the graphics chip, or on the processor only. */
+    var useChip: Boolean
+        get() = p.getBoolean("useChip", true)
+        set(v) = p.edit().putBoolean("useChip", v).apply()
+    /** The ways to answer that failed on this phone, and what the test APK's comparison gave, see [com.bspblueprint.aihelper.llm.Tried]. Only on Pixel 9 phones. [TRIED] counts up when another version must begin afresh. */
     var tried: String?
         get() = p.getString("tried.$TRIED", null)
         set(v) = p.edit().putString("tried.$TRIED", v).apply()
-    /** True once all that is worth trying with the models on this phone has been tried: 2. (1 was without Gemma.) */
-    var triedAll: Int
-        get() = p.getInt("triedAll.$TRIED", 0)
-        set(v) = p.edit().putInt("triedAll.$TRIED", v).apply()
-    /** The way that is at work, and how often in a row the app ended while it was. Written at once, see [gpuAtWork]. */
+    /** The way that is at work, and how often in a row the app ended while it was. Written at once: Android may end the app the next moment. */
     var wayAtWork: String?
         get() = p.getString("wayAtWork", null)
         set(v) { p.edit().putString("wayAtWork", v).commit() }
@@ -89,5 +85,5 @@ class Store(context: Context) {
     fun downloadId(key: String): Long = p.getLong("dl.$key", -1)
     fun setDownloadId(key: String, id: Long) = p.edit().putLong("dl.$key", id).apply()
 
-    private companion object { const val TRIED = 1 }
+    private companion object { const val TRIED = 2 }
 }

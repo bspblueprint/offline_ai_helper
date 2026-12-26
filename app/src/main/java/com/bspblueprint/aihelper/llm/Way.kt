@@ -24,7 +24,7 @@ data class Way(
         const val LITE = "lite"
         /** Not a way to answer: looks at the cores, their clocks and the memory. */
         const val PROBE = "probe"
-        /** Where the part that looks at photos works, for trying that. */
+        /** Where the part that looks at photos works, for trying that. A failure with a photo is written down with [PHOTO_CPU]. */
         const val PHOTO_GPU = "photo-gpu"
         const val PHOTO_CPU = "photo-cpu"
         fun of(id: String): Way? = runCatching { val v = id.split(':'); require(v[0] in setOf(LLAMA, LITE, PROBE)); Way(v[0], v[1] == "gpu", v[2] == "draft", Team(v[3].toInt(), v[4].toLong()), v[5] == "boost", v.getOrElse(6) { "" }) }.getOrNull()
@@ -62,8 +62,18 @@ data class Tried(
     }
 }
 
-/** Decides from what was measured on this phone. */
+/** Which way answers. */
 object Ways {
+    /**
+     * How Google's engine answers on a Pixel 9, best first. Fixed, and not looked for on each phone: on a Pixel 9a the graphics chip with guessing ahead
+     * wrote 18.7 words a second with all numbers right, and the processor 11.2 and 8.8. When the chip fails, the processor takes over at once.
+     */
+    val LITE = listOf(Way(Way.LITE, gpu = true, draft = true, boost = true), Way(Way.LITE, draft = true, boost = true), Way(Way.LITE, boost = true))
+
+    /** The best of [LITE] that hasn't failed here, by what is in [all]. Without [chip] only the processor. With [photo] also none that failed with a photo. Null when none is left. */
+    fun next(all: List<Tried>, chip: Boolean, photo: Boolean = false): Way? =
+        LITE.firstOrNull { w -> (chip || !w.gpu) && all.none { it.way == w && !right(it, all) || photo && it.way == w.copy(build = Way.PHOTO_CPU) && it.problem.isNotEmpty() } }
+
     /**
      * True when [t] can be trusted. The graphics chip of the Pixel 9 phones is known to change numbers now and then with some engines, mostly in long
      * texts. So each way must answer right whatever the same model answers right on the processor.

@@ -172,7 +172,7 @@ class Hub(private val app: Application) {
     fun delete(m: ModelChoice) {
         if (busy || model == ModelState.Loading || m == big || m !in Models.big) return
         haveModels = haveModels - m.id; store.setMeasured(m.id, null)
-        if (m == Models.GEMMA_LITE) { tried = tried.filter { it.way.engine != Way.LITE }; store.triedAll = 0; scope.launch(Dispatchers.IO) { WayTrial.cache(app).deleteRecursively() } }
+        if (m == Models.GEMMA_LITE) { keepTried(tried.filter { it.way.engine != Way.LITE }); scope.launch(Dispatchers.IO) { WayTrial.cache(app).deleteRecursively() } }
         scope.launch(Dispatchers.IO) { File(fetcher.dir, m.file).delete() }
     }
 
@@ -232,8 +232,7 @@ class Hub(private val app: Application) {
         downloads.remove(m.id)
         if (ok) {
             haveModels = haveModels + m.id
-            // how it works fastest here is found out later, see tryWays
-            if (m == Models.GEMMA_LITE) { if (haveAll() && model == ModelState.Missing) startModels(); measureWhenIdle() }
+            if (m == Models.GEMMA_LITE) { if (haveAll() && model == ModelState.Missing) startModels() }
             // whoever downloads another big model wants to use it
             else if (m in Models.big && m != big) pick(m) else if (haveAll() && model != ModelState.Loading) startModels()
         }
@@ -287,7 +286,7 @@ class Hub(private val app: Application) {
         val end = "-${BuildConfig.VERSION_CODE}"
         // those of older versions of the app don't fit any more
         dir.listFiles()?.forEach { if (!it.name.endsWith(end)) it.delete() }
-        starts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}-${if (m == big) gpuLayers else 0}$end").path) }
+        starts.forEach { Llm.warm(m.slot, it, kept = File(dir, "${m.id}-${fileOf(m).length()}-${it.hashCode()}$end").path) }
     }
 
     private suspend fun load(): Unit = coroutineScope {
@@ -306,7 +305,6 @@ class Hub(private val app: Application) {
         val showing = launch(Dispatchers.Default) { while (true) { val p = before.value + share.value * Llm.progress(); main.post { if (p > loadPart) loadPart = p }; delay(100) } }
         val r = withContext(Dispatchers.Default) {
             Llm.init(app.applicationInfo.nativeLibraryDir)
-            gpuLayers = if (big == Models.GEMMA_LITE) 0 else prepareGpu()
             store.loadsCutShort++
             // first the room that the model before it took
             Llm.unload(big.slot)
@@ -315,17 +313,15 @@ class Hub(private val app: Application) {
             for (m in two) {
                 share.value = 0f; before.value = two.takeWhile { it != m }.sumOf { it.bytes } / all
                 val showShare = launch { delay(60); share.value = m.bytes / all }
-                bad = if (m == Models.GEMMA_LITE) (if (Lite.load(fileOf(m).path, WayTrial.cache(app), way(), CONTEXT, photosOnGpu()) == null) 0 else 2) else Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m.noThink, gpuLayers = if (m == big) gpuLayers else 0)
+                bad = if (m == Models.GEMMA_LITE) (if (Lite.load(fileOf(m).path, WayTrial.cache(app), way(), CONTEXT, photosOnGpu = false) == null) 0 else 2) else Llm.load(m.slot, fileOf(m).path, if (m == Models.LFM) SMALL_CONTEXT else CONTEXT, threads(), noThink = m.noThink)
                 showShare.cancel()
                 if (bad != 0) break
                 if (m == Models.LFM) warm(m, Route.START, listOf("system" to Prompt.SMALL)) else if (m != Models.GEMMA_LITE) warm(m, listOf("system" to Prompt.SYSTEM))
             }
-            if (gpuLayers > 0) store.gpuAtWork = false
             bad
         }
         showing.cancel()
         store.loadsCutShort = 0
-        if (r != 0 && gpuLayers > 0) { gpuFailed("the model couldn't be loaded with it"); return@coroutineScope load() }
         if (r != 0 && big == Models.GEMMA_LITE) { wayFailed("it couldn't be loaded"); return@coroutineScope load() }
         loadedInMs = SystemClock.elapsedRealtime() - began
         memoryUsed = withContext(Dispatchers.Default) { android.os.Debug.getPss() * 1024 }
@@ -350,21 +346,35 @@ class Hub(private val app: Application) {
     }
 
     // ---------- the fastest way on a Pixel 9 phone ----------
-    // Which part of the chip answers best is not guessed: each way is tried on this phone, by itself, and must get its numbers right.
-    // On other phones nothing here is used.
+    // It is fixed, see Ways.LITE, and nothing is tried by itself. Settings picks the graphics chip or the processor.
+    // On other phones nothing here is used: the processor answers there.
 
-    /** What trying gave, on this phone. */
+    /** What failed on this phone, or what the test APK's comparison gave. */
     var tried by mutableStateOf(if (Tensor.here) Tried.listOf(store.tried) else emptyList()); private set
     private fun keepTried(l: List<Tried>) { tried = l; store.tried = Tried.text(l) }
 
     /** How [big] works now. */
     fun way(m: ModelChoice = big): Way =
-        if (m == Models.GEMMA_LITE) liteWay() ?: Way(Way.LITE, boost = true)
+        if (m == Models.GEMMA_LITE) liteWay() ?: Ways.LITE.last()
         else Way(Way.LLAMA, team = threads().write, boost = Tensor.here && Ways.usable(tried, Way.LLAMA).firstOrNull()?.way?.boost == true)
-    /** The fastest right way of Google's engine; until they have been tried, a safe one on the processor that hasn't failed. Null when none is left. */
-    private fun liteWay(): Way? = Ways.usable(tried, Way.LITE).firstOrNull()?.way
-        ?: WayTrial.plan(null, lite = true).firstOrNull { w -> !w.gpu && tried.none { it.way == w && (it.problem.isNotEmpty() || it.right.size * 2 <= it.asked) } }
-    private fun photosOnGpu() = tried.any { it.way.build == Way.PHOTO_GPU && it.problem.isEmpty() && it.right.isNotEmpty() }
+    /** The best way of Google's engine that hasn't failed here. Null when none is left. */
+    private fun liteWay(): Way? = Ways.next(tried, useChip, forPhoto)
+    /** Picked in Settings: Gemma answers on the graphics chip, or on the processor only. */
+    var useChip by mutableStateOf(store.useChip); private set
+    /** True while the open chat has a photo: a chip that failed with one then leaves it to the processor, and goes on with everything else. */
+    private var forPhoto = false
+
+    /** Takes [on] into use at once. The graphics chip gets a new chance with it, also after it failed here. */
+    fun chooseChip(on: Boolean) {
+        if (busy || model == ModelState.Loading || callOn || testing) return
+        store.useChip = on; useChip = on
+        if (on) keepTried(tried.filter { !it.way.gpu })
+        if (Models.GEMMA_LITE.id !in haveModels) return
+        pickProblem = null; big = usual()
+        if (haveAll()) startModels()
+    }
+    /** Why the graphics chip doesn't answer although it was picked, or null. */
+    val chipProblem: String? get() = if (useChip && liteWay()?.gpu != true) tried.firstOrNull { it.way == Ways.LITE.first() }?.let { it.problem.ifEmpty { "it gave wrong answers" } } else null
 
     /** The model that answers: the one picked in Settings, or else the usual one, if it works here. */
     private fun usual(): ModelChoice {
@@ -373,8 +383,8 @@ class Hub(private val app: Application) {
     }
 
     /** The way at work can't be used on this phone: the next one takes its place, in the end llama.cpp. */
-    private fun wayFailed(why: String) {
-        val w = way()
+    private fun wayFailed(why: String, photo: Boolean = false) {
+        val w = asUsed(way(), photo)
         Log.w("AiHelper", "way ${w.id} no longer used: $why")
         keepTried(if (tried.any { it.way == w }) tried.map { if (it.way == w) it.copy(problem = why) else it } else tried + Tried(w, problem = why))
         store.wayCutShort = 0; store.wayAtWork = null
@@ -384,38 +394,40 @@ class Hub(private val app: Application) {
     /** One answer of the big model, on whatever it works. */
     private fun bigChat(turns: List<Turn>, max: Int, temp: Float = TEMPERATURE, onText: (String) -> Boolean): ChatResult {
         val w = way()
-        if (big != Models.GEMMA_LITE) return bigAtWork {
+        if (big != Models.GEMMA_LITE) {
             fun go() = Llm.chat(big.slot, turns.map { it.role to it.text }, max, temp, onText)
-            if (w.boost) boost.during(Llm.tids(big.slot), work = ::go) else go()
+            return if (w.boost) boost.during(Llm.tids(big.slot), work = ::go) else go()
         }
-        store.wayAtWork = w.id
-        try {
-            return boost.during(Lite.tids, w.gpu) { Lite.chat(turns, max, temp, onText) }.also { if (it.done) store.wayCutShort = 0 }
-        } finally { store.wayAtWork = null }
+        return liteAtWork(w, turns) { boost.during(Lite.tids, w.gpu) { Lite.chat(turns, max, temp, onText) } }.also { if (it.done) store.wayCutShort = 0 }
+    }
+    private val working = java.util.concurrent.atomic.AtomicInteger()
+    /** Lets Google's engine work. If it ends the app meanwhile, the next start knows what was at work. An answer can begin before reading ahead has ended. */
+    private fun <T> liteAtWork(w: Way, turns: List<Turn>, work: () -> T): T {
+        synchronized(working) { working.incrementAndGet(); store.wayAtWork = asUsed(w, turns.any { it.photo != null }).id }
+        try { return work() } finally { synchronized(working) { if (working.decrementAndGet() == 0) store.wayAtWork = null } }
     }
     private val boost by lazy { Boost(app) }
+    /** What a failure of the graphics chip is written down for: with a photo it says nothing about answers without one. */
+    private fun asUsed(w: Way, photo: Boolean) = if (photo && w.gpu) w.copy(build = Way.PHOTO_CPU) else w
 
     /** How far trying is: the step, how many there are, and what is being tried. */
     data class Trying(val step: Int, val of: Int, val name: String)
     var tryingWay by mutableStateOf<Trying?>(null); private set
 
-    /**
-     * Tries the ways that fit this phone, each in a process of its own, and answers with the fastest right one from then on. A question ends it, and it goes on
-     * later with what is left. With [full], as in the test APK, also all that shows why this phone is as fast as it is.
-     */
-    fun tryWays(full: Boolean = false) {
-        if (!Tensor.here || trialJob?.isActive == true || !idle(full) || store.threads > 0) return
+    /** The test APK's comparison, only when it is asked for there: tries every way by itself, each in a process of its own, and all that shows why this phone is as fast as it is. */
+    fun tryWays() {
+        if (!Tensor.here || trialJob?.isActive == true || !idle(true) || store.threads > 0) return
         val lite = fileOf(Models.GEMMA_LITE).takeIf { it.isFile } ?: return; val other = fileOf(Models.GEMMA).takeIf { it.isFile }
         val now = if (other != null) way(Models.GEMMA) else null
-        val had = if (full && store.comparison == 0) emptyList() else tried
-        if (full) store.comparison = 1
+        val had = if (store.comparison == 0) emptyList() else tried
+        store.comparison = 1
         trying = true; model = ModelState.Loading; loadPart = 0f
         trialJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(Dispatchers.Default) { inUse.forEach { Llm.unload(it.slot) }; Lite.unload() }
                 keepTried(had)
-                val steps = if (full) WayTrial.fullPlan(cores, now, true) else WayTrial.plan(null, true)
-                val more = 2; val vulkan = full && other != null
+                val steps = WayTrial.fullPlan(cores, now, true)
+                val more = 2; val vulkan = other != null
                 suspend fun step(i: Int, w: Way) {
                     if (tried.any { it.way == w }) return
                     tryingWay = Trying(i, steps.size + more + if (vulkan) 1 else 0, w.name)
@@ -424,14 +436,13 @@ class Hub(private val app: Application) {
                 }
                 steps.forEachIndexed { i, w -> step(i + 1, w) }
                 // the photo part, with the way that will answer
-                WayTrial.photoWays(tried).forEachIndexed { i, w -> if (i == 0 || !photosOnGpu()) step(steps.size + 1 + i, w) }
-                if (vulkan && GpuTrial.possible(app) && store.gpu(Models.GEMMA.id) == null) {
+                WayTrial.photoWays(tried).forEachIndexed { i, w -> if (i == 0 || tried.none { it.way.build == Way.PHOTO_GPU && it.problem.isEmpty() && it.right.isNotEmpty() }) step(steps.size + 1 + i, w) }
+                if (other != null && GpuTrial.possible(app) && store.gpu(Models.GEMMA.id) == null) {
                     tryingWay = Trying(steps.size + more + 1, steps.size + more + 1, "Gemma 4 with llama.cpp, graphics chip (Vulkan)")
                     WayTrial.rest(app)
                     store.setGpu(Models.GEMMA.id, GpuTrial.run(app, other, threads(), noThink = Models.GEMMA.noThink, careful = true).toString()); measuredNow++
                 }
-                store.triedAll = 2
-                if (full) store.comparison = 2
+                store.comparison = 2
                 pickProblem = null
             } finally {
                 trying = false; tryingWay = null
@@ -440,9 +451,6 @@ class Hub(private val app: Application) {
             }
         }
     }
-
-    /** True when there is something to try that hasn't been tried in this version of the app. */
-    private fun waysLeft() = Tensor.here && store.threads == 0 && store.triedAll < 2 && fileOf(Models.GEMMA_LITE).isFile
 
     // ---------- photos ----------
 
@@ -467,9 +475,11 @@ class Hub(private val app: Application) {
     /** Photos need Gemma in Google's form. When another model answers here, it takes over for the chat that has the photo. */
     private suspend fun rightModelFor(withPhoto: Boolean) {
         if (!Tensor.here) return
+        val had = way()
+        forPhoto = withPhoto
         val works = Models.GEMMA_LITE.id in haveModels && liteWay() != null
         val want = if (withPhoto && works) Models.GEMMA_LITE else usual()
-        if (want == big || want.id !in haveModels) return
+        if (want == big && way() == had || want.id !in haveModels) return
         big = want
         loadNow()
     }
@@ -480,62 +490,13 @@ class Hub(private val app: Application) {
         scope.launch { load() }.also { modelJob = it }.join()
     }
 
-    // ---------- the graphics chip ----------
-    // It answers only when it was tried on this phone, gave the processor's words, and was clearly faster. Everything else is for the processor.
+    // ---------- the test APK's comparison ----------
 
-    /** The layers of [big] that the graphics chip works on now. 0 is none. */
-    private var gpuLayers = 0
-    /** What trying it gave. Null when it hasn't been tried, or can't be. */
+    /** What llama.cpp did on the graphics chip there. It never answers with it. */
     val gpuResult: GpuResult? get() { measuredNow; return GpuResult.of(store.gpu(big.id)) }
-    /** True while it is being tried. The models are out of memory for that time. */
+    /** True while something is being tried. The models are out of memory for that time. */
     var trying by mutableStateOf(false); private set
     private var trialJob: Job? = null
-
-    /** Loads its library if it is to be used, and gives its share of the layers. */
-    private fun prepareGpu(): Int {
-        if (store.gpuAtWork) { store.gpuAtWork = false; gpuFailed("Thunai ended while it was working") }
-        val r = GpuResult.of(store.gpu(big.id)) ?: return 0
-        val way = r.best ?: return 0
-        if (!GpuTrial.possible(app)) return 0
-        store.gpuAtWork = true
-        if (r.careful) GpuTrial.beCareful()
-        if (Llm.gpu(File(app.applicationInfo.nativeLibraryDir, GpuTrial.LIBRARY).path) != null) return way.layers
-        store.gpuAtWork = false
-        return 0
-    }
-
-    /** From now on the processor does it alone. */
-    private fun gpuFailed(why: String) {
-        Log.w("AiHelper", "graphics chip no longer used: $why")
-        val r = GpuResult.of(store.gpu(big.id)) ?: GpuResult("", null, emptyList())
-        store.setGpu(big.id, r.copy(tries = emptyList(), problem = why).toString())
-        main.post { measuredNow++ }
-    }
-
-    /** Lets the big model work. If the graphics chip ends the app meanwhile, the next start knows. */
-    private fun <T> bigAtWork(work: () -> T): T {
-        if (gpuLayers == 0) return work()
-        store.gpuAtWork = true
-        try { return work() } finally { store.gpuAtWork = false }
-    }
-
-    /** Tries it, once for each model and version of the app. The models give their memory back for that time; a question ends the trial and brings them back. */
-    fun tryGpu() {
-        if (trialJob?.isActive == true || !idle() || store.threads > 0 || !GpuTrial.possible(app)) return
-        val m = big
-        trying = true; model = ModelState.Loading; loadPart = 0f
-        trialJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                withContext(Dispatchers.Default) { inUse.forEach { Llm.unload(it.slot) } }
-                var r = GpuTrial.run(app, fileOf(m), threads(), noThink = m.noThink, careful = false)
-                if (r.wrong) GpuTrial.run(app, fileOf(m), threads(), noThink = m.noThink, careful = true).let { if (it.tries.isNotEmpty()) r = it }
-                store.setGpu(m.id, r.toString()); measuredNow++
-            } finally {
-                trying = false
-                startModels()
-            }
-        }
-    }
 
     // ---------- another app in front ----------
 
@@ -623,28 +584,24 @@ class Hub(private val app: Application) {
         if (idleJob?.isActive == true) return
         idleJob = scope.launch {
             var quiet = 0
-            while (onScreen && (store.threads > 0 || unmeasured() || waysLeft() || !Tensor.here && GpuTrial.possible(app) && store.gpu(big.id) == null)) {
+            while (onScreen && (store.threads > 0 || unmeasured())) {
                 delay(1000)
                 quiet = if (idle() && !phone.savesPower()) quiet + 1 else 0
-                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { if (unmeasured()) measureSpeed() else if (Tensor.here) tryWays() else tryGpu(); quiet = 0 }
+                if (quiet >= 6 && store.threads == 0 && measureJob?.isActive != true) { if (unmeasured()) measureSpeed(); quiet = 0 }
             }
         }
     }
 
-    /** Gemma on a Pixel is measured by [tryWays] instead. */
+    /** The thread counts are for llama.cpp. How Gemma works on a Pixel is fixed. */
     private fun unmeasured() = big != Models.GEMMA_LITE && store.measured(big.id) == null
     /** True while the test APK's comparison is open: it decides itself what runs when. */
-    var comparing by mutableStateOf(BuildConfig.TRIAL && Tensor.here && store.comparison < 2); private set
+    var comparing by mutableStateOf(false); private set
     fun leaveComparison() { store.comparison = 2; trialJob?.cancel(); comparing = false; if (onScreen) measureWhenIdle() }
-    fun compareAgain() { if (store.comparison == 2) { store.comparison = 0; store.triedAll = 0; store.clearGpu(Models.GEMMA.id); comparing = true } }
-
-    /** Asked for in Settings: on a Pixel 9 that means every way, from the beginning. */
-    fun measureAgain() { if (Tensor.here && idle()) { store.triedAll = 0; keepTried(emptyList()) }; measureSpeed(); if (Tensor.here) measureWhenIdle() }
+    fun compareAgain() { store.comparison = 0; store.clearGpu(Models.GEMMA.id); comparing = true }
 
     /** Tries the thread counts that fit this phone, in turns, and keeps the fastest for writing and for reading. */
     fun measureSpeed() {
-        if (big == Models.GEMMA_LITE) { if (idle()) { store.triedAll = 0; keepTried(emptyList()); tryWays() }; return }
-        if (measureJob?.isActive == true || !idle() || store.threads > 0) return
+        if (big == Models.GEMMA_LITE || measureJob?.isActive == true || !idle() || store.threads > 0) return
         val m = big; val usual = cores.usual
         // begun at once, so that the screen shows it and its end is always reached
         measureJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -715,8 +672,8 @@ class Hub(private val app: Application) {
             if (model != ModelState.Ready || busy) return@launch
             val history = messages.toList()
             withContext(Dispatchers.Default) {
-                if (big == Models.GEMMA_LITE) Lite.ready(Prompt.turns(history, "", photoFile = ::photoFile), MAX_ANSWER, TEMPERATURE)
-                else bigAtWork { Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false } }
+                if (big == Models.GEMMA_LITE) { val turns = Prompt.turns(history, "", photoFile = ::photoFile); liteAtWork(way(), turns) { Lite.ready(turns, MAX_ANSWER, TEMPERATURE) } }
+                else Llm.chat(big.slot, Prompt.build(history, ""), 0, 0f) { false }
             }
         }
     }
@@ -968,16 +925,9 @@ class Hub(private val app: Application) {
                 user.sent = q + added; reply.sources = emptyList()
                 r = ask(turns(emptyList(), q + added))
             }
-            if (r.code == ChatResult.FAILED && !small && gpuLayers > 0) {
-                // the same question once more, by the processor
-                gpuFailed("it stopped in an answer")
-                loadNow()
-                written.clear(); firstAt = 0L
-                r = ask(turns(history, user.sent ?: q))
-            }
             // Gemma's way of working failed in the middle: the same question once more, with the next one that works here
             while (r.code == ChatResult.FAILED && !small && big == Models.GEMMA_LITE) {
-                wayFailed("it stopped in an answer")
+                wayFailed("it stopped in an answer", photo = forPhoto)
                 loadNow()
                 written.clear(); firstAt = 0L
                 if (model != ModelState.Ready || with != null && big != Models.GEMMA_LITE) break
@@ -1554,7 +1504,7 @@ class Hub(private val app: Application) {
         // the app ended in the middle of an answer, twice in a row: most likely the way it worked, and not whoever closed it
         store.wayAtWork?.let { id ->
             store.wayAtWork = null; store.wayCutShort++
-            if (Tensor.here && store.wayCutShort >= 2) { store.wayCutShort = 0; keepTried(tried.map { if (it.way.id == id) it.copy(problem = "Thunai ended twice while it was working") else it }) }
+            if (Tensor.here && store.wayCutShort >= 2) { store.wayCutShort = 0; Way.of(id)?.let { w -> keepTried(tried.filter { it.way != w } + Tried(w, problem = "Thunai ended twice while it was working")) } }
         }
         if (Tensor.here) big = usual()
         haveModels = Models.all.filter { fileOf(it).isFile }.map { it.id }.toSet()
